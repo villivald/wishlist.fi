@@ -32,6 +32,7 @@ import {
   setWishlistPublication,
 } from "@/features/wishlist/service/lists";
 import { prisma } from "@/lib/prisma";
+import { pageSize } from "@/utils/pagination";
 import { assertTestDatabase } from "../e2e/environment";
 import { accounts, resetFixtures } from "../e2e/seed";
 
@@ -294,7 +295,7 @@ describe("guest access", () => {
   it("paginates without exposing excluded wishes and lists only bounded link metadata", async () => {
     const link = await create();
     await prisma.wish.createMany({
-      data: Array.from({ length: 24 }, (_, index) => ({
+      data: Array.from({ length: pageSize }, (_, index) => ({
         id: `e2e-guest-page-${index}`,
         wishlistId: listId,
         title: `Wish ${index}`,
@@ -302,12 +303,12 @@ describe("guest access", () => {
     });
     const first = await readGuestWishes(listId, link.token);
     const second = await readGuestWishes(listId, link.token, 2);
-    expect(first.wishes).toHaveLength(20);
+    expect(first.wishes).toHaveLength(pageSize);
     expect(first.hasNextPage).toBe(true);
-    expect(second.wishes).toHaveLength(5);
+    expect(second.wishes).toHaveLength(1);
     expect(
       new Set([...first.wishes, ...second.wishes].map(({ id }) => id)).size,
-    ).toBe(25);
+    ).toBe(pageSize + 1);
     await Promise.all(Array.from({ length: 20 }, () => create()));
     expect(
       (await readGuestLinks(listId, owner.user.id))?.guestLinks,

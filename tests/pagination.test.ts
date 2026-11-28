@@ -11,7 +11,7 @@ it("infers the last page from a partial page and skips counting at the limit", (
 });
 
 it("counts within the existing page limit and recovers from an empty stale page", async () => {
-  const count = vi.fn(() => Promise.resolve(22));
+  const count = vi.fn(() => Promise.resolve(pageSize + 2));
   expect(await readPageCount(8, 0, maxSearchPage, count)).toBe(2);
   expect(count).toHaveBeenCalledWith(maxSearchPage * pageSize);
 });

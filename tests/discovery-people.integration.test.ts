@@ -7,6 +7,7 @@ import {
 import { readableImage } from "@/features/media/service/media";
 import { readMyWishlists } from "@/features/wishlist/service/lists";
 import { prisma } from "@/lib/prisma";
+import { pageSize } from "@/utils/pagination";
 import { assertTestDatabase } from "../e2e/environment";
 import { resetFixtures } from "../e2e/seed";
 
@@ -240,7 +241,7 @@ describe("people discovery and visual previews", () => {
       where: { id: "e2e-owner" },
       select: { passwordHash: true },
     });
-    for (let index = 0; index < 21; index++) {
+    for (let index = 0; index < pageSize + 1; index++) {
       await prisma.user.create({
         data: {
           id: `e2e-person-${index}`,
@@ -268,13 +269,13 @@ describe("people discovery and visual previews", () => {
       sort: "title",
       page: "2",
     });
-    expect(first.users).toHaveLength(20);
+    expect(first.users).toHaveLength(pageSize);
     expect(first.hasNextPage).toBe(true);
     expect(second.users).toHaveLength(1);
     expect(second.hasNextPage).toBe(false);
     expect(
       new Set([...first.users, ...second.users].map(({ username }) => username))
         .size,
-    ).toBe(21);
+    ).toBe(pageSize + 1);
   });
 });

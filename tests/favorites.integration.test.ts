@@ -19,6 +19,7 @@ import {
 import { transitionWish } from "@/features/wish/service/wishes";
 import { setWishlistPublication } from "@/features/wishlist/service/lists";
 import { prisma } from "@/lib/prisma";
+import { pageSize } from "@/utils/pagination";
 import { assertTestDatabase } from "../e2e/environment";
 import { resetFixtures } from "../e2e/seed";
 
@@ -337,21 +338,21 @@ describe("private favorites", () => {
 
   it("paginates visible favorites in saved order without counting inaccessible items", async () => {
     await prisma.wish.createMany({
-      data: Array.from({ length: 22 }, (_, index) => ({
+      data: Array.from({ length: pageSize + 2 }, (_, index) => ({
         id: `e2e-fav-page-${index}`,
         wishlistId: listId,
         title: `Pick ${index}`,
       })),
     });
     await prisma.favoriteWish.createMany({
-      data: Array.from({ length: 22 }, (_, index) => ({
+      data: Array.from({ length: pageSize + 2 }, (_, index) => ({
         userId: "e2e-member",
         wishId: `e2e-fav-page-${index}`,
         createdAt: new Date(2026, 0, index + 1),
       })),
     });
     await prisma.wish.update({
-      where: { id: "e2e-fav-page-21" },
+      where: { id: `e2e-fav-page-${pageSize + 1}` },
       data: { hidden: true },
     });
     const first = await readFavorites("e2e-member", { view: "wishes" });
@@ -359,9 +360,9 @@ describe("private favorites", () => {
       view: "wishes",
       page: "2",
     });
-    expect(first.wishes).toHaveLength(20);
+    expect(first.wishes).toHaveLength(pageSize);
     expect(first.hasNextPage).toBe(true);
-    expect(first.wishes?.[0].id).toBe("e2e-fav-page-20");
+    expect(first.wishes?.[0].id).toBe(`e2e-fav-page-${pageSize}`);
     expect(second.wishes).toHaveLength(1);
     expect(second.hasNextPage).toBe(false);
     expect(

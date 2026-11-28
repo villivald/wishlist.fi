@@ -1,10 +1,12 @@
-export const pageSize = 20;
+// Full card pages fit the responsive grid at every supported column count.
+export const pageSize = 24;
+export const managementPageSize = 20;
 export const maxPage = 10_000;
 export const maxSearchPage = 1_000;
 
 // Page 1 remains a valid destination when a collection is empty.
-export const pageCount = (count: number, limit = maxPage) =>
-  Math.max(1, Math.min(limit, Math.ceil(count / pageSize)));
+export const pageCount = (count: number, size: number, limit = maxPage) =>
+  Math.max(1, Math.min(limit, Math.ceil(count / size)));
 
 export const readPageCount = (
   page: number,
@@ -19,6 +21,6 @@ export const readPageCount = (
   // page can't be inferred, and stop at the route's existing page limit.
   return count(limit * pageSize).then((total) =>
     // A removal between reads can shorten the list while this page still has rows.
-    Math.max(rowCount > 0 ? page : 1, pageCount(total, limit)),
+    Math.max(rowCount > 0 ? page : 1, pageCount(total, pageSize, limit)),
   );
 };

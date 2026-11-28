@@ -5,7 +5,7 @@ import { sharingPage } from "@/features/sharing/service/schemas";
 import { manageableLists } from "@/features/wishlist/service/access";
 import { prisma } from "@/lib/prisma";
 import { generateRandomToken, hashToken } from "@/utils/crypto";
-import { pageCount, pageSize } from "@/utils/pagination";
+import { managementPageSize, pageCount } from "@/utils/pagination";
 import { guestLinkSchema } from "./schemas";
 
 export const createGuestLink = async (
@@ -66,15 +66,15 @@ export const readGuestLinks = async (
       _count: { select: { guestLinks: true } },
       guestLinks: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: (page - 1) * managementPageSize,
+        take: managementPageSize,
         select: { id: true, label: true, expiresAt: true, revokedAt: true },
       },
     },
   });
   if (!list) return null;
   const { _count, ...details } = list;
-  const totalPages = pageCount(_count.guestLinks);
+  const totalPages = pageCount(_count.guestLinks, managementPageSize);
   return {
     ...details,
     page,

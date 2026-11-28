@@ -30,6 +30,7 @@ import {
   setWishlistPublication,
 } from "@/features/wishlist/service/lists";
 import { prisma } from "@/lib/prisma";
+import { pageSize } from "@/utils/pagination";
 import { assertTestDatabase } from "../e2e/environment";
 import { resetFixtures } from "../e2e/seed";
 
@@ -448,11 +449,11 @@ describe("wish permissions and lifecycle", () => {
   });
 
   it("orders and paginates only authorized wishes", async () => {
-    for (let index = 0; index < 22; index++) {
+    for (let index = 0; index < pageSize + 2; index++) {
       await createWish("e2e-owner", listId, {
         title: `Wish ${String(index).padStart(2, "0")}`,
         priority: index === 10 ? "5" : "",
-        hidden: index === 21,
+        hidden: index === pageSize + 1,
       });
     }
 
@@ -463,12 +464,14 @@ describe("wish permissions and lifecycle", () => {
     });
     expect(first.wishes.map((wish) => wish.title)).toEqual(
       Array.from(
-        { length: 20 },
+        { length: pageSize },
         (_, index) => `Wish ${String(index).padStart(2, "0")}`,
       ),
     );
     expect(first.hasNextPage).toBe(true);
-    expect(second.wishes.map((wish) => wish.title)).toEqual(["Wish 20"]);
+    expect(second.wishes.map((wish) => wish.title)).toEqual([
+      `Wish ${pageSize}`,
+    ]);
     expect(second.hasNextPage).toBe(false);
     expect(
       (await readListWishes(listId, null, { sort: "priority" })).wishes[0]
@@ -479,7 +482,7 @@ describe("wish permissions and lifecycle", () => {
     ).toBe("Wish 00");
     expect(
       (await readListWishes(listId, null, { sort: "newest" })).wishes[0].title,
-    ).toBe("Wish 20");
+    ).toBe(`Wish ${pageSize}`);
   });
 
   it("requires confirmation and deletes only the target wish and its reservations", async () => {

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { pageSize } from "../src/utils/pagination";
 import { testEnvironment } from "./environment";
 import { openMainNavigation } from "./navigation";
 import { accounts, newAccount, resetFixtures, testPrisma } from "./seed";
@@ -350,7 +351,7 @@ test("currency filters, pagination and keyboard search work in a narrow dark lay
   const prisma = testPrisma();
   try {
     await prisma.wish.createMany({
-      data: Array.from({ length: 22 }, (_, index) => ({
+      data: Array.from({ length: pageSize + 2 }, (_, index) => ({
         id: `e2e-discovery-price-${index}`,
         title: `Reading pick ${String(index).padStart(2, "0")}`,
         wishlistId: listId,
@@ -378,14 +379,14 @@ test("currency filters, pagination and keyboard search work in a narrow dark lay
   );
   await currency.selectOption("EUR");
   await filters.getByLabel("Minimum price").fill("0");
-  await filters.getByLabel("Maximum price").fill("21");
+  await filters.getByLabel("Maximum price").fill(String(pageSize + 1));
   await filters.getByLabel("Minimum priority").selectOption("5");
   await reservations.focus();
   await page.keyboard.press("Space");
   await expect(reservations).toBeChecked();
   await expect(reservations).toBeFocused();
   const results = page.getByRole("list", { name: "Public wishes" });
-  await expect(results.getByRole("listitem")).toHaveCount(20);
+  await expect(results.getByRole("listitem")).toHaveCount(pageSize);
   await expect(results.getByRole("heading").first()).toHaveText(
     "Reading pick 00",
   );
@@ -420,7 +421,7 @@ test("numbered pagination supports direct jumps and stale-page recovery", async 
   const prisma = testPrisma();
   try {
     await prisma.wish.createMany({
-      data: Array.from({ length: 181 }, (_, index) => ({
+      data: Array.from({ length: 9 * pageSize + 1 }, (_, index) => ({
         id: `e2e-pager-${index}`,
         title: `Pagination pick ${index}`,
         wishlistId: listId,
@@ -444,6 +445,31 @@ test("numbered pagination supports direct jumps and stale-page recovery", async 
   await expect(
     pager.getByText("…", { exact: true }).filter({ visible: true }),
   ).toHaveCount(2);
+  const cards = page
+    .getByRole("list", { name: "Public wishes" })
+    .getByRole("listitem");
+  await expect(cards).toHaveCount(pageSize);
+  const titles = await cards.getByRole("heading").allTextContents();
+  for (const [width, columns] of [
+    [320, 1],
+    [768, 2],
+    [1920, 3],
+    [1280, 3],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    const rows = await cards.evaluateAll((items) => {
+      const counts = new Map<number, number>();
+      for (const item of items) {
+        const { top } = item.getBoundingClientRect();
+        counts.set(top, (counts.get(top) ?? 0) + 1);
+      }
+      return [...counts.values()];
+    });
+    expect(rows, `Cards per row at ${width}px`).toEqual(
+      Array(pageSize / columns).fill(columns),
+    );
+    await expect(cards.getByRole("heading")).toHaveText(titles);
+  }
   await pager.screenshot({ path: info.outputPath("pagination-desktop.png") });
   const audit = await new AxeBuilder({ page })
     .include('nav[aria-label="Browse pages"]')
@@ -492,7 +518,7 @@ test("numbered pagination supports direct jumps and stale-page recovery", async 
   await expect(pager.getByRole("link", { name: "Previous page" })).toHaveCount(
     0,
   );
-  await page.goto("/en/browse?view=wishes&q=Pagination+pick+180");
+  await page.goto(`/en/browse?view=wishes&q=Pagination+pick+${9 * pageSize}`);
   await expect(pager).toHaveCount(0);
 });
 

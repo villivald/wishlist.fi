@@ -2,7 +2,7 @@ import { publicOwners } from "@/features/discovery/service/access";
 import { readPremiumAccess } from "@/features/premium/service/entitlements";
 import { manageableLists } from "@/features/wishlist/service/access";
 import { prisma } from "@/lib/prisma";
-import { pageCount, pageSize } from "@/utils/pagination";
+import { managementPageSize, pageCount } from "@/utils/pagination";
 import { sharingPage } from "./schemas";
 
 export const readSharing = async (
@@ -33,8 +33,8 @@ export const readSharing = async (
       },
       memberships: {
         orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
-        skip: (membersPage - 1) * pageSize,
-        take: pageSize,
+        skip: (membersPage - 1) * managementPageSize,
+        take: managementPageSize,
         select: {
           id: true,
           userId: true,
@@ -45,8 +45,8 @@ export const readSharing = async (
       invitations: {
         where: pendingInvitations,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip: (invitationsPage - 1) * pageSize,
-        take: pageSize,
+        skip: (invitationsPage - 1) * managementPageSize,
+        take: managementPageSize,
         select: {
           id: true,
           email: true,
@@ -126,8 +126,11 @@ export const readSharing = async (
         select: { email: true, username: true },
       })
     : [];
-  const memberPages = pageCount(list._count.memberships);
-  const invitationPages = pageCount(list._count.invitations);
+  const memberPages = pageCount(list._count.memberships, managementPageSize);
+  const invitationPages = pageCount(
+    list._count.invitations,
+    managementPageSize,
+  );
   return {
     ...list,
     favorites: favorites.map(({ person }) => person),

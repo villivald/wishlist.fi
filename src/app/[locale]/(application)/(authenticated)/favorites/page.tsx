@@ -13,7 +13,7 @@ import { parseFavoritesQuery } from "@/features/favorites/service/schemas";
 import { Link } from "@/i18n/navigation";
 import { getText } from "@/i18n/server";
 import { favoritesPath } from "@/paths";
-import { maxSearchPage, pageCount } from "@/utils/pagination";
+import { maxSearchPage, pageCount, pageSize } from "@/utils/pagination";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getText();
@@ -117,7 +117,7 @@ export default async function FavoritesPage({
       <Pagination
         label={t("Favorite pages")}
         page={result.page}
-        total={pageCount(counts[result.view], maxSearchPage)}
+        total={pageCount(counts[result.view], pageSize, maxSearchPage)}
         href={pageUrl}
       />
     </section>

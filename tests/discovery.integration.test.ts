@@ -22,6 +22,7 @@ import {
   setWishlistPublication,
 } from "@/features/wishlist/service/lists";
 import { prisma } from "@/lib/prisma";
+import { pageSize } from "@/utils/pagination";
 import { assertTestDatabase } from "../e2e/environment";
 import { resetFixtures } from "../e2e/seed";
 
@@ -206,7 +207,7 @@ describe("public discovery", () => {
 
   it("paginates public lists and wishes with stable tie-breakers and bounded invalid input", async () => {
     const timestamp = new Date("2026-01-01T00:00:00Z");
-    for (let index = 0; index < 22; index++) {
+    for (let index = 0; index < pageSize + 2; index++) {
       const id = `e2e-discovery-${String(index).padStart(2, "0")}`;
       await prisma.wishlist.create({
         data: {
@@ -232,25 +233,25 @@ describe("public discovery", () => {
       sort: "title",
       page: "2",
     });
-    expect(first.lists).toHaveLength(20);
+    expect(first.lists).toHaveLength(pageSize);
     expect(first.hasNextPage).toBe(true);
     expect(second.lists).toHaveLength(2);
     expect(second.hasNextPage).toBe(false);
     expect(
       new Set([...first.lists, ...second.lists].map(({ id }) => id)).size,
-    ).toBe(22);
+    ).toBe(pageSize + 2);
     const firstWishes = await discoverWishes({ q: "Repeated", sort: "newest" });
     const nextWishes = await discoverWishes({
       q: "Repeated",
       sort: "newest",
       page: "2",
     });
-    expect(firstWishes.wishes).toHaveLength(20);
+    expect(firstWishes.wishes).toHaveLength(pageSize);
     expect(nextWishes.wishes).toHaveLength(2);
     expect(
       new Set([...firstWishes.wishes, ...nextWishes.wishes].map(({ id }) => id))
         .size,
-    ).toBe(22);
+    ).toBe(pageSize + 2);
     expect((await discoverLists({ q: "x".repeat(121) })).lists).toEqual([]);
     expect((await discoverWishes({ page: "999999" })).filters.page).toBe(1000);
   });

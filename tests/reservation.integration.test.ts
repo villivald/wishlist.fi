@@ -27,6 +27,7 @@ import {
   updateWishlist,
 } from "@/features/wishlist/service/lists";
 import { prisma } from "@/lib/prisma";
+import { pageSize } from "@/utils/pagination";
 import { assertTestDatabase } from "../e2e/environment";
 import { resetFixtures } from "../e2e/seed";
 
@@ -419,7 +420,7 @@ describe("reservations", () => {
   });
 
   it("paginates only active, accessible reservations and applies shared limits", async () => {
-    for (let index = 0; index < 22; index++) {
+    for (let index = 0; index < pageSize + 2; index++) {
       const wish = await createWish("e2e-owner", listId, {
         title: `Gift ${index}`,
       });
@@ -427,7 +428,7 @@ describe("reservations", () => {
     }
     const first = await readMyReservations("e2e-member");
     const second = await readMyReservations("e2e-member", 2);
-    expect(first.reservations).toHaveLength(20);
+    expect(first.reservations).toHaveLength(pageSize);
     expect(first.hasNextPage).toBe(true);
     expect(second.reservations).toHaveLength(2);
     expect(second.hasNextPage).toBe(false);
@@ -435,7 +436,7 @@ describe("reservations", () => {
       new Set(
         [...first.reservations, ...second.reservations].map(({ id }) => id),
       ).size,
-    ).toBe(22);
+    ).toBe(pageSize + 2);
     expect((await readMyReservations("e2e-member", NaN)).page).toBe(1);
     await prisma.authRateLimit.updateMany({ data: { attempts: 60 } });
     expect(

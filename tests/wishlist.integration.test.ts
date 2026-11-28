@@ -18,6 +18,7 @@ import {
   updateWishlist,
 } from "@/features/wishlist/service/lists";
 import { prisma } from "@/lib/prisma";
+import { pageSize } from "@/utils/pagination";
 import { assertTestDatabase } from "../e2e/environment";
 import { resetFixtures } from "../e2e/seed";
 
@@ -593,20 +594,20 @@ describe("wishlist management and authorization", () => {
   });
 
   it("paginates owned active lists without leaking other owners or archives", async () => {
-    for (let index = 0; index < 21; index++) {
+    for (let index = 0; index < pageSize + 1; index++) {
       await createWishlist("e2e-owner", { ...input, title: `List ${index}` });
     }
 
     const first = await readMyWishlists("e2e-owner");
     const second = await readMyWishlists("e2e-owner", 2);
 
-    expect(first.lists).toHaveLength(20);
+    expect(first.lists).toHaveLength(pageSize);
     expect(first.hasNextPage).toBe(true);
     expect(second.lists).toHaveLength(1);
     expect(second.hasNextPage).toBe(false);
     expect(
       new Set([...first.lists, ...second.lists].map((list) => list.id)).size,
-    ).toBe(21);
+    ).toBe(pageSize + 1);
     expect((await readMyWishlists("e2e-owner", Number.NaN)).page).toBe(1);
   });
 });
