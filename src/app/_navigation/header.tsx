@@ -1,4 +1,12 @@
-import { Compass, Gift, Heart, List, Sparkles, UserRound } from "lucide-react";
+import {
+  Compass,
+  Gift,
+  Heart,
+  List,
+  LogOut,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
 import { headers } from "next/headers";
 import { Brand } from "@/components/brand/brand";
 import { UserAvatar } from "@/components/cards/card-media";
@@ -23,7 +31,7 @@ import {
   signInPath,
   signUpPath,
 } from "@/paths";
-import { MainNavigation, type NavigationItem } from "./main-navigation";
+import { type NavigationItem, NavLink } from "./nav-link";
 
 export default async function Header() {
   const t = await getText();
@@ -64,7 +72,6 @@ export default async function Header() {
       href: browsePath,
       label: t("Browse"),
       icon: <Compass size={18} aria-hidden="true" />,
-      shortcutLabel: t("Browse"),
     },
     ...(user
       ? [
@@ -72,7 +79,7 @@ export default async function Header() {
             href: user.emailVerified ? listsPath : emailVerificationPath,
             label: user.emailVerified ? t("My lists") : t("Verify email"),
             icon: <List size={18} aria-hidden="true" />,
-            shortcutLabel: t("Lists"),
+            compactLabel: user.emailVerified ? t("Lists") : undefined,
           },
           ...(user.emailVerified
             ? [
@@ -80,13 +87,12 @@ export default async function Header() {
                   href: reservationsPath,
                   label: t("My reservations"),
                   icon: <Gift size={18} aria-hidden="true" />,
-                  shortcutLabel: t("Reservations"),
+                  compactLabel: t("Reservations"),
                 },
                 {
                   href: favoritesPath,
                   label: t("Favorites"),
                   icon: <Heart size={18} aria-hidden="true" />,
-                  shortcutLabel: t("Favorites"),
                 },
                 {
                   href: accountProfilePath,
@@ -109,7 +115,18 @@ export default async function Header() {
         <Link href={homePath} className={styles.brand}>
           <Brand />
         </Link>
-        <MainNavigation collapsible={!!user?.emailVerified} items={items} />
+        <nav
+          aria-label={t("Main navigation")}
+          className={
+            user?.emailVerified
+              ? `${styles.navigation} ${styles["member-navigation"]}`
+              : styles.navigation
+          }
+        >
+          {items.map((item) => (
+            <NavLink key={item.href} {...item} />
+          ))}
+        </nav>
         {user && access?.plan !== "PREMIUM" && (
           <Link href="/premium" className={styles["premium-link"]}>
             <Sparkles size={16} aria-hidden="true" />
@@ -136,8 +153,18 @@ export default async function Header() {
                 </span>
               </Link>
               <form action={signOut}>
-                <button type="submit" className={styles["text-button"]}>
-                  {t("Sign out")}
+                <button
+                  type="submit"
+                  className={styles["text-button"]}
+                  aria-label={t("Sign out")}
+                  title={t("Sign out")}
+                >
+                  <LogOut
+                    className={styles["sign-out-icon"]}
+                    size={18}
+                    aria-hidden="true"
+                  />
+                  <span>{t("Sign out")}</span>
                 </button>
               </form>
             </div>

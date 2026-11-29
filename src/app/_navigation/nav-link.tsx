@@ -1,10 +1,9 @@
 "use client";
 
 import { useLinkStatus } from "next/link";
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import shell from "@/components/shell.module.css";
-import { Link } from "@/i18n/navigation";
-import { usePathname } from "@/i18n/navigation";
+import { Link, usePathname } from "@/i18n/navigation";
 import { useText } from "@/i18n/use-text";
 import styles from "./nav-link.module.css";
 import { useDetailSection } from "./navigation-context";
@@ -30,23 +29,22 @@ function NavigationProgress() {
   );
 }
 
+export type NavigationItem = {
+  href: string;
+  match?: string;
+  label: string;
+  icon?: ReactNode;
+  compactLabel?: string;
+};
+
 export function NavLink({
   href,
   match = href,
-  children,
+  label,
   icon,
-  shortcutLabel,
-  shortcutLabelVisible = true,
-}: {
-  href: string;
-  match?: string;
-  children: ReactNode;
-  icon?: ReactNode;
-  shortcutLabel?: string;
-  shortcutLabelVisible?: boolean;
-}) {
+  compactLabel,
+}: NavigationItem) {
   const pathname = usePathname();
-  const labelId = useId();
   const section = useDetailSection();
   const detail =
     /^\/lists\/[^/]+(?:\/wishes\/[^/]+)?$/.test(pathname) &&
@@ -60,28 +58,20 @@ export function NavLink({
     <Link
       href={href}
       className={styles.link}
-      aria-labelledby={labelId}
+      aria-label={label}
       aria-current={active ? "page" : undefined}
-      title={
-        shortcutLabel && typeof children === "string" ? children : undefined
-      }
+      title={label}
     >
       {icon}
       <span
-        id={labelId}
-        className={shortcutLabel ? shell["visually-hidden"] : styles.label}
+        className={
+          compactLabel ? shell["full-nav-caption"] : shell["nav-caption"]
+        }
       >
-        {children}
+        {label}
       </span>
-      {shortcutLabel && (
-        <span
-          data-shortcut-label
-          data-visible={shortcutLabelVisible}
-          aria-hidden="true"
-          className={styles["shortcut-caption"]}
-        >
-          {shortcutLabel}
-        </span>
+      {compactLabel && (
+        <span className={shell["compact-nav-caption"]}>{compactLabel}</span>
       )}
       <NavigationProgress />
     </Link>

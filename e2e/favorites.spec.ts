@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { openMainNavigation } from "./navigation";
+import { mainNavigation } from "./navigation";
 import { accounts, resetFixtures, testPrisma } from "./seed";
 
 const listId = "e2e-favorites-list";
@@ -13,16 +13,10 @@ const signIn = async (page: Page, account = accounts.member) => {
   await expect(page).toHaveURL(/\/lists$/);
 };
 const favoritesLink = (page: Page, locale = "en") =>
-  page
-    .getByRole("navigation", {
-      name: locale === "fi" ? "Päänavigaatio" : "Main navigation",
-      includeHidden: true,
-    })
-    .getByRole("link", {
-      name: locale === "fi" ? "Suosikit" : "Favorites",
-      exact: true,
-      includeHidden: true,
-    });
+  mainNavigation(page, locale).getByRole("link", {
+    name: locale === "fi" ? "Suosikit" : "Favorites",
+    exact: true,
+  });
 
 test.beforeEach(async () => {
   await resetFixtures();
@@ -316,7 +310,6 @@ test("one-click favorites persist across lists, wishes, people, and detail navig
       exact: true,
     }),
   ).toBeVisible();
-  await openMainNavigation(page);
   await favoritesLink(page).click();
   await expect(
     page.getByRole("heading", { name: "Favorite gift list", exact: true }),
@@ -609,7 +602,6 @@ test("Finnish favorites support keyboard use, dark mode, enlarged text, and narr
       exact: true,
     }),
   ).toHaveAttribute("aria-pressed", "true");
-  await openMainNavigation(page, "fi");
   await favoritesLink(page, "fi").click();
   await page
     .getByRole("navigation", { name: "Suosikkien luokat" })
@@ -726,147 +718,4 @@ test("reserving and canceling preserves the saved wish and keeps reservation car
   await expect(page.getByText("Reserved by you", { exact: true })).toHaveCount(
     0,
   );
-});
-
-test("mobile shortcuts keep destinations visible and adapt labels without crowding the full menu", async ({
-  page,
-}, info) => {
-  await signIn(page);
-  await page.setViewportSize({ width: 414, height: 896 });
-  const quick = page.getByRole("navigation", { name: "Quick navigation" });
-  const toggle = page.getByRole("button", { name: "Menu", exact: true });
-  await expect(quick.getByRole("link")).toHaveCount(4);
-  await expect(page.locator('[data-labels-fit="true"]')).toBeVisible();
-  for (const label of await quick.locator("[data-shortcut-label]").all())
-    await expect(label).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await quick.getByRole("link", { name: "Favorites", exact: true }).click();
-  await expect(page).toHaveURL(/favorites$/);
-  await expect(
-    quick.getByRole("link", { name: "Favorites", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
-  await page.screenshot({
-    path: info.outputPath("mobile-shortcuts-en.png"),
-    scale: "css",
-  });
-
-  await toggle.focus();
-  await page.keyboard.press("Enter");
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(nav.getByRole("link")).toHaveCount(5);
-  for (const link of await nav.getByRole("link").all())
-    await expect(link).toBeVisible();
-  await page.screenshot({
-    path: info.outputPath("mobile-menu-en.png"),
-    scale: "css",
-  });
-  await nav.getByRole("link", { name: "Account", exact: true }).focus();
-  await page.keyboard.press("Escape");
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await (
-    await openMainNavigation(page)
-  )
-    .getByRole("link", { name: "My reservations", exact: true })
-    .click();
-  await expect(page).toHaveURL(/reservations$/);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(
-    quick.getByRole("link", { name: "My reservations", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
-
-  await (
-    await openMainNavigation(page)
-  )
-    .getByRole("link", { name: "Account", exact: true })
-    .click();
-  await expect(page).toHaveURL(/account\/profile$/);
-  await expect(toggle).toHaveAttribute("data-current", "true");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(quick.locator('[aria-current="page"]')).toHaveCount(0);
-  await quick.getByRole("link", { name: "Favorites", exact: true }).click();
-  await expect(page).toHaveURL(/favorites$/);
-  await expect(toggle).not.toHaveAttribute("data-current", "true");
-
-  for (const locale of ["en", "fi"]) {
-    await page.goto(`/${locale}/favorites`);
-    await page.setViewportSize({ width: 375, height: 812 });
-    const shortcuts = page.getByRole("navigation", {
-      name: locale === "fi" ? "Pikanavigaatio" : "Quick navigation",
-    });
-    await page.evaluate(() => document.fonts.ready);
-    // Every visible caption fits its own target, independent of the locale.
-    await expect
-      .poll(() =>
-        shortcuts
-          .locator('[data-visible="true"]')
-          .evaluateAll((labels) =>
-            labels.every(
-              (label) =>
-                label.getBoundingClientRect().width <=
-                label.closest("a")!.clientWidth,
-            ),
-          ),
-      )
-      .toBe(true);
-    await page.screenshot({
-      path: info.outputPath(`mobile-shortcuts-${locale}-375.png`),
-      scale: "css",
-    });
-    await page.setViewportSize({ width: 320, height: 740 });
-    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = "200%";
-    });
-    await expect(page.locator('[data-labels-fit="false"]')).toBeVisible();
-    for (const link of await shortcuts.getByRole("link").all()) {
-      await expect(link).toBeVisible();
-      const box = await link.boundingBox();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      await expect(link).toHaveAccessibleName(/\S/);
-    }
-    for (const caption of await shortcuts
-      .locator("[data-shortcut-label]")
-      .all())
-      await expect(caption).toBeHidden();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    await page.screenshot({
-      path: info.outputPath(`mobile-shortcuts-${locale}-large.png`),
-      fullPage: true,
-      scale: "css",
-    });
-    await openMainNavigation(page, locale);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    expect(
-      (
-        await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-          .analyze()
-      ).violations,
-    ).toEqual([]);
-    await page.screenshot({
-      path: info.outputPath(`mobile-menu-${locale}-large.png`),
-      scale: "css",
-      fullPage: true,
-    });
-  }
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(
-    page.getByRole("button", { name: "Valikko", exact: true }),
-  ).not.toBeVisible();
-  await expect(
-    page.getByRole("navigation", { name: "Pikanavigaatio" }),
-  ).not.toBeVisible();
-  await expect(
-    page.getByRole("navigation", { name: "Päänavigaatio" }),
-  ).toBeVisible();
 });

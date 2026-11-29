@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import sharp from "sharp";
-import { openMainNavigation } from "./navigation";
+import { mainNavigation } from "./navigation";
 import { accounts, resetFixtures, testPrisma } from "./seed";
 
 const listId = "e2e-ui-public";
@@ -16,9 +16,7 @@ const signIn = async (page: Page) => {
   await expect(page).toHaveURL(/\/lists$/);
 };
 const active = (page: Page) =>
-  page
-    .getByRole("navigation", { name: "Main navigation", includeHidden: true })
-    .locator('[aria-current="page"]');
+  mainNavigation(page).locator('[aria-current="page"]');
 
 test.beforeEach(async () => {
   await resetFixtures();
@@ -54,12 +52,12 @@ test("browse previews, reservation shortcuts and reservation navigation retain t
   await page
     .getByRole("link", { name: "Open Gift ideas from preview" })
     .click();
-  await expect(active(page)).toHaveText("Browse");
+  await expect(active(page)).toHaveAccessibleName("Browse");
   await page.getByLabel("Sort wishes").selectOption("title");
   await expect(page).toHaveURL(/sort=title/);
-  await expect(active(page)).toHaveText("Browse");
+  await expect(active(page)).toHaveAccessibleName("Browse");
   await page.getByRole("link", { name: "Open A book from preview" }).click();
-  await expect(active(page)).toHaveText("Browse");
+  await expect(active(page)).toHaveAccessibleName("Browse");
   await page.getByRole("link", { name: "Back to Gift ideas" }).click();
   await expect(
     page.getByRole("link", {
@@ -77,17 +75,15 @@ test("browse previews, reservation shortcuts and reservation navigation retain t
       },
     ),
   ).toBeVisible();
-  await (
-    await openMainNavigation(page)
-  )
+  await mainNavigation(page)
     .getByRole("link", { name: "My reservations", exact: true })
     .click();
   await page.getByRole("link", { name: "Open A book from preview" }).click();
-  await expect(active(page)).toHaveText("My reservations");
+  await expect(active(page)).toHaveAccessibleName("My reservations");
   await page.getByRole("link", { name: "Back to Gift ideas" }).click();
-  await expect(active(page)).toHaveText("My reservations");
+  await expect(active(page)).toHaveAccessibleName("My reservations");
   await page.goto(`/en/lists/${listId}`);
-  await expect(active(page)).toHaveText("Browse");
+  await expect(active(page)).toHaveAccessibleName("Browse");
 });
 
 test("own lists keep My lists active even when reservation actions are unavailable", async ({
@@ -110,7 +106,7 @@ test("own lists keep My lists active even when reservation actions are unavailab
   await page
     .getByRole("link", { name: "Open Gift ideas from preview" })
     .click();
-  await expect(active(page)).toHaveText("My lists");
+  await expect(active(page)).toHaveAccessibleName("My lists");
   await expect(
     page.getByRole("link", { name: "Reserve A book", exact: true }),
   ).toHaveCount(0);
@@ -118,7 +114,7 @@ test("own lists keep My lists active even when reservation actions are unavailab
   await page
     .getByRole("link", { name: "Open Gift ideas from preview" })
     .click();
-  await expect(active(page)).toHaveText("Browse");
+  await expect(active(page)).toHaveAccessibleName("Browse");
 });
 
 for (const locale of ["en", "fi"] as const) {

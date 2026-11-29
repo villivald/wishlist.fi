@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { testOrigin } from "./environment";
-import { openMainNavigation } from "./navigation";
+import { mainNavigation } from "./navigation";
 import { accounts, resetFixtures, testPrisma } from "./seed";
 
 const listUrl = "/en/lists/e2e-design";
@@ -184,7 +184,7 @@ test("narrow navigation, expanded filters, text resizing and reduced motion", as
   await page.setViewportSize({ width: 320, height: 800 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await signIn(page);
-  const navigation = await openMainNavigation(page);
+  const navigation = mainNavigation(page);
   await expect(
     navigation.getByRole("link", { name: "My lists", exact: true }),
   ).toHaveAttribute("aria-current", "page");
@@ -193,7 +193,6 @@ test("narrow navigation, expanded filters, text resizing and reduced motion", as
     navigation.getByRole("link", {
       name: "Browse",
       exact: true,
-      includeHidden: true,
     }),
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Wishes", exact: true }).click();
@@ -305,5 +304,121 @@ test("dates use the viewer's timezone and theme selection persists", async ({
     expect(errors).toEqual([]);
   } finally {
     await context.close();
+  }
+});
+
+test("header tools and all five destinations keep their rows as width and text size change", async ({
+  browserName,
+  page,
+}, info) => {
+  await signIn(page);
+  for (const locale of ["en", "fi"]) {
+    const names =
+      locale === "fi"
+        ? ["Selaa", "Omat listat", "Omat varaukset", "Suosikit", "Tili"]
+        : ["Browse", "My lists", "My reservations", "Favorites", "Account"];
+    const captions =
+      locale === "fi"
+        ? ["Selaa", "Listat", "Varaukset", "Suosikit", "Tili"]
+        : ["Browse", "Lists", "Reservations", "Favorites", "Account"];
+    await page.goto(`/${locale}/favorites`);
+    const header = page.getByRole("banner");
+    const signOut = header.getByRole("button", {
+      name: locale === "fi" ? "Kirjaudu ulos" : "Sign out",
+      exact: true,
+    });
+    const tools = [
+      header.getByRole("link", { name: /^(Your account|Tilisi):/ }),
+      signOut,
+      header.getByRole("combobox"),
+      header.getByRole("button", { name: /^(Switch to|Vaihda)/ }),
+    ];
+    const nav = mainNavigation(page, locale);
+    const links = nav.getByRole("link");
+    await expect(links).toHaveCount(5);
+    await page.evaluate(() => document.fonts.ready);
+
+    for (const [width, textSize, expectedCaptions] of [
+      [1280, 100, names],
+      [760, 100, captions],
+      [352, 100, captions],
+      [320, 100, captions],
+      [320, 200, ["", "", "", "", ""]],
+      [760, 200, captions],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate((percent) => {
+        document.documentElement.style.fontSize = `${percent}%`;
+      }, textSize);
+      const toolBoxes = await Promise.all(
+        tools.map((tool) => tool.boundingBox()),
+      );
+      const first = toolBoxes[0]!;
+      let rightEdge = 0;
+      for (const box of toolBoxes) {
+        expect(box).not.toBeNull();
+        expect(
+          Math.abs(box!.y + box!.height / 2 - (first.y + first.height / 2)),
+          `${locale} header at ${width}px and ${textSize}% text`,
+        ).toBeLessThan(1);
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.x).toBeGreaterThanOrEqual(rightEdge);
+        rightEdge = box!.x + box!.width;
+      }
+      expect(rightEdge).toBeLessThanOrEqual(width);
+      if (textSize === 100) await expect(signOut.locator("span")).toBeVisible();
+
+      const bounds = await nav.boundingBox();
+      const boxes = await links.evaluateAll((anchors: HTMLAnchorElement[]) =>
+        anchors.map((anchor) => {
+          const { top, left, right, width, height } =
+            anchor.getBoundingClientRect();
+          return {
+            top,
+            left,
+            right,
+            width,
+            height,
+            caption: anchor.innerText.trim(),
+            fits: anchor.scrollWidth <= anchor.clientWidth,
+          };
+        }),
+      );
+      expect(boxes.map(({ caption }) => caption)).toEqual(expectedCaptions);
+      for (const [index, box] of boxes.entries()) {
+        await expect(links.nth(index)).toHaveAccessibleName(names[index]);
+        expect(box.top).toBe(boxes[0].top);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.fits).toBe(true);
+        expect(box.left).toBeGreaterThanOrEqual(bounds!.x);
+        expect(box.right).toBeLessThanOrEqual(bounds!.x + bounds!.width + 0.1);
+      }
+      if (width === 320) {
+        await header.screenshot({
+          path: info.outputPath(`header-${locale}-${textSize}.png`),
+        });
+      }
+    }
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect(links.nth(3)).toHaveAttribute("aria-current", "page");
+    await links.nth(3).focus();
+    // macOS Safari includes links in keyboard navigation with Option-Tab.
+    const nextLinkKey =
+      browserName === "webkit" && process.platform === "darwin"
+        ? "Alt+Tab"
+        : "Tab";
+    await page.keyboard.press(nextLinkKey);
+    const account = links.nth(4);
+    await expect(account).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(`/${locale}/account/profile`);
+    await expect(account).toHaveAttribute("aria-current", "page");
+    await page.goto(`/${locale}/account/password`);
+    await expect(account).toHaveAttribute("aria-current", "page");
+    const audit = await new AxeBuilder({ page }).include("header").analyze();
+    expect(audit.violations).toEqual([]);
   }
 });

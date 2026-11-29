@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { hashToken } from "../src/utils/crypto";
 import { testEnvironment, testOrigin } from "./environment";
-import { openMainNavigation } from "./navigation";
+import { mainNavigation } from "./navigation";
 import { emptyPaddleState } from "./paddle-fixture";
 import { writePaddleState } from "./paddle-state";
 import { accounts, newAccount, resetFixtures, testPrisma } from "./seed";
@@ -281,9 +281,7 @@ test("Finnish reservation and recovery journeys keep user content and saved lang
   await page.goto("/fi/lists/e2e-private-list/wishes/e2e-wish");
   await page.getByRole("button", { name: "Varaa toive", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Olet varannut toiveen");
-  await (
-    await openMainNavigation(page, "fi")
-  )
+  await mainNavigation(page, "fi")
     .getByRole("link", { name: "Omat varaukset", exact: true })
     .click();
   await expect(

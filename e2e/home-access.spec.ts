@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { expectImageLoaded } from "./image-assertions";
-import { openMainNavigation } from "./navigation";
+import { mainNavigation } from "./navigation";
 import { accounts, resetFixtures, testPrisma } from "./seed";
 
 const copy = {
@@ -140,9 +140,7 @@ for (const locale of ["en", "fi"] as const) {
     await expect(
       page.getByRole("heading", { name: "My first wishlist", exact: true }),
     ).toBeVisible();
-    await (
-      await openMainNavigation(page, locale)
-    )
+    await mainNavigation(page, locale)
       .getByRole("link", { name: t.lists, exact: true })
       .click();
     await expect(welcome).toHaveCount(0);

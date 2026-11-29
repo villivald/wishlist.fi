@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openMainNavigation } from "./navigation";
+import { mainNavigation } from "./navigation";
 import { accounts, resetFixtures, testPrisma } from "./seed";
 
 test.beforeEach(async () => {
@@ -82,9 +82,7 @@ for (const locale of ["en", "fi"]) {
           }),
         );
         await page.goto(`/${locale}/reservations`);
-        await (
-          await openMainNavigation(page, locale)
-        )
+        await mainNavigation(page, locale)
           .getByRole("link", { name: route.tab, exact: true })
           .click();
         await expect(page).toHaveURL(new RegExp(`/${locale}/${route.path}$`));
@@ -154,9 +152,7 @@ test("My lists navigation stays direct while brand links open the homepage", asy
     exact: true,
   });
   await expect(footerBrand).toHaveAttribute("href", "/en");
-  await (
-    await openMainNavigation(page)
-  )
+  await mainNavigation(page)
     .getByRole("link", { name: "My lists", exact: true })
     .click();
   await expect(page).toHaveURL(/\/lists$/);
@@ -167,15 +163,11 @@ test("My lists navigation stays direct while brand links open the homepage", asy
   expect(await heading.boundingBox()).toEqual(position);
   await expect(page.locator("[data-loading-preview]")).not.toBeVisible();
 
-  await (
-    await openMainNavigation(page)
-  )
+  await mainNavigation(page)
     .getByRole("link", { name: "Browse", exact: true })
     .click();
   await expect(page).toHaveURL(/\/browse$/);
-  await (
-    await openMainNavigation(page)
-  )
+  await mainNavigation(page)
     .getByRole("link", { name: "My lists", exact: true })
     .click();
   await expect(page).toHaveURL(/\/lists$/);
@@ -239,21 +231,16 @@ for (const locale of ["en", "fi"]) {
         await page.goto(`/${locale}/${source}`);
         await expect(page.locator("[data-loading-preview]")).not.toBeVisible();
         await page.evaluate(() => document.fonts.ready);
-        await openMainNavigation(page, locale);
         const sourceHeading = page
           .getByRole("main")
           .getByRole("heading", { level: 1 });
         const originalHeading = await sourceHeading.elementHandle();
         const sourceBounds = await page.getByRole("main").boundingBox();
         const footerBounds = await page.getByRole("contentinfo").boundingBox();
-        const navigation = page.getByRole("navigation", {
-          name: locale === "fi" ? "Päänavigaatio" : "Main navigation",
-          includeHidden: true,
-        });
+        const navigation = mainNavigation(page, locale);
         const link = navigation.getByRole("link", {
           name: heading,
           exact: true,
-          includeHidden: true,
         });
         const linkBounds = await link.boundingBox();
         // Hold the route response to inspect a real pending navigation, without timers.
