@@ -78,6 +78,8 @@ describe("wish input", () => {
     ).toMatchObject({ priceMinor: null, currency: null });
     expect(priceInputValue(0)).toBe("0.00");
     expect(priceInputValue(null)).toBe("");
+    expect(priceInputValue(0, "fi")).toBe("0,00");
+    expect(priceInputValue(123456, "fi")).toBe("1234,56");
     expect(formatWishPrice(null, null, createText("en"))).toBe(
       "No price added",
     );

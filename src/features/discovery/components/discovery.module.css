@@ -1,0 +1,191 @@
+.controls,
+.filters {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.controls {
+  container-type: inline-size;
+}
+
+.controls .heading {
+  padding: 0;
+  border: 0;
+}
+
+.filters {
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 0.4fr) auto;
+  align-items: end;
+}
+
+.options {
+  display: contents;
+}
+
+.options > :last-child {
+  grid-row: 1;
+  grid-column: 3;
+  min-height: 48px;
+}
+
+.filters:has([name="view"][value="users"]) {
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 0.4fr);
+}
+
+.filters:has([name="view"][value="users"]) .options > :last-child {
+  grid-column: 1/-1;
+  grid-row: auto;
+  min-height: 0;
+}
+
+.search-input {
+  position: relative;
+}
+
+.search-input > svg {
+  position: absolute;
+  inset-inline-start: 0.8rem;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+
+.search-input input[type="search"] {
+  display: block;
+  padding-inline-start: 2.55rem;
+}
+
+.advanced :is(input, select) {
+  block-size: calc(3rem + 2px);
+}
+
+@container (width > 42rem) {
+  .search-input input[type="search"],
+  .options select[name="sort"] {
+    block-size: calc(3rem + 2px);
+  }
+
+  .search-input input[type="search"]::placeholder {
+    opacity: 0;
+  }
+}
+
+.filters .toggle {
+  display: none;
+}
+
+.advanced,
+.clear,
+.filters noscript {
+  grid-column: 1/-1;
+}
+
+.clear {
+  width: fit-content;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.clear[data-active="false"] {
+  display: none;
+}
+
+.filters:has(input[type="search"]:not(:placeholder-shown)) .clear {
+  display: inline-flex;
+}
+
+@container (width <= 42rem) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.75rem;
+  }
+
+  .filters:has([name="view"][value="users"]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .search-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .search-input > svg {
+    inset-inline-start: min(0.8rem, 12px);
+  }
+
+  .search-input input[type="search"] {
+    padding-inline: min(2.55rem, 38px) min(0.85rem, 12px);
+    line-height: 1.4;
+  }
+
+  .filters .toggle {
+    display: inline-flex;
+    min-height: 48px;
+  }
+
+  .options {
+    display: grid;
+    grid-column: 1/-1;
+    gap: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius);
+  }
+
+  .options > :last-child {
+    grid-column: auto;
+    grid-row: auto;
+    min-height: 0;
+  }
+
+  .options[data-open="false"] {
+    display: none;
+  }
+}
+
+@container (width < 19rem) {
+  .filters,
+  .filters:has([name="view"][value="users"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toggle {
+    justify-self: start;
+  }
+}
+
+@container (width < 10rem) {
+  .search-input > svg {
+    display: none;
+  }
+
+  .search-input input[type="search"] {
+    padding-inline-start: min(0.85rem, 12px);
+  }
+
+  /* Empty search fields can still reserve space for the native clear button. */
+  .search-input
+    input[type="search"]:placeholder-shown::-webkit-search-cancel-button {
+    display: none;
+  }
+}
+
+@media (scripting: none) {
+  .controls:not([inert] *) .toggle {
+    display: none;
+  }
+
+  .controls:not([inert] *) .options[data-open="false"] {
+    display: grid;
+    grid-column: 1/-1;
+  }
+}

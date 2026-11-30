@@ -104,7 +104,12 @@ test("wish creation previews an image, keeps it after validation and saves it wi
   await expect(
     page.getByRole("img", { name: "A blue camera for trips" }),
   ).toBeVisible();
+  const cardPreview = page.getByRole("figure", { name: "Wish preview" });
+  const thumbnail = cardPreview.locator("img");
+  await expect(thumbnail).toBeVisible();
+  await expect(thumbnail).toHaveJSProperty("complete", true);
   await page.getByRole("button", { name: "Remove selected image" }).click();
+  await expect(thumbnail).toHaveCount(0);
   await expect(
     page.getByRole("img", { name: "A blue camera for trips" }),
   ).not.toBeVisible();
@@ -115,6 +120,9 @@ test("wish creation previews an image, keeps it after validation and saves it wi
     .getByLabel("Image description (optional)", { exact: true })
     .fill("A blue camera for trips");
   await page.getByLabel("Title", { exact: true }).fill("   ");
+  await page
+    .getByText("Description, price and priority", { exact: true })
+    .click();
   await page
     .getByLabel("Description (optional)", { exact: true })
     .fill("For our next adventure.");

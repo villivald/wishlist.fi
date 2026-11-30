@@ -11,6 +11,7 @@ import { ProfileForm } from "@/features/account/components/profile-form";
 import { suggestUsername } from "@/features/auth/utils/username";
 import { BrowseControls } from "@/features/discovery/components/discovery-controls";
 import { parseDiscoveryQuery } from "@/features/discovery/service/query";
+import editor from "@/features/wish/components/wish-editor.module.css";
 import { MyListsControls } from "@/features/wishlist/components/my-lists-controls";
 import { useText } from "@/i18n/use-text";
 import styles from "./loading-preview.module.css";
@@ -225,7 +226,8 @@ export function WishEditorSkeleton({ editing = false }: { editing?: boolean }) {
   return (
     <LoadingFrame
       label={t("Loading editor…")}
-      className={`${shell.page} ${shell["profile-page"]}`}
+      contentClassName={editor.spacing}
+      className={`${shell.page} ${shell["profile-page"]} ${editor.page}`}
     >
       <header className={shell["page-heading"]}>
         <div>
@@ -233,14 +235,34 @@ export function WishEditorSkeleton({ editing = false }: { editing?: boolean }) {
           <div className={`${styles.block} ${styles.line}`} />
         </div>
       </header>
-      <div className={shell["content-columns"]}>
-        <div className={shell["content-panel"]}>
-          <SkeletonFields count={5} />
+      <div className={editor.layout}>
+        <div className={editor.panel}>
+          {[0, 1].map((index) => (
+            <div key={index} className={shell.field}>
+              <div className={`${styles.block} ${styles.label}`} />
+              <div className={`${styles.block} ${styles.input}`} />
+              <div className={`${styles.block} ${styles.line}`} />
+            </div>
+          ))}
+          <div className={editor.sections}>
+            {[0, 1].map((index) => (
+              <div key={index} className={editor.section}>
+                <div className={`${styles.block} ${styles["back-link"]}`} />
+              </div>
+            ))}
+          </div>
+          <div className={`${styles.block} ${styles.label}`} />
+          <div>
+            <div className={`${styles.block} ${styles.button}`} />
+          </div>
         </div>
-        <div className={shell["content-panel"]}>
-          <div className={`${styles.block} ${styles.title}`} />
-          <div className={`${styles.block} ${styles.media}`} />
-          <div className={`${styles.block} ${styles.input}`} />
+        <div className={editor.preview}>
+          <div className={`${styles.block} ${styles.label}`} />
+          <div className={editor.card}>
+            <div className={editor.identity}>
+              <div className={`${styles.block} ${styles.title}`} />
+            </div>
+          </div>
         </div>
       </div>
     </LoadingFrame>

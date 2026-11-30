@@ -170,6 +170,9 @@ test("validates optional fields, preserves input, and displays all supported cur
   await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("EUR");
   await page.getByLabel("Title", { exact: true }).fill("A fountain pen");
   await page
+    .getByText("Description, price and priority", { exact: true })
+    .click();
+  await page
     .getByLabel("Description (optional)")
     .fill("Fine nib, deep blue.\nA small everyday favorite.");
   await page
@@ -178,6 +181,14 @@ test("validates optional fields, preserves input, and displays all supported cur
   await page.getByLabel("Price (optional)").fill("1.005");
   await page.getByLabel("Currency", { exact: true }).selectOption("USD");
   await page.getByLabel("Priority (optional)").selectOption("5");
+  await expect(
+    page.getByText(
+      "Only the owner and other list admins can see hidden wishes.",
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
   await page.getByLabel("Hide this wish").check();
   await page.getByRole("button", { name: "Add wish", exact: true }).click();
 
@@ -233,6 +244,10 @@ test("validates optional fields, preserves input, and displays all supported cur
     ["USD", "GBP", "12.50"],
   ]) {
     await page.getByRole("link", { name: "Edit wish" }).click();
+    await expect(page.getByLabel("Hide this wish")).not.toBeChecked();
+    await expect(
+      page.getByText(/Hiding a wish ends its active reservation/),
+    ).toBeVisible();
     await expect(page.getByLabel("Currency", { exact: true })).toHaveValue(
       savedCurrency,
     );
@@ -402,8 +417,21 @@ test("wish forms fit 320px dark layouts and work with the keyboard", async ({
     .getByLabel("Title", { exact: true })
     .fill("A notebook with room for every little idea");
   await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Product link (optional)")).toBeFocused();
+  const preview = page.getByRole("figure", { name: "Wish preview" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText(
+    "A notebook with room for every little idea",
+  );
+  const details = page.getByText("Description, price and priority", {
+    exact: true,
+  });
+  await details.focus();
+  await details.press("Enter");
+  await page.keyboard.press("Tab");
   await expect(page.getByLabel("Description (optional)")).toBeFocused();
   await page.getByLabel("Price (optional)").fill("12,50");
+  await expect(preview).toContainText(/EUR\s*12\.50/);
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Currency", { exact: true })).toBeFocused();
   await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("EUR");

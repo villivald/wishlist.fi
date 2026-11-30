@@ -47,8 +47,11 @@ export const parsePriceMinor = (value: string): number | null => {
   return amount;
 };
 
-export const priceInputValue = (amount: number | null) =>
-  amount === null ? "" : (amount / 100).toFixed(2);
+export const priceInputValue = (amount: number | null, locale = "en") => {
+  if (amount === null) return "";
+  const value = (amount / 100).toFixed(2);
+  return locale === "fi" ? value.replace(".", ",") : value;
+};
 
 export const formatWishPrice = (
   amount: number | null,

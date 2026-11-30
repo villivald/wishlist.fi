@@ -41,8 +41,7 @@ export function DiscoveryListResults({
         <CatalogueListCard
           key={list.id}
           list={list}
-          headingLevel={curated ? 3 : 2}
-          showReservationAvailability={!curated}
+          curated={curated}
           favorite={
             canFavorite
               ? {

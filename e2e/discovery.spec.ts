@@ -156,6 +156,34 @@ test("features eligible lists in editorial order on the Browse landing view", as
   const classicPreview = finnishCurated
     .getByRole("link", { name: /Small gifts under €25/ })
     .first();
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({ width, height: 750 });
+    const entries = await finnishCurated
+      .getByRole("listitem")
+      .evaluateAll((cards) =>
+        cards.map((card) => {
+          const cover = card.querySelector("a")!.getBoundingClientRect();
+          const heading = card.querySelector("h3")!.getBoundingClientRect();
+          return {
+            width: cover.width,
+            height: cover.height,
+            top: cover.top,
+            titleTop: heading.top,
+            titleLeft: heading.left,
+            right: cover.right,
+          };
+        }),
+      );
+    for (const entry of entries) {
+      expect(entry.width).toBeGreaterThanOrEqual(76);
+      expect(entry.width).toBeLessThanOrEqual(112);
+      expect(entry.height).toBeCloseTo(entry.width, 0);
+      expect(entry.titleTop).toBeCloseTo(entry.top, 0);
+      expect(entry.titleLeft - entry.right).toBeGreaterThanOrEqual(12);
+      expect(entry.titleLeft).toBeCloseTo(entries[0].titleLeft, 0);
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 750 });
   const coverColor = (link: typeof preview) =>
     link
       .locator(":scope > div")
@@ -369,6 +397,7 @@ test("currency filters, pagination and keyboard search work in a narrow dark lay
     name: "Reservations enabled",
   });
   await filters.getByLabel("Search wishes").fill("Reading pick");
+  await filters.getByRole("button", { name: "Filters", exact: true }).click();
   await filters.getByLabel("Sort by").selectOption("price-low");
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "Choose a currency",

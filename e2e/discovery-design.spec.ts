@@ -36,10 +36,19 @@ const upload = async (
       ? "/en/account/profile"
       : `/en/lists/${target.get("listId")}/wishes/${target.get("wishId")}/edit`,
   );
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({ name: "image.png", mimeType: "image/png", buffer });
   const avatar = target.get("kind") === "avatar";
+  if (!avatar) {
+    await page
+      .locator("summary:visible")
+      .filter({ hasText: /^Wish image$/ })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Choose image", exact: true }),
+    ).toBeEnabled();
+  }
+  await page
+    .locator('input[type="file"]:enabled')
+    .setInputFiles({ name: "image.png", mimeType: "image/png", buffer });
   await page
     .getByRole("textbox", {
       name: avatar ? "Image description" : "Image description (optional)",

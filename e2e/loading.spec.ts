@@ -47,7 +47,8 @@ for (const locale of ["en", "fi"]) {
           tab: locale === "fi" ? "Selaa" : "Browse",
           selectors: [
             "main h1:visible",
-            '[class*="filter-panel"]:visible',
+            'main form:has(input[type="search"]):visible',
+            'main input[type="search"]:visible',
             'main [class*="list-grid"]:visible',
           ],
         },

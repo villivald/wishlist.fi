@@ -1,6 +1,7 @@
 .curated {
   --card-media-ratio: 3 / 2;
 
+  container: curated / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
@@ -20,4 +21,16 @@
 
 .curated > ul > li {
   gap: 0.5rem;
+}
+
+@container curated (width < 36rem) {
+  .curated > ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .curated > ul > li + li {
+    border-block-start: 1px solid var(--border);
+    padding-block-start: 1rem;
+  }
 }

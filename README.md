@@ -1,8 +1,8 @@
 # Wishlist
 
-[Wishlist](https://wishlist.fi) helps people create and share wishlists, discover gift ideas, and coordinate gifts without duplicate reservations. Available in English and Finnish, with light and dark themes and a responsive mobile interface.
+Wishlist lets people share wishlists and reserve gifts individually or as a group. It works in English and Finnish on phones and desktops, with light and dark themes.
 
-Free accounts include wishlists, wishes, favorites, and individual or group reservations. Premium adds private sharing and collaboration controls, guest links, list themes, QR sharing cards, and an optional profile badge.
+Free accounts can create lists, save favorites and reserve wishes. Premium adds invite-only sharing, collaboration controls, expiring guest links, list themes, QR sharing cards and an optional profile badge.
 
 - **Use the app:** [wishlist.fi](https://wishlist.fi)
 - **Plans:** [Premium](https://wishlist.fi/en/premium)

@@ -161,12 +161,19 @@ test("Finnish registration, validation, verification email and list/wish creatio
   await page.getByRole("button", { name: "Luo lista", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Lista luotu");
   await page.getByRole("link", { name: "Lisää toive", exact: true }).click();
+  await expect(
+    page.getByText("Toivelista ”Birthday ideas”", { exact: true }),
+  ).toBeVisible();
   await page.getByLabel("Nimi", { exact: true }).fill("Morning mug");
   await expect(
     page.getByText("Liitä linkki, jonka alussa on https:// tai http://.", {
       exact: true,
     }),
   ).toBeVisible();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^Toiveen kuva$/ })
+    .click();
   const imageInput = page.getByLabel("Kuva (valinnainen)", { exact: true });
   await expect(imageInput).toBeEnabled();
   await imageInput.setInputFiles({
@@ -186,6 +193,7 @@ test("Finnish registration, validation, verification email and list/wish creatio
     .click();
   await expect(imageInput).toHaveJSProperty("validationMessage", "");
 
+  await page.getByText("Kuvaus, hinta ja tärkeys", { exact: true }).click();
   await page.getByLabel("Hinta (valinnainen)", { exact: true }).fill("12,50");
   await page.getByLabel("Valuutta", { exact: true }).selectOption("EUR");
   await expect(
@@ -195,6 +203,17 @@ test("Finnish registration, validation, verification email and list/wish creatio
   await expect(
     page.getByRole("heading", { name: "Morning mug", exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(/12,50\s+EUR/);
+  await page
+    .getByRole("link", { name: "Muokkaa toivetta", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Hinta (valinnainen)", { exact: true }),
+  ).toHaveValue("12,50");
+  await page
+    .getByRole("button", { name: "Tallenna muutokset", exact: true })
+    .click();
+  await expect(page).not.toHaveURL(/\/edit(?:\?|$)/);
   await expect(page.getByRole("main")).toContainText(/12,50\s+EUR/);
 });
 

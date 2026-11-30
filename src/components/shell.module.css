@@ -593,8 +593,7 @@
   text-decoration: none;
 }
 
-.list-settings,
-.filter-panel {
+.list-settings {
   display: grid;
   min-width: 0;
   gap: 1.25rem;
@@ -602,21 +601,10 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-}
-
-.list-settings {
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
   width: 100%;
   justify-items: start;
-}
-
-.filter-panel {
-  padding: 0 0 1.5rem;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
 }
 
 .description {
@@ -1319,43 +1307,6 @@
 @media (width <= 820px) {
   .content-columns,
   .wish-detail {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.search-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.4fr);
-  align-items: end;
-  gap: 1rem;
-}
-
-@media (width <= 700px) {
-  .search-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.new-wish-form {
-  grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
-  align-items: start;
-  gap: 1.5rem;
-}
-
-.new-wish-form > fieldset {
-  padding: clamp(1.1rem, 3vw, 1.75rem);
-  padding-inline: clamp(0.75rem, 3vw, 1.75rem);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.new-wish-form > :not(fieldset) {
-  grid-column: 1 / -1;
-}
-
-@media (width <= 820px) {
-  .new-wish-form {
     grid-template-columns: minmax(0, 1fr);
   }
 }

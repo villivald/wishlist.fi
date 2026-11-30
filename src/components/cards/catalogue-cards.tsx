@@ -53,22 +53,23 @@ export function CatalogueListCard({
   list,
   section = "browse",
   favorite,
-  headingLevel = 2,
-  showReservationAvailability = true,
+  curated = false,
 }: {
   list: ListItem;
   section?: DetailSection;
   favorite?: FavoriteTarget;
-  headingLevel?: 2 | 3;
-  showReservationAvailability?: boolean;
+  curated?: boolean;
 }) {
   const t = useText();
   const copy = getCuratedWishlistCopy(list, t.locale);
   const { title, description } = copy ?? list;
   const ownerName = list.owner?.name?.trim();
-  const Heading = headingLevel === 3 ? "h3" : "h2";
+  const Heading = curated ? "h3" : "h2";
   return (
-    <li className={`${styles["list-card"]} ${cardStyles["browse-card"]}`}>
+    <li
+      className={`${styles["list-card"]} ${cardStyles["browse-card"]}`}
+      data-curated={curated || undefined}
+    >
       <ListTheme theme={list.theme} media>
         <CardMediaLink
           path={navigationPath(listPath(list.id), section)}
@@ -77,59 +78,64 @@ export function CatalogueListCard({
           <ListPreview
             image={list.image}
             images={list.previewImages}
+            curated={curated}
             title={title}
           />
         </CardMediaLink>
       </ListTheme>
-      {list.isOwner && <OwnershipBadge edge />}
-      <Heading>
-        <Link href={navigationPath(listPath(list.id), section)}>{title}</Link>
-      </Heading>
-      {list.owner && (
-        <p className={cardStyles["list-owner"]}>
-          <UserRound size={16} aria-hidden="true" />
-          <span>
-            <span className={styles["visually-hidden"]}>
-              {t("List owner")}:{" "}
+      <div className={cardStyles["list-summary"]}>
+        <Heading>
+          <Link href={navigationPath(listPath(list.id), section)}>{title}</Link>
+        </Heading>
+        {list.isOwner && <OwnershipBadge edge />}
+        {list.owner && (
+          <p className={cardStyles["list-owner"]}>
+            <UserRound size={16} aria-hidden="true" />
+            <span>
+              <span className={styles["visually-hidden"]}>
+                {t("List owner")}:{" "}
+              </span>
+              <span title={`@${list.owner.username}`}>
+                {ownerName || `@${list.owner.username}`}
+              </span>
             </span>
-            <span title={`@${list.owner.username}`}>
-              {ownerName || `@${list.owner.username}`}
-            </span>
-          </span>
-        </p>
-      )}
-      {(list.publication === "DRAFT" || list.visibility === "PRIVATE") && (
-        <ListStatus
-          publication={list.publication}
-          visibility={list.visibility}
-        />
-      )}
-      {description && (
-        <p className={styles.description}>
-          {description.slice(0, 180)}
-          {description.length > 180 ? "…" : ""}
-        </p>
-      )}
-      <div className={cardStyles["list-footer"]}>
-        <ListWishCounts
-          availableWishCount={list.availableWishCount}
-          reservedWishCount={list.reservedWishCount}
-        />
-        {showReservationAvailability && (
-          <ReservationAvailability enabled={list.reservationsEnabled} />
+          </p>
         )}
-        <CardActions
-          path={listPath(list.id)}
-          section={section}
-          settingsPath={listSettingsPath(list.id)}
-          title={title}
-          canCopy
-          favorite={favorite}
-          canManage={list.canManage ?? list.isOwner}
-          sharingPath={
-            (list.canManage ?? list.isOwner) ? sharingPath(list.id) : undefined
-          }
-        />
+        {(list.publication === "DRAFT" || list.visibility === "PRIVATE") && (
+          <ListStatus
+            publication={list.publication}
+            visibility={list.visibility}
+          />
+        )}
+        {description && (
+          <p className={styles.description}>
+            {description.slice(0, 180)}
+            {description.length > 180 ? "…" : ""}
+          </p>
+        )}
+        <div className={cardStyles["list-footer"]}>
+          <ListWishCounts
+            availableWishCount={list.availableWishCount}
+            reservedWishCount={list.reservedWishCount}
+          />
+          {!curated && (
+            <ReservationAvailability enabled={list.reservationsEnabled} />
+          )}
+          <CardActions
+            path={listPath(list.id)}
+            section={section}
+            settingsPath={listSettingsPath(list.id)}
+            title={title}
+            canCopy
+            favorite={favorite}
+            canManage={list.canManage ?? list.isOwner}
+            sharingPath={
+              (list.canManage ?? list.isOwner)
+                ? sharingPath(list.id)
+                : undefined
+            }
+          />
+        </div>
       </div>
     </li>
   );

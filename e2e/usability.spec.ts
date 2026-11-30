@@ -197,6 +197,7 @@ test("narrow navigation, expanded filters, text resizing and reduced motion", as
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Wishes", exact: true }).click();
   await expect(page.getByLabel("Minimum price")).toBeHidden();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   const summary = page.getByText("Price and priority filters", { exact: true });
   await summary.focus();
   await page.keyboard.press("Enter");

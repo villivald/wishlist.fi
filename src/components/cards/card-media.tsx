@@ -1,4 +1,4 @@
-import { UserRound } from "lucide-react";
+import { BookOpen, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { MediaImage } from "@/features/media/components/media-image";
 import type { MediaImage as ImageDetails } from "@/features/media/types";
@@ -31,11 +31,13 @@ export function CardMediaLink({
 export function CardMedia({
   image,
   kind = "wish",
+  curated = false,
   guestListId,
   title,
 }: {
   image: ImageDetails | null;
   kind?: "wish" | "list";
+  curated?: boolean;
   guestListId?: string;
   title?: string;
 }) {
@@ -54,10 +56,21 @@ export function CardMedia({
           image={image}
           compact
           guestListId={guestListId}
-          sizes={CARD_IMAGE_SIZES}
+          sizes={
+            curated
+              ? `(max-width: 640px) 112px, ${CARD_IMAGE_SIZES}`
+              : CARD_IMAGE_SIZES
+          }
         />
       ) : (
         <div className={styles.placeholder} aria-hidden="true">
+          {curated && (
+            <BookOpen
+              className={styles["cover-icon"]}
+              size={26}
+              aria-hidden="true"
+            />
+          )}
           <span className={styles["placeholder-title"]}>
             {title ?? (kind === "wish" ? t("Wish") : t("List"))}
           </span>
@@ -70,16 +83,20 @@ export function CardMedia({
 export function ListPreview({
   image,
   images,
+  curated = false,
   title,
 }: {
   image: ImageDetails | null;
   images: ImageDetails[];
+  curated?: boolean;
   title?: string;
 }) {
   const t = useText();
 
   if (image || !images.length)
-    return <CardMedia image={image} kind="list" title={title} />;
+    return (
+      <CardMedia image={image} curated={curated} kind="list" title={title} />
+    );
 
   return (
     <div
@@ -88,7 +105,15 @@ export function ListPreview({
     >
       {images.map((preview) => (
         <div key={preview.id} className={styles["stack-image"]}>
-          <MediaImage image={preview} compact sizes={STACK_IMAGE_SIZES} />
+          <MediaImage
+            image={preview}
+            compact
+            sizes={
+              curated
+                ? `(max-width: 640px) 64px, ${STACK_IMAGE_SIZES}`
+                : STACK_IMAGE_SIZES
+            }
+          />
         </div>
       ))}
     </div>

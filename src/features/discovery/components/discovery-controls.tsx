@@ -6,12 +6,13 @@ import {
 } from "@/features/discovery/service/query";
 import { Link } from "@/i18n/navigation";
 import { useText } from "@/i18n/use-text";
+import browse from "./discovery.module.css";
 
 export function BrowseControls({ filters }: { filters: Filters }) {
   const t = useText();
   return (
-    <>
-      <div className={styles["page-heading"]}>
+    <div className={browse.controls}>
+      <div className={`${styles["page-heading"]} ${browse.heading}`}>
         <div>
           <h1>{t("Browse wishlists")}</h1>
           <p className={styles.muted}>
@@ -46,6 +47,6 @@ export function BrowseControls({ filters }: { filters: Filters }) {
         </p>
       )}
       <DiscoveryFilters key={filters.view} filters={filters} />
-    </>
+    </div>
   );
 }

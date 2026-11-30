@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
+import editor from "@/features/wish/components/wish-editor.module.css";
 import { WishForm } from "@/features/wish/components/wish-form";
 import { readManagedWishlist } from "@/features/wishlist/service/lists";
 import { getText } from "@/i18n/server";
@@ -30,15 +31,14 @@ export default async function NewWishPage({
   }
 
   return (
-    <section className={`${styles.page} ${styles["profile-page"]}`}>
+    <section
+      className={`${styles.page} ${styles["profile-page"]} ${editor.page}`}
+    >
       <header className={styles["page-heading"]}>
         <div>
           <h1>{t("Add a wish")}</h1>
           <p className={styles.description}>
-            {t(
-              "In “{title}”. Start with a title and add any details you like.",
-              { title: list.title },
-            )}
+            {t("In “{title}”", { title: list.title })}
           </p>
         </div>
       </header>

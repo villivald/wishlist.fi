@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { resetFixtures, testPrisma } from "./seed";
 
 test.beforeEach(async () => {
@@ -34,13 +34,74 @@ test.beforeEach(async () => {
   }
 });
 
+async function expectAlignedControls(first: Locator, second: Locator) {
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  const [firstBox, secondBox] = await Promise.all([
+    first.boundingBox(),
+    second.boundingBox(),
+  ]);
+  expect(firstBox!.y).toBeCloseTo(secondBox!.y, 0);
+  expect(firstBox!.height).toBeCloseTo(secondBox!.height, 0);
+}
+
 for (const locale of ["en", "fi"] as const) {
+  const formName = locale === "fi" ? "Hakusuodattimet" : "Browse filters";
+  test(`${locale}: each Browse tab keeps its search label at desktop and mobile widths`, async ({
+    page,
+  }) => {
+    for (const [view, name] of [
+      ["lists", locale === "fi" ? "Hae listoja" : "Search lists"],
+      ["wishes", locale === "fi" ? "Hae toiveita" : "Search wishes"],
+      ["users", locale === "fi" ? "Hae ihmisiä" : "Search people"],
+    ]) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`/${locale}/browse?view=${view}`);
+      await expect(page.locator("[data-loading-preview]")).not.toBeVisible();
+      const form = page.getByRole("form", { name: formName });
+      const label = form.getByText(name, { exact: true });
+      await label.click();
+      const search = form.getByRole("searchbox", { name, exact: true });
+      await expect(search).toBeFocused();
+      await expect(label).toHaveCSS("position", "static");
+      const sort = form.getByRole("combobox", {
+        name: locale === "fi" ? "Järjestä" : "Sort by",
+        exact: true,
+      });
+      await expectAlignedControls(search, sort);
+
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "150%";
+      });
+      await expectAlignedControls(search, sort);
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty("font-size");
+      });
+
+      await page.setViewportSize({ width: 390, height: 800 });
+      await expect(label).toHaveCSS("clip-path", "inset(50%)");
+      await expect(search).toHaveAttribute("placeholder", name);
+      const filters = form.getByRole("button", {
+        name: locale === "fi" ? "Suodattimet" : "Filters",
+        exact: true,
+      });
+      await expectAlignedControls(search, filters);
+      await search.fill("book");
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("q") === "book",
+      );
+      await expect(search).toHaveValue("book");
+      await expect(search).toBeFocused();
+    }
+  });
+
   test(`${locale}: clearing the last advanced filter keeps its controls open and focused`, async ({
     page,
   }) => {
     await page.goto(`/${locale}/browse?view=wishes&priority=4`);
     await expect(page.locator("[data-loading-preview]")).not.toBeVisible();
-    const priority = page.locator("#browse-priority");
+    const form = page.getByRole("form", { name: formName });
+    const priority = form.locator('[name="priority"]');
     await priority.focus();
     await priority.selectOption("");
     await expect(page).toHaveURL((url) => !url.searchParams.has("priority"));
@@ -55,14 +116,28 @@ for (const locale of ["en", "fi"] as const) {
   }) => {
     await page.goto(`/${locale}/browse?view=wishes&page=2`);
     await expect(page.locator("[data-loading-preview]")).not.toBeVisible();
-    const search = page.locator("#browse-search");
-    const sort = page.locator("#browse-sort");
+    const form = page.getByRole("form", { name: formName });
+    const search = form.getByRole("searchbox");
+    const sort = form.locator('[name="sort"]');
+    const currency = form.locator('[name="currency"]');
+    const price = form.locator('[name="min"]');
+    const priority = form.locator('[name="priority"]');
+    const clear = page.getByRole("link", {
+      name: locale === "fi" ? "Tyhjennä suodattimet" : "Clear filters",
+      exact: true,
+    });
+    await expect(clear).toBeHidden();
     await search.fill("book");
     await expect(page).toHaveURL(
       (url) =>
         url.searchParams.get("q") === "book" && !url.searchParams.has("page"),
     );
     await expect(search).toBeFocused();
+    const filtersButton = page.getByRole("button", {
+      name: locale === "fi" ? "Suodattimet" : "Filters",
+      exact: true,
+    });
+    if (await filtersButton.isVisible()) await filtersButton.click();
     await sort.focus();
     await sort.selectOption("title");
     await expect(page).toHaveURL(/sort=title/);
@@ -81,9 +156,9 @@ for (const locale of ["en", "fi"] as const) {
         { exact: true },
       )
       .click();
-    await page.locator("#browse-currency").selectOption("EUR");
-    await page.locator("#browse-min").fill("15");
-    await page.locator("#browse-priority").selectOption("4");
+    await currency.selectOption("EUR");
+    await price.fill("15");
+    await priority.selectOption("4");
     await expect(page).toHaveURL(
       (url) =>
         url.searchParams.get("min") === "15" &&
@@ -96,19 +171,15 @@ for (const locale of ["en", "fi"] as const) {
     await expect(
       page.getByRole("heading", { name: "Beta book", exact: true }),
     ).toBeVisible();
-    const clear = page.getByRole("link", {
-      name: locale === "fi" ? "Tyhjennä suodattimet" : "Clear filters",
-      exact: true,
-    });
     await clear.click();
     await expect(search).toHaveValue("");
     await expect(sort).toHaveValue("newest");
-    await expect(page.locator("#browse-currency")).toHaveValue("");
+    await expect(currency).toHaveValue("");
     await page.goBack();
     await expect(search).toHaveValue("book");
     await expect(sort).toHaveValue("title");
-    await expect(page.locator("#browse-min")).toHaveValue("15");
-    await expect(page.locator("#browse-priority")).toHaveValue("4");
+    await expect(price).toHaveValue("15");
+    await expect(priority).toHaveValue("4");
     await clear.click();
     await expect(search).toHaveValue("");
     await page.clock.install();
