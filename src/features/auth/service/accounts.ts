@@ -69,6 +69,7 @@ export const verifyEmail = async (
   userId: string,
   email: string,
   code: string,
+  sessionId: string,
 ) => {
   const token = generateRandomToken();
   let emailId: string | undefined;
@@ -77,7 +78,13 @@ export const verifyEmail = async (
     await lockUser(tx, userId);
 
     const user = await tx.user.findUnique({ where: { id: userId } });
-    if (!user || user.email !== email) {
+    if (
+      !user ||
+      user.email !== email ||
+      !(await tx.session.count({
+        where: { id: sessionId, userId, expiresAt: { gt: new Date() } },
+      }))
+    ) {
       throw new AuthError("Please sign in again");
     }
 
@@ -104,6 +111,18 @@ export const verifyEmail = async (
         key: `welcome/${user.id}`,
       });
     }
+    await tx.authIdentity.updateMany({
+      where: {
+        provider: "google",
+        userId,
+        pendingVerification: true,
+        pendingSessionId: sessionId,
+      },
+      data: { pendingVerification: false, pendingSessionId: null },
+    });
+    await tx.authIdentity.deleteMany({
+      where: { userId, pendingVerification: true },
+    });
     await tx.session.deleteMany({ where: { userId } });
 
     return createSession(token, userId, tx);
@@ -141,6 +160,12 @@ export const resetPassword = async (rawToken: string, password: string) => {
     await tx.user.update({
       where: { id: token.userId },
       data: { passwordHash },
+    });
+    await tx.emailVerificationToken.deleteMany({
+      where: { userId: token.userId },
+    });
+    await tx.authIdentity.deleteMany({
+      where: { userId: token.userId, pendingVerification: true },
     });
     await tx.session.deleteMany({ where: { userId: token.userId } });
   });

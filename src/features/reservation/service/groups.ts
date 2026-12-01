@@ -13,7 +13,12 @@ import {
 } from "@/lib/background-events";
 import { prisma } from "@/lib/prisma";
 import { maxPage, pageSize, readPageCount } from "@/utils/pagination";
-import { participantReservation } from "./access";
+import {
+  eligibleGroupPeople,
+  participantReservation,
+  pendingGroupInvitation,
+  readGroupInvitee,
+} from "./access";
 import { queueGroupEmail } from "./group-emails";
 import { ReservationError, verifyActor } from "./reservations";
 
@@ -25,10 +30,22 @@ const profile = {
   username: true,
   name: true,
 } satisfies Prisma.UserSelect;
+type GroupInvitation = {
+  id: string;
+  expiresAt: Date;
+} & (
+  | { email: string; person: null }
+  | { email: null; person: Prisma.UserGetPayload<{ select: typeof profile }> }
+);
 const activePeople = (
   now = new Date(),
 ): Prisma.ReservationParticipantWhereInput => ({
-  OR: [{ status: "ACCEPTED" }, { status: "PENDING", expiresAt: { gt: now } }],
+  OR: [
+    { status: "ACCEPTED" },
+    { status: "PENDING", expiresAt: { gt: now } },
+    // Declining an email invitation must not reveal that the address matched.
+    { userId: null, status: "DECLINED", expiresAt: { gt: now } },
+  ],
 });
 const accessibleWish = (userId: string): Prisma.WishWhereInput => ({
   hidden: false,
@@ -40,15 +57,14 @@ const accessibleWish = (userId: string): Prisma.WishWhereInput => ({
 const changeGroup = async <T>(
   userId: string,
   reservationId: string,
-  target: string | { email: string } | null,
+  targetId: string | null,
   change: (
     tx: Prisma.TransactionClient,
     group: NonNullable<Awaited<ReturnType<typeof lockedGroup>>>,
-    targetId: string | null,
   ) => Promise<T>,
 ) => {
   wishlistIdSchema.parse(reservationId);
-  if (typeof target === "string") wishlistIdSchema.parse(target);
+  if (targetId) wishlistIdSchema.parse(targetId);
   await consumeRateLimit(
     "reservation-group-change",
     userId,
@@ -57,22 +73,13 @@ const changeGroup = async <T>(
   );
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(8108, 1)::text`;
-    const targetId =
-      target && typeof target === "object"
-        ? ((
-            await tx.user.findUnique({
-              where: { email: target.email },
-              select: { id: true },
-            })
-          )?.id ?? null)
-        : target;
     for (const id of [
       ...new Set([userId, ...(targetId ? [targetId] : [])]),
     ].sort())
       await lockUser(tx, id);
     await verifyActor(tx, userId);
     const group = await lockedGroup(tx, userId, reservationId);
-    return change(tx, group, targetId);
+    return change(tx, group);
   });
 };
 
@@ -125,26 +132,13 @@ export const enableReservationGroup = (userId: string, reservationId: string) =>
     });
   });
 
-const eligiblePeople = (
-  listId: string,
-  visibility: string,
-): Prisma.UserWhereInput => ({
-  emailVerified: true,
-  AND: [
-    { OR: [publicOwners, { memberships: { some: { wishlistId: listId } } }] },
-    ...(visibility === "PRIVATE"
-      ? [{ memberships: { some: { wishlistId: listId } } }]
-      : []),
-  ],
-});
-
 const availableGroupRecipients = (
   userId: string,
   reservationId: string,
   listId: string,
   visibility: string,
 ): Prisma.UserWhereInput => ({
-  ...eligiblePeople(listId, visibility),
+  ...eligibleGroupPeople(listId, visibility),
   id: { not: userId },
   reservationParticipants: { none: { reservationId } },
 });
@@ -232,68 +226,105 @@ export const searchGroupPeople = async (
   );
 };
 
+const checkInvitationCapacity = async (
+  tx: Prisma.TransactionClient,
+  reservationId: string,
+) => {
+  const count = await tx.reservationParticipant.count({
+    where: { reservationId, ...activePeople() },
+  });
+  if (count >= GROUP_LIMIT - 1)
+    throw new ReservationError(
+      "A group can include up to ten people, including pending invitations.",
+    );
+};
+
 export const inviteToReservation = async (
   userId: string,
   reservationId: string,
   recipient: string | { email: string },
 ) => {
-  const target =
-    typeof recipient === "string"
-      ? recipient
-      : { email: emailSchema.parse(recipient.email) };
+  if (typeof recipient !== "string") {
+    const inviteEmail = emailSchema.parse(recipient.email);
+    const id = await changeGroup(
+      userId,
+      reservationId,
+      null,
+      async (tx, group) => {
+        requireOrganizer(group, userId);
+        requireEnabled(group.wish.wishlist.reservationsEnabled);
+        if (!group.groupEnabled) throw new ReservationError(unavailable);
+        const now = new Date();
+        const existing = await tx.reservationParticipant.findUnique({
+          where: { reservationId_inviteEmail: { reservationId, inviteEmail } },
+        });
+        if (
+          existing &&
+          existing.status !== "REVOKED" &&
+          existing.expiresAt > now
+        )
+          return;
+        await checkInvitationCapacity(tx, reservationId);
+        if (existing)
+          await tx.reservationParticipant.delete({
+            where: { id: existing.id },
+          });
+        const invitation = await tx.reservationParticipant.create({
+          data: {
+            reservationId,
+            inviteEmail,
+            inviterId: userId,
+            expiresAt: new Date(now.getTime() + invitationLifetime),
+          },
+          select: { id: true },
+        });
+        return invitation.id;
+      },
+    );
+    await publishBackgroundEvents(backgroundEvents.groupEmailInvitation, [id]);
+    return;
+  }
+
   const emailId = await changeGroup(
     userId,
     reservationId,
-    target,
-    async (tx, group, targetId) => {
+    recipient,
+    async (tx, group) => {
       requireOrganizer(group, userId);
       requireEnabled(group.wish.wishlist.reservationsEnabled);
-      if (!group.groupEnabled) throw new ReservationError(unavailable);
-      const recipientUnavailable =
-        typeof target === "string"
-          ? unavailable
-          : "This address cannot receive a group invitation. Check the address and that the person can access the list.";
-      if (!targetId || targetId === userId)
-        throw new ReservationError(recipientUnavailable);
+      if (!group.groupEnabled || recipient === userId)
+        throw new ReservationError(unavailable);
       const person = await tx.user.findFirst({
         where: {
-          id: targetId,
-          ...(typeof target === "string" ? {} : { email: target.email }),
-          ...eligiblePeople(
+          id: recipient,
+          ...eligibleGroupPeople(
             group.wish.wishlistId,
             group.wish.wishlist.visibility,
           ),
         },
         select: { id: true },
       });
-      if (!person) throw new ReservationError(recipientUnavailable);
+      if (!person) throw new ReservationError(unavailable);
       const existing = await tx.reservationParticipant.findUnique({
-        where: { reservationId_userId: { reservationId, userId: targetId } },
+        where: { reservationId_userId: { reservationId, userId: recipient } },
         select: { id: true },
       });
       if (existing)
         throw new ReservationError(
           "This person has already been invited to this reservation.",
         );
-      const count = await tx.reservationParticipant.count({
-        where: { reservationId, ...activePeople() },
-      });
-      if (count >= GROUP_LIMIT - 1)
-        throw new ReservationError(
-          "A group can include up to ten people, including pending invitations.",
-        );
-      // Cross-reservation protection prevents repeatedly inviting the same person
-      // by canceling and recreating a reservation. Declines never notify the inviter.
+      await checkInvitationCapacity(tx, reservationId);
+      // Cross-reservation protection prevents repeatedly inviting the same person.
       await consumeRateLimit(
         "reservation-group-invite-pair",
-        `${userId}:${targetId}`,
+        `${userId}:${recipient}`,
         3,
         24 * 60 * 60 * 1000,
         tx,
       );
       await consumeRateLimit(
         "reservation-group-invite-recipient",
-        targetId,
+        recipient,
         10,
         60 * 60 * 1000,
         tx,
@@ -301,7 +332,7 @@ export const inviteToReservation = async (
       const invitation = await tx.reservationParticipant.create({
         data: {
           reservationId,
-          userId: targetId,
+          userId: recipient,
           inviterId: userId,
           expiresAt: new Date(Date.now() + invitationLifetime),
         },
@@ -309,7 +340,7 @@ export const inviteToReservation = async (
       return queueGroupEmail(tx, {
         participantId: invitation.id,
         reservationId,
-        recipientId: targetId,
+        recipientId: recipient,
         actorId: userId,
         kind: "INVITED",
       });
@@ -317,6 +348,24 @@ export const inviteToReservation = async (
   );
   await publishBackgroundEvents(backgroundEvents.accountEmail, [emailId]);
 };
+
+export const cancelGroupEmailInvitation = (
+  userId: string,
+  reservationId: string,
+  invitationId: string,
+) =>
+  changeGroup(userId, reservationId, null, async (tx, group) => {
+    requireOrganizer(group, userId);
+    if (!group.groupEnabled) throw new ReservationError(unavailable);
+    const result = await tx.reservationParticipant.deleteMany({
+      where: {
+        id: wishlistIdSchema.parse(invitationId),
+        reservationId,
+        userId: null,
+      },
+    });
+    if (!result.count) throw new ReservationError(unavailable);
+  });
 
 export const respondToReservation = async (
   userId: string,
@@ -328,22 +377,20 @@ export const respondToReservation = async (
     reservationId,
     null,
     async (tx, group) => {
-      const invitation = await tx.reservationParticipant.findUnique({
-        where: { reservationId_userId: { reservationId, userId } },
-      });
-      if (
-        !group.groupEnabled ||
-        !invitation ||
-        invitation.status !== "PENDING" ||
-        invitation.expiresAt <= new Date()
-      )
+      if (!group.groupEnabled || group.userId === userId)
         throw new ReservationError(unavailable);
+      const invitee = await readGroupInvitee(tx, userId);
+      const invitation = await tx.reservationParticipant.findFirst({
+        where: { reservationId, ...pendingGroupInvitation(userId, invitee) },
+      });
+      if (!invitation) throw new ReservationError(unavailable);
       if (accept) requireEnabled(group.wish.wishlist.reservationsEnabled);
       await tx.reservationParticipant.update({
         where: { id: invitation.id },
         data: {
           status: accept ? "ACCEPTED" : "DECLINED",
           acceptedAt: accept ? new Date() : null,
+          ...(accept ? { userId, inviteEmail: null } : {}),
         },
       });
       if (accept)
@@ -420,7 +467,10 @@ export const transferReservation = (
       data: { userId: targetId },
     });
     await tx.reservationParticipant.updateMany({
-      where: { reservationId, status: "PENDING" },
+      where: {
+        reservationId,
+        OR: [{ status: "PENDING" }, { userId: null, status: "DECLINED" }],
+      },
       data: { status: "REVOKED" },
     });
   });
@@ -432,6 +482,8 @@ export const readReservationGroup = async (
   if (!wishlistIdSchema.safeParse(reservationId).success) return null;
   return prisma.$transaction(
     async (tx) => {
+      const invitee = await readGroupInvitee(tx, userId);
+      const now = new Date();
       const reservation = await tx.reservation.findFirst({
         where: {
           id: reservationId,
@@ -442,12 +494,7 @@ export const readReservationGroup = async (
             ...participantReservation(userId).OR!,
             {
               participants: {
-                some: {
-                  userId,
-                  status: "PENDING",
-                  expiresAt: { gt: new Date() },
-                  user: { emailVerified: true },
-                },
+                some: pendingGroupInvitation(userId, invitee, now),
               },
             },
           ],
@@ -479,8 +526,10 @@ export const readReservationGroup = async (
       // Sibling relation selections fan out on Prisma's single transaction
       // connection. Read them sequentially while retaining the same snapshot.
       const participants = await tx.reservationParticipant.findMany({
-        where: { reservationId, ...activePeople() },
+        where: { reservationId, ...activePeople(now) },
         select: {
+          id: true,
+          inviteEmail: true,
           userId: true,
           inviterId: true,
           status: true,
@@ -494,7 +543,7 @@ export const readReservationGroup = async (
             in: [
               reservation.userId,
               ...participants.flatMap((person) => [
-                person.userId,
+                ...(person.userId ? [person.userId] : []),
                 ...(person.inviterId ? [person.inviterId] : []),
               ]),
             ],
@@ -508,17 +557,25 @@ export const readReservationGroup = async (
         user: byId.get(reservation.userId)!,
         participants: participants.map((person) => ({
           ...person,
-          user: byId.get(person.userId)!,
+          user: person.userId ? byId.get(person.userId) : undefined,
           inviter: person.inviterId
             ? (byId.get(person.inviterId) ?? null)
             : null,
         })),
       };
-      const own = group.participants.find((p) => p.userId === userId);
       const organizer = group.userId === userId;
+      // If the viewer is neither the organizer nor a named participant, the
+      // eligibility predicate above already verified their pending email invite.
+      const own =
+        group.participants.find((p) => p.userId === userId) ??
+        (organizer
+          ? undefined
+          : group.participants.find(
+              (p) => p.status === "PENDING" && p.inviteEmail === invitee?.email,
+            ));
       const pending = !organizer && own?.status === "PENDING";
       const accepted = group.participants.filter(
-        (p) => p.status === "ACCEPTED",
+        (p) => p.status === "ACCEPTED" && p.user !== undefined,
       );
       const occupied = group.participants.length + 1;
       const favorites =
@@ -561,12 +618,30 @@ export const readReservationGroup = async (
           ? []
           : [
               { ...group.user, organizer: true },
-              ...accepted.map((p) => ({ ...p.user, organizer: false })),
+              ...accepted.map((p) => ({ ...p.user!, organizer: false })),
             ],
         invitations: organizer
-          ? group.participants
-              .filter((p) => p.status === "PENDING")
-              .map((p) => ({ ...p.user, expiresAt: p.expiresAt }))
+          ? group.participants.flatMap<GroupInvitation>((p) => {
+              if (p.inviteEmail)
+                return [
+                  {
+                    id: p.id,
+                    person: null,
+                    email: p.inviteEmail,
+                    expiresAt: p.expiresAt,
+                  },
+                ];
+              if (p.status === "PENDING" && p.user)
+                return [
+                  {
+                    id: p.id,
+                    person: p.user,
+                    email: null,
+                    expiresAt: p.expiresAt,
+                  },
+                ];
+              return [];
+            })
           : [],
       };
     },
@@ -582,36 +657,39 @@ export const readGroupInvitations = async (
     Number.isSafeInteger(requestedPage) && requestedPage > 0
       ? Math.min(requestedPage, maxPage)
       : 1;
-  const where = {
-    userId,
-    user: { emailVerified: true },
-    status: "PENDING",
-    expiresAt: { gt: new Date() },
-    reservation: {
-      endedAt: null,
-      groupEnabled: true,
-      wish: accessibleWish(userId),
+  return prisma.$transaction(
+    async (tx) => {
+      const invitee = await readGroupInvitee(tx, userId);
+      const where = {
+        ...pendingGroupInvitation(userId, invitee),
+        reservation: {
+          endedAt: null,
+          groupEnabled: true,
+          wish: accessibleWish(userId),
+        },
+      } satisfies Prisma.ReservationParticipantWhereInput;
+      const rows = await tx.reservationParticipant.findMany({
+        where,
+        select: {
+          id: true,
+          reservationId: true,
+          expiresAt: true,
+          inviter: { select: { username: true, name: true } },
+          reservation: { select: { wish: { select: { title: true } } } },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize + 1,
+      });
+      return {
+        invitations: rows.slice(0, pageSize),
+        page,
+        totalPages: await readPageCount(page, rows.length, maxPage, (take) =>
+          tx.reservationParticipant.count({ where, take }),
+        ),
+        hasNextPage: rows.length > pageSize && page < maxPage,
+      };
     },
-  } satisfies Prisma.ReservationParticipantWhereInput;
-  const rows = await prisma.reservationParticipant.findMany({
-    where,
-    select: {
-      id: true,
-      reservationId: true,
-      expiresAt: true,
-      inviter: { select: { username: true, name: true } },
-      reservation: { select: { wish: { select: { title: true } } } },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    skip: (page - 1) * pageSize,
-    take: pageSize + 1,
-  });
-  return {
-    invitations: rows.slice(0, pageSize),
-    page,
-    totalPages: await readPageCount(page, rows.length, maxPage, (take) =>
-      prisma.reservationParticipant.count({ where, take }),
-    ),
-    hasNextPage: rows.length > pageSize && page < maxPage,
-  };
+    { isolationLevel: "RepeatableRead" },
+  );
 };

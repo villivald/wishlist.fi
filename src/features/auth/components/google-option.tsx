@@ -9,10 +9,12 @@ export async function GoogleOption({
   intent = "sign-in",
   returnTo,
   separate = false,
+  incorrectPassword = false,
 }: {
   intent?: GoogleIntent;
   returnTo?: string;
   separate?: boolean;
+  incorrectPassword?: boolean;
 }) {
   if (!googleConfig()) return null;
   const [t, locale] = await Promise.all([getText(), getLocale()]);
@@ -22,7 +24,39 @@ export async function GoogleOption({
     <div
       className={`${styles.option}${intent === "connect" ? ` ${styles.compact}` : ""}`}
     >
-      <form method="post" action={`/api/auth/google/start?${query}`}>
+      <form
+        method="post"
+        action={`/api/auth/google/start?${query}`}
+        className={intent === "connect" ? shell.form : undefined}
+      >
+        {intent === "connect" && (
+          <div className={shell.field}>
+            <label htmlFor="google-connect-password">
+              {t("Current password")}
+            </label>
+            <input
+              id="google-connect-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              maxLength={128}
+              aria-invalid={incorrectPassword || undefined}
+              aria-describedby={
+                incorrectPassword ? "google-connect-password-error" : undefined
+              }
+              required
+            />
+            {incorrectPassword && (
+              <p
+                id="google-connect-password-error"
+                role="alert"
+                className={`${shell["error-text"]} ${styles["field-error"]}`}
+              >
+                {t("Incorrect current password")}
+              </p>
+            )}
+          </div>
+        )}
         <button type="submit" className={styles.button}>
           <Image
             src="/google-g.png"
@@ -49,8 +83,29 @@ export async function GoogleOption({
   );
 }
 
-export async function GoogleFeedback({ status }: { status?: string }) {
+export async function GoogleFeedback({
+  status,
+  intent = "sign-in",
+}: {
+  status?: string;
+  intent?: GoogleIntent;
+}) {
   const t = await getText();
+  if (intent === "connect") {
+    if (status === "canceled")
+      return (
+        <p role="status" className={shell.notice}>
+          {t("Connecting Google was canceled. You can try again.")}
+        </p>
+      );
+    if (status === "failed")
+      return (
+        <p role="alert" className={shell.error}>
+          {t("Could not connect Google. Please try again.")}
+        </p>
+      );
+    return null;
+  }
   if (status === "canceled")
     return (
       <p role="status" className={shell.notice}>

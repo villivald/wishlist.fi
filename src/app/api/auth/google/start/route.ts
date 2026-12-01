@@ -5,13 +5,14 @@ import {
   createGoogleRequest,
   GOOGLE_FLOW_COOKIE,
   GOOGLE_FLOW_SECONDS,
+  GoogleAuthError,
   googleConfig,
   type GoogleIntent,
 } from "@/features/auth/service/google";
-import { GoogleAuthError } from "@/features/auth/service/google";
 import { limitSourceRequest } from "@/features/auth/service/request-limit";
 import { safeReturnTo } from "@/features/auth/utils/return-to";
 import { localizedPath, resolveLocale } from "@/i18n/config";
+import { accountDeletePath, accountProfilePath, signInPath } from "@/paths";
 
 export async function POST(request: Request) {
   const config = googleConfig();
@@ -25,9 +26,9 @@ export async function POST(request: Request) {
   const url = new URL(request.url);
   const locale = resolveLocale(url.searchParams.get("locale"));
   const returnTo = safeReturnTo(url.searchParams.get("returnTo"));
+  const intent = url.searchParams.get("intent") ?? "sign-in";
   try {
     await limitSourceRequest("google-start", 30);
-    const intent = url.searchParams.get("intent") ?? "sign-in";
     if (!["sign-in", "connect", "delete"].includes(intent))
       return new Response(null, { status: 400, headers });
     const auth = intent === "sign-in" ? null : await getAuth();
@@ -38,6 +39,10 @@ export async function POST(request: Request) {
       locale,
       returnTo,
       sessionId: auth?.session?.id,
+      password:
+        intent === "connect"
+          ? (await request.formData()).get("password")
+          : undefined,
     });
     (await cookies()).set(GOOGLE_FLOW_COOKIE, flow.state, {
       httpOnly: true,
@@ -47,11 +52,21 @@ export async function POST(request: Request) {
       maxAge: GOOGLE_FLOW_SECONDS,
     });
     return NextResponse.redirect(flow.url, { status: 303, headers });
-  } catch {
+  } catch (error) {
     // Do not log authorization URLs, codes, identities, or credentials.
-    const target = new URL(localizedPath("/sign-in", locale), config.origin);
-    target.searchParams.set("google", "failed");
-    target.searchParams.set("returnTo", returnTo);
+    const path =
+      intent === "connect"
+        ? accountProfilePath
+        : intent === "delete"
+          ? accountDeletePath
+          : signInPath;
+    const target = new URL(localizedPath(path, locale), config.origin);
+    target.searchParams.set(
+      "google",
+      error instanceof GoogleAuthError ? error.code : "failed",
+    );
+    if (intent === "sign-in") target.searchParams.set("returnTo", returnTo);
+    if (intent === "connect") target.hash = "account-settings-heading";
     return NextResponse.redirect(target, { status: 303, headers });
   }
 }

@@ -19,8 +19,12 @@ import {
   manageGroup,
   reserveWithGroup,
 } from "@/features/reservation/actions/manage-group";
-import { queueGroupEmail } from "@/features/reservation/service/group-emails";
 import {
+  queueGroupEmail,
+  queueGroupEmailInvitation,
+} from "@/features/reservation/service/group-emails";
+import {
+  cancelGroupEmailInvitation,
   enableReservationGroup,
   inviteToReservation,
   readGroupInvitations,
@@ -201,32 +205,90 @@ describe("group reservations", () => {
     ).not.toContain(guest);
   });
 
-  it("invites by exact verified email and applies the same list access and duplicate rules", async () => {
+  it("keeps matched, unknown and ineligible addresses opaque until acceptance", async () => {
     await membership(organizer);
     await makePrivate();
     const byEmail = (email: string) =>
       inviteToReservation(organizer, id, { email });
-    for (const email of [
+    const addresses = [
       "unknown@example.test",
       "e2e-hidden@example.test",
       "e2e-unverified@example.test",
-    ]) {
-      await expect(byEmail(email)).rejects.toThrow(
-        "This address cannot receive a group invitation",
-      );
+      "e2e-guest@example.test",
+      "e2e-second@example.test",
+    ];
+    const people = await searchGroupPeople(organizer, id, "e2e");
+    for (const address of addresses) {
+      await byEmail(address.toUpperCase());
+      await byEmail(address);
     }
+    const group = await readReservationGroup(organizer, id);
+    expect(group?.occupied).toBe(6);
     expect(
-      await prisma.reservationParticipant.count({
-        where: { reservationId: id },
-      }),
-    ).toBe(0);
-    await byEmail("  E2E-GUEST@EXAMPLE.TEST  ");
-    expect(
-      (await readReservationGroup(organizer, id))?.invitations.map(
-        (person) => person.id,
-      ),
-    ).toEqual([guest]);
-    await expect(invite(guest)).rejects.toThrow("already been invited");
+      group?.invitations.map(({ email, person }) => ({ email, person })),
+    ).toEqual(addresses.map((email) => ({ email, person: null })));
+    expect(await searchGroupPeople(organizer, id, "e2e")).toEqual(people);
+    expect(await prisma.accountEmail.count()).toBe(0);
+    expect((await readGroupInvitations("e2e-hidden")).invitations).toEqual([]);
+    expect((await readGroupInvitations("e2e-unverified")).invitations).toEqual(
+      [],
+    );
+    expect((await readGroupInvitations(guest)).invitations).toHaveLength(1);
+    expect((await readReservationGroup(guest, id))?.people).toEqual([]);
+
+    const invitation = group!.invitations.find(
+      (item) => item.email === addresses[3],
+    )!;
+    for (const item of group!.invitations)
+      if (item.id !== invitation.id && item.email !== addresses[4])
+        expect(await queueGroupEmailInvitation(item.id)).toBeUndefined();
+    const queued = await Promise.all([
+      queueGroupEmailInvitation(invitation.id),
+      queueGroupEmailInvitation(invitation.id),
+    ]);
+    expect(queued[0]).toBeDefined();
+    expect(queued[0]).toBe(queued[1]);
+    expect(await prisma.accountEmail.count()).toBe(1);
+
+    // A named invite remains available even when the same person was invited by email.
+    await invite(second);
+    expect((await readGroupInvitations(second)).invitations).toHaveLength(1);
+    const beforeDecline = await readReservationGroup(organizer, id);
+    await respondToReservation(guest, id, false);
+    expect(await readReservationGroup(organizer, id)).toEqual(beforeDecline);
+    expect((await readGroupInvitations(guest)).invitations).toEqual([]);
+    await expect(
+      cancelGroupEmailInvitation(second, id, invitation.id),
+    ).rejects.toThrow();
+    await cancelGroupEmailInvitation(organizer, id, invitation.id);
+    expect((await readReservationGroup(organizer, id))?.occupied).toBe(6);
+    expect(await prisma.accountEmail.count({ where: { userId: guest } })).toBe(
+      0,
+    );
+  });
+
+  it("shares the recipient profile only after accepting an address invitation", async () => {
+    await inviteToReservation(organizer, id, {
+      email: "e2e-guest@example.test",
+    });
+    const before = await readReservationGroup(organizer, id);
+    expect(before?.people.map((person) => person.id)).toEqual([organizer]);
+    expect(before?.invitations[0]).toMatchObject({
+      email: "e2e-guest@example.test",
+      person: null,
+    });
+    await respondToReservation(guest, id, true);
+    const after = await readReservationGroup(organizer, id);
+    expect(after?.people.map((person) => person.id)).toEqual([
+      organizer,
+      guest,
+    ]);
+    expect(after?.occupied).toBe(before?.occupied);
+    expect(after?.invitations).toEqual([]);
+    expect(await prisma.reservationParticipant.findFirst()).toMatchObject({
+      userId: guest,
+      inviteEmail: null,
+    });
   });
 
   it("shows only the organizer’s eligible favorites and removes previously invited people", async () => {
@@ -387,6 +449,22 @@ describe("group reservations", () => {
     await removeReservationParticipant(organizer, id, organizer);
     expect(await readWish(listId, wishId, organizer)).toBeNull();
     expect(await active()).toHaveLength(1);
+  });
+
+  it("lets a successor reissue an email invitation canceled by transfer", async () => {
+    await join();
+    const email = `${second}@example.test`;
+    await inviteToReservation(organizer, id, { email });
+    const [previous] = (await readReservationGroup(organizer, id))!.invitations;
+    await transferReservation(organizer, id, guest);
+    expect((await readReservationGroup(guest, id))?.invitations).toEqual([]);
+    expect((await readGroupInvitations(second)).invitations).toEqual([]);
+
+    await inviteToReservation(guest, id, { email });
+    const [replacement] = (await readReservationGroup(guest, id))!.invitations;
+    expect(replacement).toMatchObject({ email, person: null });
+    expect(replacement.id).not.toBe(previous.id);
+    expect((await readGroupInvitations(second)).invitations).toHaveLength(1);
   });
 
   it("removes only people who lose access and never restores them after permissions return", async () => {
@@ -669,6 +747,39 @@ describe("group email notifications", () => {
       canceled: 0,
     });
     expect(await prisma.accountEmail.count()).toBe(2);
+  });
+
+  it("recovers queued address invitations and rechecks the verified address before delivery", async () => {
+    for (const email of [
+      "e2e-guest@example.test",
+      "e2e-second@example.test",
+      "unknown@example.test",
+    ])
+      await inviteToReservation(organizer, id, { email });
+
+    const stale = await prisma.reservationParticipant.findFirstOrThrow({
+      where: { reservationId: id, inviteEmail: "e2e-second@example.test" },
+    });
+    expect(await queueGroupEmailInvitation(stale.id)).toBeDefined();
+    await prisma.user.update({
+      where: { id: second },
+      data: { email: "new@example.test" },
+    });
+    const transport = vi.spyOn(mail, "deliverRenderedEmail");
+    expect(await deliverAccountEmails()).toEqual({
+      sent: 1,
+      failed: 0,
+      canceled: 1,
+    });
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ to: "e2e-guest@example.test" }),
+      expect.any(String),
+    );
+    expect(await deliverAccountEmails()).toEqual({
+      sent: 0,
+      failed: 0,
+      canceled: 0,
+    });
   });
 
   it.each([

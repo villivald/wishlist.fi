@@ -450,6 +450,49 @@ describe("product image discovery", () => {
     ]);
   });
 
+  it("deduplicates referenced images and keeps metadata fallbacks available", () => {
+    const graph = {
+      "@graph": [
+        {
+          "@type": "Product",
+          image: Array.from({ length: 60 }, () => "#shared"),
+        },
+        { "@id": "#shared", url: ["/one.jpg", "/two.jpg"] },
+        { "@type": "Book", image: "#cycle" },
+        { "@id": "#cycle", url: "#cycle" },
+      ],
+    };
+    const html = `<script type="application/ld+json">${JSON.stringify(graph)}</script>
+      <meta name="twitter:image" content="/three.jpg">`;
+    expect(
+      previewImageUrls(html, new URL("https://shop.example/item")).map(
+        (url) => url.pathname,
+      ),
+    ).toEqual(["/one.jpg", "/two.jpg", "/three.jpg"]);
+  });
+
+  it("caps traversal of a shared URL array and continues to other image metadata", () => {
+    const urls = [
+      ...Array.from({ length: 9_000 }, () => ""),
+      "/after-budget.jpg",
+    ];
+    const html = `<script type="application/ld+json">${JSON.stringify({
+      "@graph": [
+        {
+          "@type": "Product",
+          image: Array.from({ length: 80 }, () => "#images"),
+        },
+        { "@id": "#images", url: urls },
+      ],
+    })}</script>
+    <link rel="image_src" href="/fallback.jpg">`;
+    expect(
+      previewImageUrls(html, new URL("https://shop.example/item")).map(
+        (url) => url.pathname,
+      ),
+    ).toEqual(["/fallback.jpg"]);
+  });
+
   it("finds Amazon's main product image without selecting unrelated page images", () => {
     const html = `<img src="/logo.png"><img id="landingImage" src="/small.jpg" data-old-hires="https://images.example/main.jpg"
       data-a-dynamic-image='{&quot;https://images.example/main.jpg&quot;:[1000,1000],&quot;https://images.example/medium.jpg&quot;:[500,500]}'>`;

@@ -1,6 +1,7 @@
 import { inngest } from "./inngest";
 
 export const backgroundEvents = {
+  groupEmailInvitation: "wishlist/group-email-invitation.queued",
   accountEmail: "wishlist/account-email.queued",
   billing: "wishlist/billing-event.received",
 } as const;

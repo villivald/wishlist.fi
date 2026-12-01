@@ -1,3 +1,4 @@
+import { publicLists, publicOwners } from "@/features/discovery/service/access";
 import type { Prisma } from "@/generated/prisma/client";
 
 // Used only after independently checking list and wish access. An invitation
@@ -14,5 +15,67 @@ export const participantReservation = (
         some: { userId, status: "ACCEPTED", user: { emailVerified: true } },
       },
     },
+  ],
+});
+
+export const eligibleGroupPeople = (
+  listId: string,
+  visibility: string,
+): Prisma.UserWhereInput => ({
+  emailVerified: true,
+  AND: [
+    visibility === "PRIVATE"
+      ? { memberships: { some: { wishlistId: listId } } }
+      : {
+          OR: [publicOwners, { memberships: { some: { wishlistId: listId } } }],
+        },
+  ],
+});
+
+export const readGroupInvitee = async (
+  tx: Prisma.TransactionClient,
+  userId: string,
+) => {
+  const user = await tx.user.findUnique({
+    where: { id: userId, emailVerified: true },
+    select: {
+      email: true,
+      ownedLists: { where: publicLists, take: 1, select: { id: true } },
+    },
+  });
+  return user && { email: user.email, publicOwner: user.ownedLists.length > 0 };
+};
+
+export const pendingGroupInvitation = (
+  userId: string,
+  invitee: Awaited<ReturnType<typeof readGroupInvitee>>,
+  now = new Date(),
+): Prisma.ReservationParticipantWhereInput => ({
+  status: "PENDING",
+  expiresAt: { gt: now },
+  OR: [
+    { userId, user: { emailVerified: true } },
+    ...(invitee
+      ? [
+          {
+            userId: null,
+            inviteEmail: invitee.email,
+            reservation: {
+              userId: { not: userId },
+              participants: { none: { userId } },
+              wish: {
+                wishlist: {
+                  OR: [
+                    { memberships: { some: { userId } } },
+                    ...(invitee.publicOwner
+                      ? [{ visibility: { not: "PRIVATE" as const } }]
+                      : []),
+                  ],
+                },
+              },
+            },
+          },
+        ]
+      : []),
   ],
 });

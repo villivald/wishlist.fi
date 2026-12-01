@@ -526,7 +526,6 @@ export const clientTextKeys = [
   "They can open this list with their account after accepting.",
   "They will need to verify this email before joining.",
   "This account is unavailable.",
-  "This address cannot receive a group invitation. Check the address and that the person can access the list.",
   "This also makes the list available to all existing accepted members. Any active guest links will also allow viewing without signing in.",
   "This billing account is closing.",
   "This billing email is already associated with another account. Contact support.",

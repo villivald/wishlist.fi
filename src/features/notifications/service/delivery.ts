@@ -1,5 +1,8 @@
 import { premiumGrantEnvironmentWhere } from "@/features/premium/service/entitlements";
-import { isGroupEmailCurrent } from "@/features/reservation/service/group-emails";
+import {
+  isGroupEmailCurrent,
+  queuePendingGroupEmailInvitations,
+} from "@/features/reservation/service/group-emails";
 import { isWishReservedEmailCurrent } from "@/features/reservation/service/owner-emails";
 import { isInvitationAcceptanceEmailCurrent } from "@/features/sharing/service/acceptance-email";
 import { deliverRenderedEmail } from "@/lib/mail";
@@ -14,6 +17,7 @@ const pendingEmail = () => ({
 });
 
 export const deliverAccountEmails = async (id?: string) => {
+  if (!id) await queuePendingGroupEmailInvitations();
   const pending = await prisma.accountEmail.findMany({
     where: { id, ...pendingEmail() },
     orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }],

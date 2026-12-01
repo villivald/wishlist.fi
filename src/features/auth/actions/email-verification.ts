@@ -15,7 +15,7 @@ export const emailVerification = async (
   data: FormData,
 ) => {
   const returnTo = safeReturnTo(data.get("returnTo"));
-  const { user } = await getAuthOrRedirect({
+  const { user, session } = await getAuthOrRedirect({
     checkEmailVerified: false,
     returnTo,
   });
@@ -31,7 +31,7 @@ export const emailVerification = async (
       .toUpperCase()
       .regex(/^[A-Z]{8}$/, "Enter the eight-letter code")
       .parse(data.get("code"));
-    const result = await verifyEmail(user.id, user.email, code);
+    const result = await verifyEmail(user.id, user.email, code, session.id);
     await setSessionCookie(result.token, result.session.expiresAt);
   } catch (error) {
     return authActionError(error, data);

@@ -71,21 +71,25 @@ model AccountEmail {
 }
 
 model Session {
-  id                      String    @id
+  id                      String        @id
   expiresAt               DateTime
   userId                  String
-  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   googleReauthenticatedAt DateTime?
+  pendingGoogleIdentity   AuthIdentity? @relation("PendingGoogleSession")
 
   @@index([userId])
   @@index([expiresAt])
 }
 
 model AuthIdentity {
-  provider String @db.VarChar(20)
-  subject  String @db.VarChar(255)
-  userId   String
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider            String   @db.VarChar(20)
+  subject             String   @db.VarChar(255)
+  userId              String
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pendingVerification Boolean  @default(false)
+  pendingSessionId    String?  @unique
+  pendingSession      Session? @relation("PendingGoogleSession", fields: [pendingSessionId], references: [id], onDelete: SetNull)
 
   @@id([provider, subject])
   @@unique([userId, provider])
@@ -93,14 +97,15 @@ model AuthIdentity {
 
 // Short-lived, single-use authorization requests. Provider tokens are never retained.
 model GoogleAuthRequest {
-  stateHash    String   @id
-  codeVerifier String   @db.VarChar(128)
-  nonce        String   @db.VarChar(128)
-  locale       String   @db.VarChar(2)
-  returnTo     String   @db.VarChar(512)
-  intent       String   @db.VarChar(20)
-  sessionId    String?
-  expiresAt    DateTime
+  stateHash           String    @id
+  codeVerifier        String    @db.VarChar(128)
+  nonce               String    @db.VarChar(128)
+  locale              String    @db.VarChar(2)
+  returnTo            String    @db.VarChar(512)
+  intent              String    @db.VarChar(20)
+  sessionId           String?
+  passwordConfirmedAt DateTime?
+  expiresAt           DateTime
 
   @@index([expiresAt])
 }
@@ -294,20 +299,25 @@ model Reservation {
 }
 
 model ReservationParticipant {
-  id            String                       @id @default(cuid())
-  createdAt     DateTime                     @default(now())
-  expiresAt     DateTime
-  acceptedAt    DateTime?
-  status        ReservationParticipantStatus @default(PENDING)
-  reservationId String
-  userId        String
-  inviterId     String?
-  reservation   Reservation                  @relation(fields: [reservationId], references: [id], onDelete: Cascade)
-  user          User                         @relation("ReservationParticipant", fields: [userId], references: [id], onDelete: Cascade)
-  inviter       User?                        @relation("ReservationInviter", fields: [inviterId], references: [id], onDelete: SetNull)
-  emails        AccountEmail[]
+  id               String                       @id @default(cuid())
+  createdAt        DateTime                     @default(now())
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  status           ReservationParticipantStatus @default(PENDING)
+  reservationId    String
+  userId           String?
+  inviteEmail      String?                      @db.VarChar(254)
+  emailProcessedAt DateTime?
+  inviterId        String?
+  reservation      Reservation                  @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  user             User?                        @relation("ReservationParticipant", fields: [userId], references: [id], onDelete: Cascade)
+  inviter          User?                        @relation("ReservationInviter", fields: [inviterId], references: [id], onDelete: SetNull)
+  emails           AccountEmail[]
 
   @@unique([reservationId, userId])
+  @@unique([reservationId, inviteEmail])
+  @@index([inviteEmail, status, createdAt])
+  @@index([emailProcessedAt, expiresAt])
   @@index([userId, status, createdAt])
   @@index([inviterId])
 }

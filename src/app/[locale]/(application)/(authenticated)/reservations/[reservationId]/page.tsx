@@ -189,7 +189,7 @@ export default async function GroupPage({
                 </h2>
                 <p className={styles.muted}>
                   {t(
-                    "Invitations expire after seven days. We email each person you invite and let you know when they join.",
+                    "Invitations expire after seven days. For email invitations, we show only the address until someone joins.",
                   )}
                 </p>
               </div>
@@ -201,7 +201,9 @@ export default async function GroupPage({
               </p>
               {enabled && group.occupied < GROUP_LIMIT && (
                 <PeoplePicker
-                  key={group.invitations.map((person) => person.id).join(":")}
+                  key={group.invitations
+                    .map((invitation) => invitation.id)
+                    .join(":")}
                   reservationId={group.id}
                   favorites={group.favorites}
                   privateList={group.wish.wishlist.visibility === "PRIVATE"}
@@ -211,21 +213,27 @@ export default async function GroupPage({
                 <>
                   <h3>{t("Pending invitations")}</h3>
                   <ul className={groupStyles.people}>
-                    {group.invitations.map((person) => (
-                      <li key={person.id}>
+                    {group.invitations.map((invitation) => (
+                      <li key={invitation.id}>
                         <div>
-                          <PersonName person={person} />
+                          {invitation.person ? (
+                            <PersonName person={invitation.person} />
+                          ) : (
+                            <strong translate="no">{invitation.email}</strong>
+                          )}
                           <p>
                             {t("Expires")}{" "}
                             {new Intl.DateTimeFormat(t.locale, {
                               dateStyle: "medium",
-                            }).format(person.expiresAt)}
+                            }).format(invitation.expiresAt)}
                           </p>
                         </div>
                         <GroupAction
                           id={group.id}
-                          operation="remove"
-                          targetId={person.id}
+                          operation={
+                            invitation.person ? "remove" : "cancel-email"
+                          }
+                          targetId={invitation.person?.id ?? invitation.id}
                           label={t("Cancel invitation")}
                         />
                       </li>

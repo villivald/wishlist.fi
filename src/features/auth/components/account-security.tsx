@@ -18,12 +18,15 @@ export async function AccountSecurity({
   ]);
   return (
     <div>
-      <GoogleFeedback status={google} />
+      <GoogleFeedback status={google} intent="connect" />
       {security.googleConnected ? (
         <p>{t("Google is connected to your account.")}</p>
-      ) : (
-        <GoogleOption intent="connect" />
-      )}
+      ) : security.hasPassword ? (
+        <GoogleOption
+          intent="connect"
+          incorrectPassword={google === "incorrect-password"}
+        />
+      ) : null}
       <div className={styles.actions}>
         <Link href={accountPasswordPath}>
           {security.hasPassword ? t("Change password") : t("Set a password")}

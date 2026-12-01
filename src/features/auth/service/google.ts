@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { queueAccountEmail } from "@/features/notifications/service/queue";
+import { verifyPasswordHash } from "@/features/password/utils/hash-and-verify";
 import type { Prisma } from "@/generated/prisma/client";
 import { localizedPath, resolveLocale } from "@/i18n/config";
 import {
@@ -13,7 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { accountDeletePath, accountProfilePath, listsPath } from "@/paths";
 import { generateRandomToken, hashToken } from "@/utils/crypto";
 import { safeReturnTo } from "../utils/return-to";
-import { lockUser } from "./security";
+import { consumeRateLimit, lockUser } from "./security";
 
 export const GOOGLE_FLOW_COOKIE = "wishlist-google-state";
 export const GOOGLE_FLOW_SECONDS = 600;
@@ -22,7 +23,10 @@ export const hasRecentGoogleConfirmation = (confirmedAt: Date | null) =>
   !!confirmedAt && confirmedAt.getTime() > Date.now() - GOOGLE_REAUTH_MS;
 export type GoogleIntent = "sign-in" | "connect" | "delete";
 export class GoogleAuthError extends Error {
-  constructor(public readonly code: "failed" | "link-required" = "failed") {
+  constructor(
+    public readonly code:
+      "failed" | "link-required" | "incorrect-password" = "failed",
+  ) {
     super("Google authentication failed");
   }
 }
@@ -142,15 +146,42 @@ export const createGoogleRequest = async ({
   returnTo,
   intent,
   sessionId,
+  password,
 }: {
   locale: string;
   returnTo?: unknown;
   intent: GoogleIntent;
   sessionId?: string;
+  password?: FormDataEntryValue | null;
 }) => {
   const config = googleConfig();
   if (!config || (intent !== "sign-in" && !sessionId))
     throw new GoogleAuthError();
+  let passwordConfirmedAt: Date | undefined;
+  if (intent === "connect") {
+    const session = await prisma.session.findFirst({
+      where: { id: sessionId, expiresAt: { gt: new Date() } },
+      select: {
+        user: { select: { id: true, emailVerified: true, passwordHash: true } },
+      },
+    });
+    if (!session?.user.emailVerified || !session.user.passwordHash)
+      throw new GoogleAuthError();
+    await consumeRateLimit(
+      "google-connect-password",
+      session.user.id,
+      5,
+      15 * 60_000,
+    );
+    if (
+      typeof password !== "string" ||
+      !password ||
+      password.length > 128 ||
+      !(await verifyPasswordHash(session.user.passwordHash, password))
+    )
+      throw new GoogleAuthError("incorrect-password");
+    passwordConfirmedAt = new Date();
+  }
   const state = generateRandomToken();
   const codeVerifier = randomBytes(32).toString("base64url");
   const nonce = generateRandomToken();
@@ -169,6 +200,7 @@ export const createGoogleRequest = async ({
       returnTo: destination,
       intent,
       sessionId: sessionId ?? null,
+      passwordConfirmedAt,
       expiresAt: new Date(Date.now() + GOOGLE_FLOW_SECONDS * 1000),
     },
   });
@@ -213,7 +245,10 @@ export const readAccountSecurity = async (userId: string) => {
     where: { id: userId },
     select: {
       passwordHash: true,
-      identities: { where: { provider: "google" }, select: { subject: true } },
+      identities: {
+        where: { provider: "google", pendingVerification: false },
+        select: { subject: true },
+      },
     },
   });
   return {
@@ -235,7 +270,12 @@ const availableGoogleUsername = async (
 
 export const finishGoogleSignIn = async (
   identity: GoogleIdentity,
-  flow: { intent: string; locale: string; sessionId: string | null },
+  flow: {
+    intent: string;
+    locale: string;
+    sessionId: string | null;
+    passwordConfirmedAt?: Date | null;
+  },
   currentSessionId?: string,
 ) => {
   const token = generateRandomToken();
@@ -252,7 +292,15 @@ export const finishGoogleSignIn = async (
     if (flow.intent !== "sign-in") {
       if (!flow.sessionId || flow.sessionId !== currentSessionId)
         throw new GoogleAuthError();
-      const existing = await tx.session.findFirst({
+      const existing = await tx.session.findUnique({
+        where: { id: flow.sessionId },
+        select: { userId: true },
+      });
+      if (!existing || (linked && linked.userId !== existing.userId))
+        throw new GoogleAuthError();
+      await lockUser(tx, existing.userId);
+      // A password change or reset revokes the session that authorized linking.
+      const current = await tx.session.findFirst({
         where: {
           id: flow.sessionId,
           expiresAt: { gt: new Date() },
@@ -260,27 +308,47 @@ export const finishGoogleSignIn = async (
         },
         include: { user: true },
       });
-      if (!existing || (linked && linked.userId !== existing.userId))
+      if (!current) throw new GoogleAuthError();
+      user = current.user;
+      if (flow.intent === "delete") {
+        if (!linked || linked.pendingVerification) throw new GoogleAuthError();
+      } else {
+        if (
+          flow.intent !== "connect" ||
+          !user.passwordHash ||
+          !hasRecentGoogleConfirmation(flow.passwordConfirmedAt ?? null)
+        )
+          throw new GoogleAuthError();
+        if (!linked)
+          await tx.authIdentity.create({
+            data: {
+              provider: "google",
+              subject: identity.subject,
+              userId: user.id,
+            },
+          });
+      }
+    } else if (linked) {
+      await lockUser(tx, linked.userId);
+      // Password recovery can revoke a pending identity while this callback
+      // waits for the account lock.
+      const current = await tx.authIdentity.findUnique({
+        where: {
+          provider_subject: { provider: "google", subject: identity.subject },
+        },
+        include: { user: true },
+      });
+      if (!current || current.userId !== linked.userId)
         throw new GoogleAuthError();
-      await lockUser(tx, existing.userId);
-      // Recheck after waiting for account deletion or a password change.
+      user = current.user;
       if (
-        !(await tx.session.count({
-          where: { id: existing.id, expiresAt: { gt: new Date() } },
-        }))
+        current.pendingVerification &&
+        (user.emailVerified ||
+          user.passwordHash ||
+          user.email !== identity.email)
       )
         throw new GoogleAuthError();
-      if (flow.intent === "delete" && !linked) throw new GoogleAuthError();
-      user = existing.user;
-      if (!linked)
-        await tx.authIdentity.create({
-          data: {
-            provider: "google",
-            subject: identity.subject,
-            userId: user.id,
-          },
-        });
-    } else if (!user) {
+    } else {
       if (
         await tx.user.findUnique({
           where: { email: identity.email },
@@ -294,19 +362,37 @@ export const finishGoogleSignIn = async (
           email: identity.email,
           emailVerified: identity.emailVerified,
           locale: resolveLocale(flow.locale),
-          identities: {
-            create: { provider: "google", subject: identity.subject },
-          },
         },
       });
       if (user.emailVerified)
         await queueAccountEmail(tx, user, { key: `welcome/${user.id}` });
     }
-    if (!user) throw new GoogleAuthError();
-    await lockUser(tx, user.id);
-    // A linked identity is stable even if the provider's email later changes.
-    const current = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-    const session = await createSession(token, current.id, tx);
+    const session = await createSession(token, user.id, tx);
+    if (flow.intent === "sign-in" && !linked) {
+      await tx.authIdentity.create({
+        data: {
+          provider: "google",
+          subject: identity.subject,
+          userId: user.id,
+          pendingVerification: !user.emailVerified,
+          pendingSessionId: user.emailVerified ? null : session.id,
+        },
+      });
+    } else if (flow.intent === "sign-in" && !user.emailVerified) {
+      const updated = await tx.authIdentity.updateMany({
+        where: {
+          provider: "google",
+          subject: identity.subject,
+          userId: user.id,
+          pendingVerification: true,
+        },
+        data: { pendingSessionId: session.id },
+      });
+      if (!updated.count) throw new GoogleAuthError();
+      await tx.session.deleteMany({
+        where: { userId: user.id, id: { not: session.id } },
+      });
+    }
     if (flow.intent === "delete")
       await tx.session.update({
         where: { id: session.id },
@@ -315,7 +401,7 @@ export const finishGoogleSignIn = async (
     if (flow.sessionId)
       await tx.session.deleteMany({ where: { id: flow.sessionId } });
     return {
-      user: current,
+      user,
       session,
       createdAccount: flow.intent === "sign-in" && !linked,
     };

@@ -80,6 +80,7 @@ export function GroupAction({
     | "accept"
     | "decline"
     | "remove"
+    | "cancel-email"
     | "leave"
     | "transfer"
     | "cancel";

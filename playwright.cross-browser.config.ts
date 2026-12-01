@@ -28,6 +28,7 @@ export default defineConfig({
     "**/localization.spec.ts",
     "**/usability.spec.ts",
     "**/group-reservations.spec.ts",
+    "**/google-auth.spec.ts",
     "**/guest.spec.ts",
     "**/billing.spec.ts",
     "**/personalization.spec.ts",

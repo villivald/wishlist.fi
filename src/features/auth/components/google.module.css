@@ -21,6 +21,12 @@
   min-width: 0;
 }
 
+.field-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
 .button {
   display: flex;
   align-items: center;

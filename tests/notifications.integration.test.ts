@@ -32,7 +32,7 @@ const welcome = async () => {
     result.user.id,
     result.user.email,
   );
-  await verifyEmail(result.user.id, result.user.email, code);
+  await verifyEmail(result.user.id, result.user.email, code, result.session.id);
   return result.user;
 };
 const due = (id: string) =>
@@ -46,16 +46,21 @@ it("queues onboarding only after successful verification, once, in the account l
   expect(await prisma.accountEmail.count()).toBe(0);
   expect(inngest.send).not.toHaveBeenCalled();
   await expect(
-    verifyEmail(result.user.id, result.user.email, "INVALIDX"),
+    verifyEmail(
+      result.user.id,
+      result.user.email,
+      "INVALIDX",
+      result.session.id,
+    ),
   ).rejects.toThrow();
   expect(await prisma.accountEmail.count()).toBe(0);
   const code = await generateEmailVerificationCode(
     result.user.id,
     result.user.email,
   );
-  await verifyEmail(result.user.id, result.user.email, code);
+  await verifyEmail(result.user.id, result.user.email, code, result.session.id);
   await expect(
-    verifyEmail(result.user.id, result.user.email, code),
+    verifyEmail(result.user.id, result.user.email, code, result.session.id),
   ).rejects.toThrow();
   const emails = await prisma.accountEmail.findMany();
   expect(emails).toHaveLength(1);

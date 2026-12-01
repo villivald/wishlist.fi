@@ -35,16 +35,17 @@ const start = async (page: Page) => {
   await expect(page).toHaveURL(/\/reservations\/[^/]+$/);
   return new URL(page.url()).pathname;
 };
-const invite = async (page: Page) => {
-  await page
-    .getByRole("textbox", { name: "Invitation email" })
-    .fill(accounts.member.email);
+const invite = async (page: Page, email = accounts.member.email) => {
+  await page.getByRole("textbox", { name: "Invitation email" }).fill(email);
   await page
     .getByRole("button", { name: "Send invitation", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Pending invitations", exact: true }),
   ).toBeVisible();
+  const invitations = page.getByRole("list").filter({ hasText: email });
+  await expect(invitations).toHaveCount(1);
+  await expect(invitations).not.toContainText("@e2e-member");
 };
 
 test.beforeEach(async () => {
@@ -214,11 +215,30 @@ test("Finnish invitations and group screens support keyboard, mobile reflow and 
     await signIn(page);
     const groupPath = await start(page);
     await invite(page);
+    const longAddress = `${"long".repeat(16)}@${"domain".repeat(10)}.example.test`;
+    await invite(page, longAddress);
     await page.goto(groupPath.replace("/en/", "/fi/"));
     await page.setViewportSize({ width: 320, height: 800 });
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
       document.documentElement.classList.add("dark");
+    });
+    const pending = page.getByRole("list").filter({ hasText: longAddress });
+    const address = pending.getByText(longAddress, { exact: true });
+    await expect(address).toBeVisible();
+    expect(
+      await address.evaluate((element) => {
+        const row = element.closest("li")!.getBoundingClientRect();
+        const bounds = element.getBoundingClientRect();
+        return (
+          bounds.left >= row.left &&
+          bounds.right <= row.right + 1 &&
+          bounds.right <= innerWidth
+        );
+      }),
+    ).toBe(true);
+    await pending.screenshot({
+      path: info.outputPath("group-pending-addresses-fi-320-dark.png"),
     });
     await page.evaluate(() => document.fonts.ready);
     await info.attach("reflow-elements.json", {
@@ -334,7 +354,7 @@ test("an individual reservation can become a group and declining keeps the organ
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Pending invitations", exact: true }),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await page.goto("/en/reservations");
     await expect(
       page.getByRole("link", { name: "Manage group reservation", exact: true }),

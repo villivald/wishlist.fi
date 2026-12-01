@@ -1,12 +1,14 @@
 import { render } from "react-email";
 import { emailUrl } from "@/emails/components/layout";
 import GroupEmail from "@/emails/reservation/group";
+import { AuthError, consumeRateLimit } from "@/features/auth/service/security";
 import { readableLists } from "@/features/wishlist/service/access";
 import type { GroupEmailKind, Prisma } from "@/generated/prisma/client";
 import { createText } from "@/i18n/text";
 import { emailSender } from "@/lib/mail";
 import { prisma } from "@/lib/prisma";
 import { reservationGroupPath } from "@/paths";
+import { eligibleGroupPeople } from "./access";
 
 export async function queueGroupEmail(
   tx: Prisma.TransactionClient,
@@ -67,6 +69,144 @@ export async function queueGroupEmail(
   return emailRecord.id;
 }
 
+const pendingAddress = () => ({
+  userId: null,
+  inviteEmail: { not: null },
+  status: "PENDING" as const,
+  expiresAt: { gt: new Date() },
+});
+
+const findEmailInvitee = async (tx: Prisma.TransactionClient, id: string) => {
+  const invitation = await tx.reservationParticipant.findFirst({
+    where: {
+      id,
+      ...pendingAddress(),
+      reservation: {
+        groupEnabled: true,
+        endedAt: null,
+        user: { emailVerified: true },
+        wish: {
+          hidden: false,
+          fulfilledAt: null,
+          wishlist: {
+            publication: "PUBLISHED",
+            archivedAt: null,
+            reservationsEnabled: true,
+          },
+        },
+      },
+    },
+    select: {
+      inviteEmail: true,
+      inviterId: true,
+      reservationId: true,
+      reservation: {
+        select: {
+          userId: true,
+          wish: {
+            select: {
+              wishlistId: true,
+              wishlist: { select: { visibility: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (
+    !invitation?.inviteEmail ||
+    invitation.inviterId !== invitation.reservation.userId
+  )
+    return null;
+  const organizerId = invitation.reservation.userId;
+  const { wishlistId, wishlist } = invitation.reservation.wish;
+  const recipient = await tx.user.findFirst({
+    where: {
+      email: invitation.inviteEmail,
+      id: { not: organizerId },
+      ...eligibleGroupPeople(wishlistId, wishlist.visibility),
+      reservationParticipants: {
+        none: { reservationId: invitation.reservationId },
+      },
+    },
+    select: { id: true },
+  });
+  if (
+    !recipient ||
+    !(await tx.wishlist.count({
+      where: {
+        id: wishlistId,
+        ...readableLists(organizerId),
+        publication: "PUBLISHED",
+      },
+    }))
+  )
+    return null;
+  return { invitation, organizerId, recipientId: recipient.id };
+};
+
+export const queueGroupEmailInvitation = (id: string) =>
+  prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(8108, 1)::text`;
+    const claim = await tx.reservationParticipant.updateMany({
+      where: { id, ...pendingAddress(), emailProcessedAt: null },
+      data: { emailProcessedAt: new Date() },
+    });
+    if (!claim.count)
+      return (
+        await tx.accountEmail.findUnique({
+          where: { key: `group/INVITED/${id}` },
+          select: { id: true },
+        })
+      )?.id;
+
+    const match = await findEmailInvitee(tx, id);
+    if (!match) return;
+    try {
+      // These counters never affect the organizer's named invitations or picker.
+      await consumeRateLimit(
+        "reservation-group-email-pair",
+        `${match.organizerId}:${match.recipientId}`,
+        3,
+        24 * 60 * 60 * 1000,
+        tx,
+      );
+      await consumeRateLimit(
+        "reservation-group-email-recipient",
+        match.recipientId,
+        10,
+        60 * 60 * 1000,
+        tx,
+      );
+    } catch (error) {
+      if (error instanceof AuthError) return;
+      throw error;
+    }
+    return queueGroupEmail(tx, {
+      participantId: id,
+      reservationId: match.invitation.reservationId,
+      recipientId: match.recipientId,
+      actorId: match.organizerId,
+      kind: "INVITED",
+    });
+  });
+
+export const queuePendingGroupEmailInvitations = async () => {
+  await prisma.reservationParticipant.deleteMany({
+    where: {
+      userId: null,
+      OR: [{ expiresAt: { lte: new Date() } }, { status: "REVOKED" }],
+    },
+  });
+  const pending = await prisma.reservationParticipant.findMany({
+    where: { ...pendingAddress(), emailProcessedAt: null },
+    orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+    take: 20,
+    select: { id: true },
+  });
+  for (const { id } of pending) await queueGroupEmailInvitation(id);
+};
+
 export async function isGroupEmailCurrent(email: {
   groupParticipantId: string | null;
   groupEmailKind: GroupEmailKind | null;
@@ -75,6 +215,16 @@ export async function isGroupEmailCurrent(email: {
   if (!email.groupParticipantId) return email.groupEmailKind === null;
   if (!email.groupEmailKind) return false;
   const invited = email.groupEmailKind === "INVITED";
+  if (invited) {
+    const address = await prisma.reservationParticipant.findUnique({
+      where: { id: email.groupParticipantId },
+      select: { inviteEmail: true },
+    });
+    if (address?.inviteEmail) {
+      const match = await findEmailInvitee(prisma, email.groupParticipantId);
+      return match?.recipientId === email.userId;
+    }
+  }
   const person = await prisma.reservationParticipant.findFirst({
     where: {
       id: email.groupParticipantId,
@@ -107,7 +257,10 @@ export async function isGroupEmailCurrent(email: {
       },
     },
   });
-  if (!person || (invited && person.inviterId !== person.reservation.userId))
+  if (
+    !person?.userId ||
+    (invited && person.inviterId !== person.reservation.userId)
+  )
     return false;
   // Recheck both sides' access; an email never restores a stale invitation.
   const listId = person.reservation.wish.wishlistId;

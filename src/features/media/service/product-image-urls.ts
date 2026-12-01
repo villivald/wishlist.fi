@@ -1,71 +1,90 @@
 import { Parser } from "htmlparser2";
 import { publicRemoteUrl } from "./remote-resource";
 
-const imageValues = (
-  input: unknown,
-  references: Map<string, unknown>,
-  depth = 0,
-): string[] => {
-  if (depth > 4) return [];
-  if (typeof input === "string")
-    return references.has(input)
-      ? imageValues(references.get(input), references, depth + 1)
-      : input.startsWith("#")
-        ? []
-        : [input];
-  if (Array.isArray(input))
-    return input.flatMap((value) => imageValues(value, references, depth + 1));
-  if (input && typeof input === "object") {
-    const image = input as Record<string, unknown>;
-    return imageValues(
-      image.contentUrl ?? image.url ?? image["@id"],
-      references,
-      depth + 1,
-    );
-  }
-  return [];
-};
+const maxCandidates = 6;
+const maxStructuredCandidates = 64;
+const maxStructuredNodes = 4096;
+const maxStructuredWork = 16_384;
 
-const structuredImages = (text: string) => {
+const structuredImages = (
+  text: string,
+  images: Set<string>,
+  spend: () => boolean,
+) => {
+  if (!spend()) return;
+  let root: unknown;
   try {
-    const queue: unknown[] = [JSON.parse(text)];
-    const images: string[] = [];
-    const references = new Map<string, unknown>();
-    for (let index = 0; index < queue.length && index < 4096; index += 1) {
-      const value = queue[index];
-      if (!value || typeof value !== "object") continue;
-      const node = value as Record<string, unknown>;
-      if (typeof node["@id"] === "string" && (node.contentUrl || node.url))
-        references.set(node["@id"], node);
-      for (const child of Object.values(node)) {
-        if (queue.length >= 4096) break;
-        if (child && typeof child === "object") queue.push(child);
-      }
-    }
-    for (const value of queue) {
-      if (!value || typeof value !== "object") continue;
-      const node = value as Record<string, unknown>;
-      const types = [node["@type"]].flat();
-      if (
-        types.some(
-          (type) =>
-            typeof type === "string" &&
-            /(?:^|[/#])(Product|ProductGroup|Book)$/.test(type),
-        )
-      ) {
-        images.push(...imageValues(node.image, references));
-      }
-    }
-    return images;
+    root = JSON.parse(text);
   } catch {
-    return [];
+    return;
+  }
+  const queue = [root];
+  const references = new Map<string, Record<string, unknown>>();
+  let graphWork = maxStructuredNodes;
+  for (const value of queue) {
+    if (!spend() || graphWork-- <= 0) break;
+    if (!value || typeof value !== "object") continue;
+    const node = value as Record<string, unknown>;
+    if (typeof node["@id"] === "string" && (node.contentUrl || node.url))
+      references.set(node["@id"], node);
+    for (const key in node) {
+      if (queue.length >= maxStructuredNodes || graphWork-- <= 0) break;
+      if (!spend()) break;
+      const child = node[key];
+      if (child && typeof child === "object") queue.push(child);
+    }
+  }
+
+  const visited = new Map<string, number>();
+  const collect = (input: unknown, depth: number) => {
+    if (depth > 4 || !spend()) return;
+    if (typeof input === "string") {
+      const reference = references.get(input);
+      if (reference) {
+        if ((visited.get(input) ?? Infinity) <= depth) return;
+        visited.set(input, depth);
+        collect(reference, depth + 1);
+      } else if (!input.startsWith("#")) {
+        const url = input.trim();
+        if (url && url.length <= 2048) images.add(url);
+      }
+    } else if (Array.isArray(input)) {
+      if (depth === 4) return;
+      for (const item of input) {
+        if (images.size >= maxStructuredCandidates || !spend()) break;
+        collect(item, depth + 1);
+      }
+    } else if (input && typeof input === "object") {
+      const image = input as Record<string, unknown>;
+      collect(image.contentUrl ?? image.url ?? image["@id"], depth + 1);
+    }
+  };
+
+  for (const value of queue) {
+    if (images.size >= maxStructuredCandidates || !spend()) break;
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const node = value as Record<string, unknown>;
+    const type = node["@type"];
+    const types = Array.isArray(type) ? type : [type];
+    for (const type of types) {
+      if (!spend()) break;
+      if (
+        typeof type === "string" &&
+        /(?:^|[/#])(Product|ProductGroup|Book)$/.test(type)
+      ) {
+        collect(node.image, 0);
+        break;
+      }
+    }
   }
 };
 
 export const previewImageUrls = (html: string, pageUrl: URL) => {
   const openGraph: string[] = [];
   const twitter: string[] = [];
-  const structured: string[] = [];
+  const structured = new Set<string>();
+  let structuredWork = maxStructuredWork;
+  const spend = () => structuredWork-- > 0;
   const product: string[] = [];
   const linked: string[] = [];
   let json = "";
@@ -85,7 +104,10 @@ export const previewImageUrls = (html: string, pageUrl: URL) => {
         }
       }
       if (name === "script") {
-        readingJson = attributes.type?.toLowerCase() === "application/ld+json";
+        readingJson =
+          structuredWork > 0 &&
+          structured.size < maxStructuredCandidates &&
+          attributes.type?.toLowerCase() === "application/ld+json";
         json = "";
       }
       if (name === "meta" && attributes.content) {
@@ -140,24 +162,24 @@ export const previewImageUrls = (html: string, pageUrl: URL) => {
     },
     onclosetag(name) {
       if (name === "script" && readingJson) {
-        structured.push(...structuredImages(json));
+        structuredImages(json, structured, spend);
         readingJson = false;
       }
     },
   });
   parser.end(html);
-  const seen = new Set<string>();
-  return [...openGraph, ...structured, ...twitter, ...product, ...linked]
-    .flatMap((input) => {
+  const urls = new Map<string, URL>();
+  for (const candidates of [openGraph, structured, twitter, product, linked]) {
+    for (const input of candidates) {
       try {
-        if (!input.trim()) return [];
+        if (!input.trim()) continue;
         const url = publicRemoteUrl(input.trim(), baseUrl ?? pageUrl);
-        if (seen.has(url.href)) return [];
-        seen.add(url.href);
-        return [url];
+        urls.set(url.href, url);
+        if (urls.size === maxCandidates) return [...urls.values()];
       } catch {
-        return [];
+        // Keep looking for usable candidates.
       }
-    })
-    .slice(0, 6);
+    }
+  }
+  return [...urls.values()];
 };

@@ -164,13 +164,19 @@ describe("account security with PostgreSQL", () => {
       account.user.id,
       account.user.email,
       code,
+      account.session.id,
     );
     expect((await validateSession(account.token)).user).toBeNull();
     expect((await validateSession(verified.token)).user?.emailVerified).toBe(
       true,
     );
     await expect(
-      verifyEmail(account.user.id, account.user.email, code),
+      verifyEmail(
+        account.user.id,
+        account.user.email,
+        code,
+        verified.session.id,
+      ),
     ).rejects.toThrow(
       "This code is invalid or expired. Request a new code and try again.",
     );
@@ -186,7 +192,12 @@ describe("account security with PostgreSQL", () => {
       data: { expiresAt: new Date(0) },
     });
     await expect(
-      verifyEmail(account.user.id, account.user.email, code),
+      verifyEmail(
+        account.user.id,
+        account.user.email,
+        code,
+        account.session.id,
+      ),
     ).rejects.toThrow(
       "This code is invalid or expired. Request a new code and try again.",
     );

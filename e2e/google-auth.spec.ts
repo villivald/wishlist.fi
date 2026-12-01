@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { testEnvironment, testOrigin } from "./environment";
 import { accounts, resetFixtures, testPrisma } from "./seed";
@@ -19,35 +20,59 @@ const mockGoogle = async (
     nonceMismatch?: boolean;
   } = {},
 ) => {
-  await page.route("**/api/auth/google/start?**", async (route) => {
-    const response = await route.fetch({ maxRedirects: 0 });
+  await page.route(`${testOrigin}/api/auth/google/start?**`, async (route) => {
+    const request = route.request();
+    // Playwright's URL filter omits Secure cookies on IP-based loopback URLs.
+    const host = new URL(testOrigin).hostname;
+    const session = (await page.context().cookies()).find(
+      ({ name, domain, path }) =>
+        name === "session" && domain === host && path === "/",
+    );
+    const response = await route.fetch({
+      maxRedirects: 0,
+      headers: {
+        ...request.headers(),
+        ...(session ? { cookie: `${session.name}=${session.value}` } : {}),
+      },
+    });
     expect(response.status()).toBe(303);
     const url = new URL(response.headers().location);
-    expect(url.origin).toBe("https://accounts.google.com");
-    expect(url.searchParams.get("scope")).toBe("openid email");
-    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-    const destination = new URL(url.searchParams.get("redirect_uri")!);
-    destination.searchParams.set("state", url.searchParams.get("state")!);
-    if (cancel) destination.searchParams.set("error", "access_denied");
-    else
-      destination.searchParams.set(
-        "code",
-        Buffer.from(
-          JSON.stringify({
-            email,
-            subject,
-            nonce: nonceMismatch
-              ? "wrong-nonce"
-              : url.searchParams.get("nonce"),
-            challenge: url.searchParams.get("code_challenge"),
-            badAudience,
-          }),
-        ).toString("base64url"),
-      );
+    let destination = url;
+    if (url.origin !== testOrigin) {
+      expect(url.origin).toBe("https://accounts.google.com");
+      expect(url.searchParams.get("scope")).toBe("openid email");
+      expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+      destination = new URL(url.searchParams.get("redirect_uri")!);
+      destination.searchParams.set("state", url.searchParams.get("state")!);
+      if (cancel) destination.searchParams.set("error", "access_denied");
+      else
+        destination.searchParams.set(
+          "code",
+          Buffer.from(
+            JSON.stringify({
+              email,
+              subject,
+              nonce: nonceMismatch
+                ? "wrong-nonce"
+                : url.searchParams.get("nonce"),
+              challenge: url.searchParams.get("code_challenge"),
+              badAudience,
+            }),
+          ).toString("base64url"),
+        );
+    }
+    const cookie = response.headers()["set-cookie"];
+    // WebKit forbids fulfilling an intercepted request with a redirect status.
+    // A native refresh still exercises the callback's top-level navigation and
+    // works with scripting disabled.
     await route.fulfill({
-      response,
-      status: 303,
-      headers: { ...response.headers(), location: destination.href },
+      contentType: "text/html; charset=utf-8",
+      headers: {
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+        ...(cookie ? { "set-cookie": cookie } : {}),
+      },
+      body: `<!doctype html><meta http-equiv="refresh" content="0;url=${destination.href.replaceAll("&", "&amp;")}">`,
     });
   });
 };
@@ -134,7 +159,22 @@ test("a matching email cannot take over an existing account; explicit authentica
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/lists$/);
   await page.goto("/en/account/profile");
-  await page.getByRole("button", { name: "Connect Google" }).click();
+  const password = page.getByLabel("Current password", { exact: true });
+  const connect = page.getByRole("button", { name: "Connect Google" });
+  await password.fill("Wrong-password!");
+  await connect.click();
+  await expect(page).toHaveURL(
+    /\/account\/profile\?google=incorrect-password\b/,
+  );
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "Incorrect current password",
+  );
+  await expect(password).toHaveAttribute("aria-invalid", "true");
+  await expect(password).toHaveAccessibleDescription(
+    "Incorrect current password",
+  );
+  await password.fill(accounts.owner.password);
+  await connect.click();
   await expect(page).toHaveURL(/\/account\/profile$/);
   await expect(
     page.getByText("Google is connected to your account."),
@@ -159,6 +199,98 @@ test("a matching email cannot take over an existing account; explicit authentica
     ).toBe("e2e-owner");
   } finally {
     await prisma.$disconnect();
+  }
+});
+
+test("the Google connect form and password error fit Finnish and English at 320px with enlarged text", async ({
+  page,
+  browserName,
+}, info) => {
+  await page.goto("/en/sign-in");
+  await page.getByLabel("Email", { exact: true }).fill(accounts.owner.email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill(accounts.owner.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/lists$/);
+  for (const [locale, heading, passwordLabel, connectLabel, error] of [
+    [
+      "en",
+      "Account settings",
+      "Current password",
+      "Connect Google",
+      "Incorrect current password",
+    ],
+    [
+      "fi",
+      "Tilin asetukset",
+      "Nykyinen salasana",
+      "Yhdistä Google-tili",
+      "Nykyinen salasana on väärä",
+    ],
+  ] as const) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.goto(`/${locale}/account/profile`);
+    const settings = page.getByRole("region", { name: heading, exact: true });
+    const password = settings.getByLabel(passwordLabel, { exact: true });
+    const connect = settings.getByRole("button", {
+      name: connectLabel,
+      exact: true,
+    });
+    await expect(password).toBeVisible();
+    await settings.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        connect
+          .locator("img")
+          .evaluate(
+            (image: HTMLImageElement) =>
+              image.complete && image.naturalWidth > 0,
+          ),
+      )
+      .toBe(true);
+    await settings.screenshot({
+      path: info.outputPath(`google-connect-${locale}-desktop.png`),
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await password.fill("Wrong-password!");
+    await password.focus();
+    await page.keyboard.press(
+      browserName === "webkit" && process.platform === "darwin"
+        ? "Alt+Tab"
+        : "Tab",
+    );
+    await expect(connect).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(password).toHaveAccessibleDescription(error);
+    await expect(password).toHaveValue("");
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.evaluate((colorScheme) => {
+        document.documentElement.style.fontSize = "200%";
+        document.documentElement.classList.toggle(
+          "dark",
+          colorScheme === "dark",
+        );
+      }, theme);
+      await page.evaluate(() => document.fonts.ready);
+      await password.focus();
+      await expect(password).toBeFocused();
+      expect(
+        await settings.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      const accessibility = await new AxeBuilder({ page })
+        .include('section[aria-labelledby="account-settings-heading"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(accessibility.violations).toEqual([]);
+      await settings.screenshot({
+        path: info.outputPath(`google-connect-${locale}-320-${theme}.png`),
+      });
+    }
   }
 });
 

@@ -13,6 +13,7 @@ import { AuthError } from "@/features/auth/service/security";
 import { redirect } from "@/i18n/server-navigation";
 import { reservationGroupPath, reservationsPath, wishPath } from "@/paths";
 import {
+  cancelGroupEmailInvitation,
   enableReservationGroup,
   inviteToReservation,
   removeReservationParticipant,
@@ -80,6 +81,7 @@ const operationSchema = z.enum([
   "accept",
   "decline",
   "remove",
+  "cancel-email",
   "leave",
   "transfer",
   "cancel",
@@ -103,6 +105,8 @@ export const manageGroup = async (
         reservationId,
         targetId || { email: String(data.get("email") ?? "") },
       );
+    if (operation === "cancel-email")
+      await cancelGroupEmailInvitation(user.id, reservationId, targetId);
     if (operation === "accept" || operation === "decline") {
       if (operation === "accept") consent(data);
       await respondToReservation(

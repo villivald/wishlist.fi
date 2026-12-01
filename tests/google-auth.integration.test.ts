@@ -11,14 +11,19 @@ import {
   deleteAccount,
   readDeletionImpact,
 } from "@/features/account/service/account";
-import { authenticate, verifyEmail } from "@/features/auth/service/accounts";
+import {
+  authenticate,
+  resetPassword,
+  verifyEmail,
+} from "@/features/auth/service/accounts";
 import {
   consumeGoogleRequest,
   createGoogleRequest,
   finishGoogleSignIn,
 } from "@/features/auth/service/google";
 import { generateEmailVerificationCode } from "@/features/auth/utils/generate-email-verification-code";
-import { validateSession } from "@/lib/lucia";
+import { generatePasswordResetLink } from "@/features/password/utils/generate-password-reset-link";
+import { invalidateSession, validateSession } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/utils/crypto";
 import { assertTestDatabase } from "../e2e/environment";
@@ -84,11 +89,33 @@ describe("Google account and session invariants", () => {
     await expect(finishGoogleSignIn(sameEmail, signIn)).rejects.toMatchObject({
       code: "link-required",
     });
-    const connect = {
+    const input = {
       ...signIn,
-      intent: "connect",
+      intent: "connect" as const,
       sessionId: login.session.id,
     };
+    await expect(
+      createGoogleRequest({ ...input, password: "wrong" }),
+    ).rejects.toMatchObject({
+      code: "incorrect-password",
+    });
+    expect(await prisma.googleAuthRequest.count()).toBe(0);
+    await expect(
+      finishGoogleSignIn(sameEmail, input, login.session.id),
+    ).rejects.toThrow();
+
+    const request = await createGoogleRequest({
+      ...input,
+      password: accounts.owner.password,
+    });
+    const connect = await consumeGoogleRequest(request.state, request.state);
+    await expect(
+      finishGoogleSignIn(
+        sameEmail,
+        { ...connect, passwordConfirmedAt: new Date(0) },
+        login.session.id,
+      ),
+    ).rejects.toThrow();
     await expect(
       finishGoogleSignIn(sameEmail, connect, "wrong-session"),
     ).rejects.toThrow();
@@ -126,6 +153,10 @@ describe("Google account and session invariants", () => {
       signIn,
     );
     expect(external.user.emailVerified).toBe(false);
+    expect(await prisma.authIdentity.findFirst()).toMatchObject({
+      pendingVerification: true,
+      pendingSessionId: external.session.id,
+    });
     expect(
       await prisma.accountEmail.count({ where: { userId: external.user.id } }),
     ).toBe(0);
@@ -133,7 +164,29 @@ describe("Google account and session invariants", () => {
       external.user.id,
       external.user.email,
     );
-    await verifyEmail(external.user.id, external.user.email, code);
+    await invalidateSession(external.session.id);
+    const resumed = await finishGoogleSignIn(
+      { ...identity, email: external.user.email, emailVerified: false },
+      signIn,
+    );
+    await expect(
+      verifyEmail(
+        external.user.id,
+        external.user.email,
+        code,
+        external.session.id,
+      ),
+    ).rejects.toThrow("Please sign in again");
+    await verifyEmail(
+      external.user.id,
+      external.user.email,
+      code,
+      resumed.session.id,
+    );
+    expect(await prisma.authIdentity.findFirst()).toMatchObject({
+      pendingVerification: false,
+      pendingSessionId: null,
+    });
     const again = await finishGoogleSignIn(
       { ...identity, email: external.user.email, emailVerified: false },
       signIn,
@@ -142,6 +195,53 @@ describe("Google account and session invariants", () => {
     expect(
       await prisma.accountEmail.count({ where: { userId: external.user.id } }),
     ).toBe(1);
+  });
+  it("mailbox recovery invalidates an unverified Google enrollment and its session", async () => {
+    const externalIdentity = {
+      ...identity,
+      email: "e2e-google-external@example.test",
+      emailVerified: false,
+    };
+    const external = await finishGoogleSignIn(externalIdentity, signIn);
+    const oldCode = await generateEmailVerificationCode(
+      external.user.id,
+      external.user.email,
+    );
+    const link = await generatePasswordResetLink(external.user.id);
+    const password = "Recovered-password!";
+    await resetPassword(link.split("/").at(-1)!, password);
+    expect((await validateSession(external.token)).user).toBeNull();
+    expect(await prisma.authIdentity.count()).toBe(0);
+    await expect(
+      finishGoogleSignIn(externalIdentity, signIn),
+    ).rejects.toMatchObject({
+      code: "link-required",
+    });
+
+    const recovered = await authenticate(external.user.email, password);
+    await expect(
+      verifyEmail(
+        external.user.id,
+        external.user.email,
+        oldCode,
+        recovered.session.id,
+      ),
+    ).rejects.toThrow();
+    const code = await generateEmailVerificationCode(
+      external.user.id,
+      external.user.email,
+    );
+    await verifyEmail(
+      external.user.id,
+      external.user.email,
+      code,
+      recovered.session.id,
+    );
+    await expect(
+      finishGoogleSignIn(externalIdentity, signIn),
+    ).rejects.toMatchObject({
+      code: "link-required",
+    });
   });
   it("requires fresh linked-Google confirmation for passwordless deletion and rejects a different identity", async () => {
     const login = await finishGoogleSignIn(identity, signIn);
@@ -188,13 +288,17 @@ describe("Google account and session invariants", () => {
       accounts.owner.email,
       accounts.owner.password,
     );
-    await prisma.session.delete({ where: { id: login.session.id } });
+    const request = await createGoogleRequest({
+      ...signIn,
+      intent: "connect",
+      sessionId: login.session.id,
+      password: accounts.owner.password,
+    });
+    const flow = await consumeGoogleRequest(request.state, request.state);
+    const link = await generatePasswordResetLink(login.user.id);
+    await resetPassword(link.split("/").at(-1)!, "Reset-password!");
     await expect(
-      finishGoogleSignIn(
-        identity,
-        { ...signIn, intent: "connect", sessionId: login.session.id },
-        login.session.id,
-      ),
+      finishGoogleSignIn(identity, flow, login.session.id),
     ).rejects.toThrow();
     expect(await prisma.authIdentity.count()).toBe(0);
   });
