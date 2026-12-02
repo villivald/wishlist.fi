@@ -1,7 +1,11 @@
 import { createElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import EmailVerification from "@/emails/auth/email-verification";
-import { deliverEmail } from "@/lib/mail";
+import {
+  deliverEmail,
+  deliverRenderedEmail,
+  EmailQuotaExceededError,
+} from "@/lib/mail";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -89,3 +93,37 @@ it("reports a rejected Resend request without logging private content in product
   );
   expect(JSON.stringify(log.mock.calls)).not.toContain("ABCDEFGH");
 });
+
+it.each([
+  ["daily_quota_exceeded", true],
+  ["monthly_quota_exceeded", true],
+  ["rate_limit_exceeded", false],
+])(
+  "distinguishes the Resend %s response from other 429s",
+  async (name, quota) => {
+    vi.stubEnv("MAILPIT_URL", "");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(JSON.stringify({ name, statusCode: 429, message: name }), {
+          status: 429,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const send = deliverRenderedEmail({
+      to: "operator@example.test",
+      subject: "Weekly report",
+      text: "Counts",
+      html: "<p>Counts</p>",
+    });
+    await expect(send).rejects.toThrow("Email delivery failed");
+    if (quota) {
+      await expect(send).rejects.toBeInstanceOf(EmailQuotaExceededError);
+      await expect(send).rejects.toHaveProperty("reason", name);
+    } else {
+      await expect(send).rejects.not.toBeInstanceOf(EmailQuotaExceededError);
+    }
+  },
+);

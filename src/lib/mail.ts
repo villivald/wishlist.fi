@@ -16,6 +16,14 @@ export const deliverEmail = async (
 export const emailSender = () =>
   process.env.EMAIL_FROM ?? "Wishlist <onboarding@resend.dev>";
 
+export class EmailQuotaExceededError extends Error {
+  constructor(
+    public readonly reason: "daily_quota_exceeded" | "monthly_quota_exceeded",
+  ) {
+    super("Email delivery failed");
+  }
+}
+
 export const deliverRenderedEmail = async (
   message: {
     to: string;
@@ -72,6 +80,13 @@ export const deliverRenderedEmail = async (
     console.error("Resend email delivery failed", {
       statusCode: result.error.statusCode,
     });
+    const reason = result.error.name;
+    if (
+      reason === "daily_quota_exceeded" ||
+      reason === "monthly_quota_exceeded"
+    ) {
+      throw new EmailQuotaExceededError(reason);
+    }
     throw new Error("Email delivery failed");
   }
 
