@@ -1,0 +1,456 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Encrypted Wishlist database and image backups in a dedicated AWS region
+Parameters:
+  ImageUri:
+    Type: String
+    AllowedPattern: "[0-9]{12}\\.dkr\\.ecr\\.[a-z0-9-]+\\.amazonaws\\.com/[a-z0-9/_-]+@sha256:[a-f0-9]{64}"
+  SourceSecretArn:
+    Type: String
+    AllowedPattern: "arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[a-zA-Z0-9/_+=.@-]+"
+  DatabaseHost:
+    Type: String
+    AllowedPattern: "[a-z0-9.-]+\\.neon\\.tech"
+  DatabaseName:
+    Type: String
+    AllowedPattern: "[a-zA-Z0-9_-]+"
+  BlobStoreId:
+    Type: String
+    AllowedPattern: "store_[A-Za-z0-9]+"
+  KeyFingerprint:
+    Type: String
+    AllowedPattern: "[A-F0-9]{40}"
+  PublicKeyBase64:
+    Type: String
+    AllowedPattern: "[A-Za-z0-9+/=]+"
+  AlertEmail:
+    Type: String
+    AllowedPattern: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+"
+  ScheduleState:
+    Type: String
+    AllowedValues: [DISABLED, ENABLED]
+    Default: DISABLED
+
+Resources:
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireDailyBackups
+            Status: Enabled
+            ExpirationInDays: 7
+
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref BackupBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt BackupBucket.Arn
+              - !Sub "${BackupBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          - Sid: RequireCreateOnlyUpload
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${BackupBucket.Arn}/*"
+            Condition:
+              StringNotEquals:
+                s3:if-none-match: "*"
+
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.112.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref Gateway
+
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.112.0.0/26
+      AvailabilityZone: !Select [0, !GetAZs ""]
+
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.112.0.64/26
+      AvailabilityZone: !Select [1, !GetAZs ""]
+
+  SubnetARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetA
+      RouteTableId: !Ref PublicRoutes
+
+  SubnetBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetB
+      RouteTableId: !Ref PublicRoutes
+
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Wishlist backup task HTTPS and Postgres egress
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: 0.0.0.0/0
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+
+  TaskLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+      Policies:
+        - PolicyName: ReadBackupSourceSecret
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SourceSecretArn
+
+  UploadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WriteBackupObjects
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub "${BackupBucket.Arn}/archives/*"
+                  - !Sub "${BackupBucket.Arn}/verified/*"
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Cpu: "512"
+      Memory: "2048"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform:
+        CpuArchitecture: ARM64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt UploadRole.Arn
+      ContainerDefinitions:
+        - Name: backup
+          Image: !Ref ImageUri
+          Essential: true
+          Secrets:
+            - Name: BACKUP_DIRECT_URL
+              ValueFrom: !Sub "${SourceSecretArn}:directUrl::"
+            - Name: BACKUP_BLOB_TOKEN
+              ValueFrom: !Sub "${SourceSecretArn}:blobToken::"
+          Environment:
+            - Name: BACKUP_DATABASE_HOST
+              Value: !Ref DatabaseHost
+            - Name: BACKUP_DATABASE_NAME
+              Value: !Ref DatabaseName
+            - Name: BACKUP_BLOB_STORE_ID
+              Value: !Ref BlobStoreId
+            - Name: BACKUP_BUCKET
+              Value: !Ref BackupBucket
+            - Name: BACKUP_BUCKET_OWNER
+              Value: !Ref AWS::AccountId
+            - Name: BACKUP_KEY_FINGERPRINT
+              Value: !Ref KeyFingerprint
+            - Name: BACKUP_PUBLIC_KEY_BASE64
+              Value: !Ref PublicKeyBase64
+            - Name: AWS_RETRY_MODE
+              Value: standard
+            - Name: AWS_MAX_ATTEMPTS
+              Value: "4"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TaskLogs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: backup
+
+  Alerts:
+    Type: AWS::SNS::Topic
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Endpoint: !Ref AlertEmail
+      Protocol: email
+      TopicArn: !Ref Alerts
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref Alerts]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref Alerts
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  MonitorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      Policies:
+        - PolicyName: CheckBackupReceipts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt BackupBucket.Arn
+                Condition:
+                  StringEquals:
+                    s3:prefix: verified/
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref Alerts
+
+  ReceiptMonitor:
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: index.handler
+      Runtime: python3.13
+      Role: !GetAtt MonitorRole.Arn
+      Timeout: 30
+      Environment:
+        Variables:
+          BUCKET: !Ref BackupBucket
+          OWNER: !Ref AWS::AccountId
+          TOPIC: !Ref Alerts
+      Code:
+        ZipFile: |
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          import boto3
+
+          def handler(event, context):
+              zone = ZoneInfo("Europe/Helsinki")
+              now = datetime.now(zone)
+              cutoff = now.replace(hour=4, minute=0, second=0, microsecond=0)
+              pages = boto3.client("s3").get_paginator("list_objects_v2").paginate(
+                  Bucket=os.environ["BUCKET"], Prefix="verified/",
+                  ExpectedBucketOwner=os.environ["OWNER"],
+              )
+              has_receipt = any(
+                  item["Key"].endswith(".json") and item["LastModified"] >= cutoff
+                  for page in pages for item in page.get("Contents", [])
+              )
+              if not has_receipt or event.get("testAlert") is True:
+                  boto3.client("sns").publish(
+                      TopicArn=os.environ["TOPIC"],
+                      Subject="Wishlist backup verification alert",
+                      Message=("Manual test of the Wishlist backup alert."
+                               if event.get("testAlert") is True else
+                               "No verified Wishlist backup arrived after 04:00 Helsinki time. Check the ECS task logs and run a recovery backup."),
+                  )
+              return {"verified": has_receipt, "test": event.get("testAlert") is True}
+
+  MonitorErrors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The Wishlist receipt monitor could not check the backup
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ReceiptMonitor
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alerts]
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/default"
+      Policies:
+        - PolicyName: RunBackupAndCheckReceipt
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref TaskDefinition
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt ExecutionRole.Arn, !GetAtt UploadRole.Arn]
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt ReceiptMonitor.Arn
+
+  BackupSchedule:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: [DefaultRoute, SubnetARoutes, SubnetBRoutes, BackupBucketPolicy]
+    Properties:
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      ScheduleExpression: cron(15 4 * * ? *)
+      ScheduleExpressionTimezone: Europe/Helsinki
+      State: !Ref ScheduleState
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 1800
+          MaximumRetryAttempts: 2
+        EcsParameters:
+          TaskDefinitionArn: !Ref TaskDefinition
+          LaunchType: FARGATE
+          PlatformVersion: LATEST
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              AssignPublicIp: ENABLED
+              Subnets: [!Ref SubnetA, !Ref SubnetB]
+              SecurityGroups: [!Ref TaskSecurityGroup]
+
+  MonitorSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      ScheduleExpression: cron(15 7 * * ? *)
+      ScheduleExpressionTimezone: Europe/Helsinki
+      State: !Ref ScheduleState
+      Target:
+        Arn: !GetAtt ReceiptMonitor.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: "{}"
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 1800
+          MaximumRetryAttempts: 2
+
+Outputs:
+  Bucket:
+    Value: !Ref BackupBucket
+  Cluster:
+    Value: !Ref Cluster
+  TaskDefinition:
+    Value: !Ref TaskDefinition
+  Network:
+    Value: !Sub "awsvpcConfiguration={subnets=[${SubnetA},${SubnetB}],securityGroups=[${TaskSecurityGroup}],assignPublicIp=ENABLED}"
+  LogGroup:
+    Value: !Ref TaskLogs
+  Monitor:
+    Value: !Ref ReceiptMonitor
+  BackupScheduleName:
+    Value: !Ref BackupSchedule
+  MonitorScheduleName:
+    Value: !Ref MonitorSchedule

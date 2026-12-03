@@ -1,0 +1,13 @@
+{
+  "name": "wishlist-backup-runner",
+  "private": true,
+  "dependencies": {
+    "@vercel/blob": "2.9.0",
+    "pg": "8.23.1",
+    "tsx": "4.23.15"
+  },
+  "overrides": {
+    "zod": "4.6.7"
+  },
+  "type": "module"
+}

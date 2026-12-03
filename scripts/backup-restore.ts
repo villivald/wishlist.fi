@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -11,6 +11,15 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import pg from "pg";
+import {
+  backupMediaPath,
+  backupPostgresImage,
+  backupPostgresMajor,
+  readBackupMediaPaths,
+  readBackupTables,
+  sha256 as digest,
+  tableDigestSql,
+} from "./lib/backup-data";
 import { operationsTarget } from "./lib/operations-target";
 
 // Source connections are read-only. Plain backup/restore bytes stay in container tmpfs.
@@ -80,8 +89,6 @@ const main = async () => {
     query_timeout: 15000,
     application_name: "wishlist-step6-backup-readonly",
   });
-  const digest = (value: string | Buffer) =>
-    createHash("sha256").update(value).digest("hex");
   const run = (args: string[], input?: string | Buffer) => {
     const p = spawnSync("docker", args, {
       input,
@@ -144,14 +151,12 @@ const main = async () => {
     child.stderr.resume();
     return child;
   };
-  const snapshotSql = (table: string) =>
-    `SELECT count(*)::int AS rows, encode(sha256(convert_to(coalesce(jsonb_agg(row ORDER BY row::text COLLATE "C")::text,'[]'),'UTF8')),'hex') AS digest FROM (SELECT to_jsonb(t) AS row FROM public."${table.replaceAll('"', '""')}" t) data`;
+  const fixturePath = path.join(backupDirectory, "encryption-self-test.gpg");
   let succeeded = false;
   try {
     // Check symmetric encryption/decryption before reading a production snapshot.
     stage = "encryption self-test";
     await writeFile(keyPath, `${passphrase}\n`, { mode: 0o600, flag: "wx" });
-    const fixturePath = path.join(backupDirectory, "encryption-self-test.gpg");
     const encryption = gpg([
       "--symmetric",
       "--cipher-algo",
@@ -191,7 +196,7 @@ const main = async () => {
       `POSTGRES_PASSWORD=${randomUUID()}`,
       "--env",
       "POSTGRES_DB=operations_restored",
-      "postgres:18-alpine",
+      backupPostgresImage,
     ]);
     created = true;
     let ready = false;
@@ -212,11 +217,11 @@ const main = async () => {
       await setTimeout(1000);
     }
     assert(ready, "Local PostgreSQL ready timeout");
-    const localVersion = sql("SHOW server_version;");
+    const localVersion = Number(sql("SHOW server_version_num;"));
     assert.equal(
-      localVersion.split(".")[0],
-      "18",
-      "Unexpected local PostgreSQL version",
+      Math.floor(localVersion / 10_000),
+      backupPostgresMajor,
+      "Unexpected local PostgreSQL major version",
     );
     stage = "source snapshot";
     await client.connect();
@@ -231,8 +236,9 @@ const main = async () => {
       )
     ).rows[0].version;
     assert(
-      serverVersion >= 180000 && serverVersion < 190000,
-      "Backup tool requires PostgreSQL 18",
+      Math.floor(serverVersion / 10_000) === backupPostgresMajor &&
+        serverVersion <= localVersion,
+      "The backup Postgres tools must match the source major and be at least its minor version.",
     );
     const size = (
       await client.query(
@@ -244,37 +250,10 @@ const main = async () => {
       await client.query("SELECT pg_export_snapshot() AS snapshot")
     ).rows[0].snapshot;
     const capturedAt = new Date().toISOString();
-    const tables = (
-      await client.query<{ tablename: string }>(
-        "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename",
-      )
-    ).rows.map((r) => r.tablename);
-    const before: { table: string; rows: number; digest: string }[] = [];
-    for (const table of tables) {
-      const result = (
-        await client.query<{ rows: number; digest: string }>(snapshotSql(table))
-      ).rows[0];
-      before.push({ table, ...result });
-    }
-    const media = (
-      await client.query<{ pathname: string; variantWidths: number[] }>(
-        `SELECT pathname, "variantWidths" FROM "Media" WHERE provider='VERCEL' AND state='READY' AND ("wishlistId" IS NOT NULL OR "wishId" IS NOT NULL OR "userId" IS NOT NULL) ORDER BY pathname`,
-      )
-    ).rows;
-    const mediaPaths = [
-      ...new Set(
-        media.flatMap((m) => [
-          m.pathname,
-          ...m.variantWidths.map((w) => `${m.pathname.slice(0, -5)}-${w}.webp`),
-        ]),
-      ),
-    ];
+    const before = await readBackupTables(client);
+    const mediaPaths = await readBackupMediaPaths(client);
     assert(mediaPaths.length <= 1000);
-    assert(
-      mediaPaths.every((p) =>
-        /^images\/[a-f0-9-]{36}(?:-\d{2,4})?\.webp$/.test(p),
-      ),
-    );
+    assert(mediaPaths.every((pathname) => backupMediaPath.test(pathname)));
     const escape = (v: string) =>
       decodeURIComponent(v).replaceAll("\\", "\\\\").replaceAll(":", "\\:");
     put(
@@ -344,7 +323,7 @@ const main = async () => {
     }
     const manifest = {
       capturedAt,
-      postgresMajor: 18,
+      postgresMajor: backupPostgresMajor,
       sourceSnapshotExported: true,
       tables: before,
       media: mediaManifest,
@@ -443,7 +422,7 @@ const main = async () => {
     for (const expected of before) {
       const row = JSON.parse(
         sql(
-          `SELECT row_to_json(result) FROM (${snapshotSql(expected.table)}) result;`,
+          `SELECT row_to_json(result) FROM (${tableDigestSql(expected.table)}) result;`,
         ),
       );
       assert.equal(row.rows, expected.rows);
@@ -503,6 +482,11 @@ const main = async () => {
     });
     await rm(gpgHome, { recursive: true, force: true });
     if (!succeeded) {
+      await Promise.all(
+        [archivePath, keyPath, fixturePath].map((file) =>
+          rm(file, { force: true }),
+        ),
+      );
       await writeFile(
         path.join(backupDirectory, "FAILED.json"),
         JSON.stringify({ failed: true, stage }),

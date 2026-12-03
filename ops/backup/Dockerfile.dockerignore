@@ -1,0 +1,7 @@
+**
+!ops/backup/package.json
+!ops/backup/package-lock.json
+!ops/backup/run.sh
+!scripts/backup-daily.ts
+!scripts/lib/backup-data.ts
+!scripts/lib/operations-target.ts

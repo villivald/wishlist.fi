@@ -281,7 +281,7 @@ const information = (
         <h2>{t("Service providers and payments")}</h2>
         <p>
           {t(
-            "Vercel hosts the app and uploaded images; Neon stores app data; Resend delivers account emails; Inngest runs background work; Cloudflare Turnstile helps prevent abuse. Support correspondence is handled through the operator’s email service. These services process the data needed for their functions.",
+            "Vercel hosts the app and uploaded images; Neon stores app data; Resend delivers account emails; Inngest runs background work; Cloudflare Turnstile helps prevent abuse. Amazon Web Services stores encrypted backup copies in the EU. Support correspondence is handled through the operator’s email service. These services process the data needed for their functions.",
           )}
         </p>
         <p>
@@ -305,6 +305,11 @@ const information = (
           <li>
             <a href="https://neon.com/privacy-policy">
               {t("Neon privacy notice")}
+            </a>
+          </li>
+          <li>
+            <a href="https://aws.amazon.com/privacy/">
+              {t("AWS privacy notice")}
             </a>
           </li>
           <li>
@@ -341,7 +346,7 @@ const information = (
         <h2>{t("Support, backups and billing history")}</h2>
         <p>
           {t(
-            "Encrypted manual backups are kept for up to 30 days, including off-device copies. Data deleted from the live app may remain in a backup until that copy expires. Resolved support correspondence is deleted after 90 days unless longer retention is required by law.",
+            "Encrypted backups are kept for up to 30 days, including off-device copies. Data deleted from the live app may remain in a backup until that copy expires. Resolved support correspondence is deleted after 90 days unless longer retention is required by law.",
           )}
         </p>
         <p>

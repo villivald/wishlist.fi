@@ -5,11 +5,11 @@ import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { imageVariantPath } from "../src/features/media/variants";
+import { backupPostgresImage } from "./lib/backup-data";
 
 // Own disposable container, no inherited database URLs and no application workers.
 const started = Date.now();
 // Match the hosted database major verified during Step 6; pg_dump must not be older.
-const postgresImage = "postgres:18-alpine";
 const name = `wishlist-recovery-${randomUUID()}`;
 const password = randomUUID();
 const run = (command: string, args: string[], input?: string | Buffer) => {
@@ -63,7 +63,7 @@ try {
     `POSTGRES_PASSWORD=${password}`,
     "--env",
     "POSTGRES_DB=operations_source",
-    postgresImage,
+    backupPostgresImage,
   ]);
   created = true;
   let ready = false;
@@ -268,7 +268,7 @@ try {
   );
   const result = {
     checkedAt: new Date().toISOString(),
-    postgresImage,
+    postgresImage: backupPostgresImage,
     serverVersion,
     scope:
       "fictional local fixture; not hosted backup or Blob recovery acceptance",
