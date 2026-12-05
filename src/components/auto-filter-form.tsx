@@ -1,7 +1,13 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { type ReactNode, useEffect, useRef, useTransition } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { useText } from "@/i18n/use-text";
 import styles from "./shell.module.css";
@@ -33,11 +39,13 @@ export function AutoFilterForm({
   action,
   className,
   label,
+  completionMessage,
   children,
 }: {
   action: string;
   className: string;
   label: string;
+  completionMessage?: string;
   children: ReactNode;
 }) {
   const t = useText();
@@ -45,6 +53,13 @@ export function AutoFilterForm({
   const pathname = usePathname();
   const params = useSearchParams();
   const currentQuery = queryKey(new URLSearchParams(params));
+  const [announcement, setAnnouncement] = useState({
+    query: currentQuery,
+    message: "",
+  });
+  if (announcement.query !== currentQuery) {
+    setAnnouncement({ query: currentQuery, message: completionMessage ?? "" });
+  }
   const form = useRef<HTMLFormElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const composing = useRef(false);
@@ -153,7 +168,11 @@ export function AutoFilterForm({
         aria-atomic="true"
         className={styles["visually-hidden"]}
       >
-        {pending ? t("Updating…") : ""}
+        {pending ? (
+          t("Updating…")
+        ) : (
+          <span key={announcement.query}>{announcement.message}</span>
+        )}
       </span>
       <noscript>
         <button type="submit" className={styles["secondary-button"]}>

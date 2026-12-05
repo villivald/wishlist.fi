@@ -59,16 +59,33 @@ export default async function BrowsePage({
         ? result.wishes.map(({ id }) => id)
         : result.users.map(({ username }) => username),
   );
-  const empty =
+  const count =
     "lists" in result
-      ? !result.lists.length
+      ? result.lists.length
       : "wishes" in result
-        ? !result.wishes.length
-        : !result.users.length;
+        ? result.wishes.length
+        : result.users.length;
+  const shown = count + curatedLists.length;
+  const emptyMessage = t(
+    filters.page > 1 ? "No more results" : "No results found",
+  );
 
   return (
     <section className={styles.page}>
-      <BrowseControls filters={filters} />
+      <BrowseControls
+        filters={filters}
+        completionMessage={
+          filters.error
+            ? undefined
+            : shown
+              ? t.plural(
+                  "{count} result shown.",
+                  "{count} results shown.",
+                  shown,
+                )
+              : emptyMessage
+        }
+      />
       {curatedLists.length > 0 && (
         <section
           className={browseStyles.curated}
@@ -90,12 +107,10 @@ export default async function BrowsePage({
         <p role="alert" className={styles.error}>
           {t.message(filters.error)}
         </p>
-      ) : empty && !curatedLists.length ? (
+      ) : !shown ? (
         <div className={styles["empty-state"]}>
           <Search aria-hidden="true" />
-          <h2>
-            {filters.page > 1 ? t("No more results") : t("No results found")}
-          </h2>
+          <h2>{emptyMessage}</h2>
           <p className={styles.muted}>
             {filters.view === "users"
               ? t(
@@ -109,13 +124,13 @@ export default async function BrowsePage({
                 )}
           </p>
         </div>
-      ) : empty ? null : (
+      ) : count ? (
         <DiscoveryResults
           result={result}
           canFavorite={canFavorite}
           favoriteIds={favoriteIds}
         />
-      )}
+      ) : null}
       {!filters.error && (
         <Pagination
           label={t("Browse pages")}

@@ -7,6 +7,10 @@ import { accounts, resetFixtures, testPrisma } from "./seed";
 const listUrl = "/en/lists/e2e-design";
 const wishUrl = `${listUrl}/wishes/e2e-design-wish`;
 
+// macOS Safari includes links in keyboard navigation with Option-Tab.
+const nextLinkKey = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+
 const signIn = async (page: Page) => {
   await page.goto("/en/sign-in");
   await page.getByLabel("Email", { exact: true }).fill(accounts.owner.email);
@@ -406,12 +410,7 @@ test("header tools and all five destinations keep their rows as width and text s
     await page.setViewportSize({ width: 320, height: 800 });
     await expect(links.nth(3)).toHaveAttribute("aria-current", "page");
     await links.nth(3).focus();
-    // macOS Safari includes links in keyboard navigation with Option-Tab.
-    const nextLinkKey =
-      browserName === "webkit" && process.platform === "darwin"
-        ? "Alt+Tab"
-        : "Tab";
-    await page.keyboard.press(nextLinkKey);
+    await page.keyboard.press(nextLinkKey(browserName));
     const account = links.nth(4);
     await expect(account).toBeFocused();
     await page.keyboard.press("Enter");
@@ -422,4 +421,106 @@ test("header tools and all five destinations keep their rows as width and text s
     const audit = await new AxeBuilder({ page }).include("header").analyze();
     expect(audit.violations).toEqual([]);
   }
+});
+
+test("keyboard navigation places focus in the new page and preserves it when filtering", async ({
+  browserName,
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/en");
+  const language = page.getByLabel("Language", { exact: true });
+  const browse = mainNavigation(page, "en").getByRole("link", {
+    name: "Browse",
+  });
+  const tab = nextLinkKey(browserName);
+
+  await page.keyboard.press(tab);
+  await expect(
+    page.getByRole("link", { name: "Skip to content" }),
+  ).toBeFocused();
+  await page.keyboard.press(tab);
+  await page.keyboard.press(tab);
+  await expect(language).toBeFocused();
+  await page.keyboard.press(tab);
+  await page.keyboard.press(tab);
+  await expect(browse).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(page).toHaveTitle("Browse wishlists · Wishlist");
+  await expect(browse).toHaveAttribute("aria-current", "page");
+
+  const search = page.getByRole("searchbox", { name: "Search lists" });
+  await search.fill("accessibility test with no matching lists");
+  await expect(
+    page
+      .getByRole("form", { name: "Browse filters" })
+      .locator('[aria-live="polite"]'),
+  ).toHaveText("No results found");
+  await expect(search).toBeFocused();
+
+  const response = await page.goto("/fi/puuttuva/sivu");
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle("Sivua ei löytynyt · Wishlist");
+});
+
+test("the yellow header tab travels from Browse to My lists", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/en/browse");
+  await page.waitForLoadState("networkidle");
+  const nav = mainNavigation(page, "en");
+  const browse = nav.getByRole("link", { name: "Browse", exact: true });
+  const lists = nav.getByRole("link", { name: "My lists", exact: true });
+  const border = nav.locator("[data-highlight-border]");
+
+  await expect(border).toBeHidden();
+  await nav.evaluate((navigation) => {
+    const observer = new MutationObserver(() => {
+      if (!navigation.hasAttribute("data-highlight-moving")) return;
+      navigation.getAnimations({ subtree: true }).forEach((animation) => {
+        animation.pause();
+      });
+      observer.disconnect();
+    });
+    observer.observe(navigation, {
+      attributeFilter: ["data-highlight-moving"],
+    });
+  });
+  const origin = await border.evaluate(
+    (element) => element.getBoundingClientRect().x,
+  );
+  const browseX = (await browse.boundingBox())!.x;
+  const listsX = (await lists.boundingBox())!.x;
+  await lists.click();
+  await expect(lists).toHaveAttribute("aria-current", "page");
+  await expect(border).toBeVisible();
+  const leftOffsets = await border.evaluate((element) => {
+    const effect = element.getAnimations()[0]?.effect;
+    if (!(effect instanceof KeyframeEffect)) return [];
+    return effect
+      .getKeyframes()
+      .map(({ clipPath }) => Number.parseFloat(String(clipPath).split(" ")[3]));
+  });
+  expect(leftOffsets).toHaveLength(3);
+  expect(leftOffsets[0]).toBeCloseTo(browseX - origin);
+  expect(leftOffsets[1]).toBeCloseTo(listsX - origin + 2);
+  expect(leftOffsets[2]).toBeCloseTo(listsX - origin);
+
+  await nav.evaluate((navigation) => {
+    navigation.getAnimations({ subtree: true }).forEach((animation) => {
+      animation.play();
+    });
+  });
+  await expect(border).toBeHidden();
+  await expect(lists).toHaveCSS("background-color", "rgb(255, 216, 3)");
+  await expect(lists).toHaveCSS("box-shadow", /0px 0px 0px 1px inset/);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await browse.click();
+  await expect(browse).toHaveAttribute("aria-current", "page");
+  await expect(border).toBeHidden();
 });

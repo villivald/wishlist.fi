@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import { usePathname } from "@/i18n/navigation";
@@ -32,6 +33,31 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     <NavigationContext.Provider value={{ current, setSection }}>
       {children}
     </NavigationContext.Provider>
+  );
+}
+
+export function RouteMain({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className: string;
+}) {
+  const pathname = usePathname();
+  const previous = useRef(pathname);
+  const main = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    // Leave fragment navigation to the browser and preserve router scroll restoration.
+    if (!window.location.hash) main.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
+  return (
+    <main id="main-content" tabIndex={-1} className={className} ref={main}>
+      {children}
+    </main>
   );
 }
 

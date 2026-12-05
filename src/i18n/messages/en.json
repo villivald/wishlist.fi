@@ -239,7 +239,7 @@
   "Image description (optional)": "Image description (optional)",
   "Image removed.": "Image removed.",
   "Image saved.": "Image saved.",
-  "Images include a description for people using screen readers. When adding or replacing a wish image, its title is used if you leave the image description blank.": "Images include a description for people using screen readers. When adding or replacing a wish image, its title is used if you leave the image description blank.",
+  "Images include a description for people using screen readers. When adding or replacing a wish image, its title is used if you leave the image description blank.": "You can describe a wish image for people using screen readers. If you leave the description blank, we use the wish title.",
   "In": "In",
   "Includes applicable tax. Premium starts after payment confirmation.": "Includes applicable tax. Premium starts after payment confirmation.",
   "Incorrect current password": "Incorrect current password",
@@ -873,7 +873,6 @@
   "Invite people": "Invite people",
   "{count} of 10 places used, including pending invitations.": "{count} of 10 places used, including pending invitations.",
   "Name or username": "Name or username",
-  "Select a person to invite.": "Select a person to invite.",
   "No eligible people found. Previously invited people cannot be invited again to this reservation.": "No eligible people found. Previously invited people cannot be invited again to this reservation.",
   "Invite {name}": "Invite {name}",
   "Leaving the group": "Leaving the group",
@@ -1304,5 +1303,10 @@
   "Choose at least one destination list.": "Choose at least one destination list.",
   "Choose each destination only once.": "Choose each destination only once.",
   "Copy “{title}” to one or more of your lists. The original stays in {list}.": "Copy “{title}” to one or more of your lists. The original stays in {list}.",
-  "Wish copied to {count} lists.": "Wish copied to {count} lists."
+  "Wish copied to {count} lists.": "Wish copied to {count} lists.",
+  "(opens in a new tab)": "(opens in a new tab)",
+  "{count} result shown.": "{count} result shown.",
+  "{count} results shown.": "{count} results shown.",
+  "{count} person found. Select someone to invite.": "{count} person found. Select someone to invite.",
+  "{count} people found. Select someone to invite.": "{count} people found. Select someone to invite."
 }

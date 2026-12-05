@@ -3,10 +3,9 @@
 import { useLinkStatus } from "next/link";
 import type { ReactNode } from "react";
 import shell from "@/components/shell.module.css";
-import { Link, usePathname } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { useText } from "@/i18n/use-text";
 import styles from "./nav-link.module.css";
-import { useDetailSection } from "./navigation-context";
 
 function NavigationProgress() {
   const { pending } = useLinkStatus();
@@ -37,31 +36,13 @@ export type NavigationItem = {
   compactLabel?: string;
 };
 
-export function NavLink({
-  href,
-  match = href,
+export function NavigationCaption({
   label,
   icon,
   compactLabel,
-}: NavigationItem) {
-  const pathname = usePathname();
-  const section = useDetailSection();
-  const detail =
-    /^\/lists\/[^/]+(?:\/wishes\/[^/]+)?$/.test(pathname) &&
-    pathname !== "/lists/shared" &&
-    !pathname.endsWith("/new");
-  const active = detail
-    ? match === `/${section}`
-    : pathname === match || pathname.startsWith(`${match}/`);
-
+}: Pick<NavigationItem, "label" | "icon" | "compactLabel">) {
   return (
-    <Link
-      href={href}
-      className={styles.link}
-      aria-label={label}
-      aria-current={active ? "page" : undefined}
-      title={label}
-    >
+    <>
       {icon}
       <span
         className={
@@ -73,6 +54,30 @@ export function NavLink({
       {compactLabel && (
         <span className={shell["compact-nav-caption"]}>{compactLabel}</span>
       )}
+    </>
+  );
+}
+
+export function NavLink({
+  href,
+  label,
+  icon,
+  compactLabel,
+  active,
+}: NavigationItem & { active: boolean }) {
+  return (
+    <Link
+      href={href}
+      className={styles.link}
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      title={label}
+    >
+      <NavigationCaption
+        label={label}
+        icon={icon}
+        compactLabel={compactLabel}
+      />
       <NavigationProgress />
     </Link>
   );

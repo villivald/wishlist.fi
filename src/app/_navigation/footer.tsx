@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { headers } from "next/headers";
 import { Brand } from "@/components/brand/brand";
+import shell from "@/components/shell.module.css";
 import { getAuth } from "@/features/auth/actions/get-auth";
 import { CookieSettings } from "@/features/privacy/components/privacy-preferences";
 import { Link } from "@/i18n/navigation";
@@ -93,6 +94,10 @@ export default async function Footer() {
                   >
                     <Icon size={18} aria-hidden="true" />
                     <span translate="no">{name}</span>
+                    <span className={shell["visually-hidden"]}>
+                      {" "}
+                      {t("(opens in a new tab)")}
+                    </span>
                     <ArrowUpRight size={16} aria-hidden="true" />
                   </a>
                 </li>

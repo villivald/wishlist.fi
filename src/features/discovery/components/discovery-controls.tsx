@@ -8,7 +8,13 @@ import { Link } from "@/i18n/navigation";
 import { useText } from "@/i18n/use-text";
 import browse from "./discovery.module.css";
 
-export function BrowseControls({ filters }: { filters: Filters }) {
+export function BrowseControls({
+  filters,
+  completionMessage,
+}: {
+  filters: Filters;
+  completionMessage?: string;
+}) {
   const t = useText();
   return (
     <div className={browse.controls}>
@@ -46,7 +52,11 @@ export function BrowseControls({ filters }: { filters: Filters }) {
           <Link href="/browse?view=users">{t("Find another person")}</Link>
         </p>
       )}
-      <DiscoveryFilters key={filters.view} filters={filters} />
+      <DiscoveryFilters
+        key={filters.view}
+        filters={filters}
+        completionMessage={completionMessage}
+      />
     </div>
   );
 }

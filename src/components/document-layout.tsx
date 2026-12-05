@@ -7,7 +7,10 @@ import { NextIntlClientProvider } from "next-intl";
 import { setRequestLocale } from "next-intl/server";
 import Footer from "@/app/_navigation/footer";
 import Header from "@/app/_navigation/header";
-import { NavigationProvider } from "@/app/_navigation/navigation-context";
+import {
+  NavigationProvider,
+  RouteMain,
+} from "@/app/_navigation/navigation-context";
 import { FeedbackProvider } from "@/components/form/feedback-provider";
 import styles from "@/components/shell.module.css";
 import ThemeProvider from "@/components/theme/theme-provider";
@@ -100,9 +103,7 @@ export default async function DocumentLayout({
                   </a>
                   <Header />
                   <PrivacyNotice />
-                  <main id="main-content" tabIndex={-1} className={styles.main}>
-                    {children}
-                  </main>
+                  <RouteMain className={styles.main}>{children}</RouteMain>
                   <Footer />
                 </FeedbackProvider>
               </NavigationProvider>

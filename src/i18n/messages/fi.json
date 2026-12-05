@@ -239,7 +239,7 @@
   "Image description (optional)": "Kuvan kuvaus (valinnainen)",
   "Image removed.": "Kuva poistettu.",
   "Image saved.": "Kuva tallennettu.",
-  "Images include a description for people using screen readers. When adding or replacing a wish image, its title is used if you leave the image description blank.": "Kuvissa on kuvaus ruudunlukijan käyttäjille. Jos jätät toiveen kuvan kuvauksen tyhjäksi, käytämme toiveen nimeä.",
+  "Images include a description for people using screen readers. When adding or replacing a wish image, its title is used if you leave the image description blank.": "Voit kuvailla toiveen kuvaa ruudunlukijan käyttäjille. Jos jätät kuvauksen tyhjäksi, käytämme toiveen nimeä.",
   "In": "Listassa",
   "Includes applicable tax. Premium starts after payment confirmation.": "Sisältää sovellettavat verot. Premium alkaa maksun vahvistamisen jälkeen.",
   "Incorrect current password": "Nykyinen salasana on väärä",
@@ -873,7 +873,6 @@
   "Invite people": "Kutsu henkilöitä",
   "{count} of 10 places used, including pending invitations.": "{count}/10 paikkaa käytössä odottavat kutsut mukaan lukien.",
   "Name or username": "Nimi tai käyttäjänimi",
-  "Select a person to invite.": "Valitse kutsuttava henkilö.",
   "No eligible people found. Previously invited people cannot be invited again to this reservation.": "Sopivia henkilöitä ei löytynyt. Aiemmin kutsuttuja ei voi kutsua uudelleen tähän varaukseen.",
   "Invite {name}": "Kutsu {name}",
   "Leaving the group": "Ryhmästä poistuminen",
@@ -1304,5 +1303,10 @@
   "Choose at least one destination list.": "Valitse vähintään yksi kohdelista.",
   "Choose each destination only once.": "Valitse kukin kohdelista vain kerran.",
   "Copy “{title}” to one or more of your lists. The original stays in {list}.": "Kopioi ”{title}” yhdelle tai useammalle omalle listallesi. Alkuperäinen toive säilyy listalla {list}.",
-  "Wish copied to {count} lists.": "Toive kopioitiin {count} listalle."
+  "Wish copied to {count} lists.": "Toive kopioitiin {count} listalle.",
+  "(opens in a new tab)": "(avautuu uudessa välilehdessä)",
+  "{count} result shown.": "Näytetään {count} hakutulos.",
+  "{count} results shown.": "Näytetään {count} hakutulosta.",
+  "{count} person found. Select someone to invite.": "Löytyi {count} henkilö. Valitse kutsuttava henkilö.",
+  "{count} people found. Select someone to invite.": "Löytyi {count} henkilöä. Valitse kutsuttava henkilö."
 }

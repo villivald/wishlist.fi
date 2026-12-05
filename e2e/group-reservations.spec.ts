@@ -396,6 +396,11 @@ test("people picker supports keyboard selection, clearing, empty results and Fin
   await input.fill("e2e-member");
   const option = page.getByRole("option", { name: /e2e-member/ });
   await expect(option).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Invite people", exact: true })
+      .getByRole("status"),
+  ).toHaveText("1 person found. Select someone to invite.");
   await expect(option.getByText("Demo Friend", { exact: true })).toBeVisible();
   await expect(option.getByText("@e2e-member", { exact: true })).toBeVisible();
   await input.press("ArrowDown");

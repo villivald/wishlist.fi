@@ -1,0 +1,31 @@
+.navigation {
+  position: relative;
+}
+
+.navigation > .layer {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.navigation > .border {
+  background: var(--primary-foreground);
+}
+
+.navigation > .fill {
+  min-height: 0;
+  border: 0;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.navigation[data-highlight-moving] > .layer {
+  visibility: visible;
+}
+
+.navigation[data-highlight-moving] > a[aria-current] {
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+}

@@ -230,7 +230,7 @@
   color: var(--foreground);
   border: 1px solid color-mix(in srgb, var(--highlight) 45%, var(--border));
   font-family: var(--font-manrope), sans-serif;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 650;
   line-height: 1.4;
   vertical-align: middle;

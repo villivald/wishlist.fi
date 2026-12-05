@@ -12,7 +12,13 @@ import { browsePath } from "@/paths";
 import type { DiscoveryFilters as Filters } from "../service/query";
 import browse from "./discovery.module.css";
 
-export function DiscoveryFilters({ filters }: { filters: Filters }) {
+export function DiscoveryFilters({
+  filters,
+  completionMessage,
+}: {
+  filters: Filters;
+  completionMessage?: string;
+}) {
   const t = useText();
 
   const wishes = filters.view === "wishes";
@@ -50,6 +56,7 @@ export function DiscoveryFilters({ filters }: { filters: Filters }) {
       action={localizedPath(browsePath, t.locale)}
       className={browse.filters}
       label={t("Browse filters")}
+      completionMessage={completionMessage}
     >
       <input type="hidden" name="view" value={filters.view} />
       {filters.owner && (

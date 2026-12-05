@@ -98,7 +98,11 @@ export function PeoplePicker({
     : result.error
       ? t.message(result.error)
       : people.length
-        ? t("Select a person to invite.")
+        ? t.plural(
+            "{count} person found. Select someone to invite.",
+            "{count} people found. Select someone to invite.",
+            people.length,
+          )
         : t(
             "No eligible people found. Previously invited people cannot be invited again to this reservation.",
           );
@@ -232,11 +236,15 @@ export function PeoplePicker({
               )}
             </p>
           </div>
-          {expanded && (
-            <div className={groupStyles.results}>
-              <p role="status" className={groupStyles["search-status"]}>
-                {status}
-              </p>
+          <div
+            className={
+              expanded ? groupStyles.results : styles["visually-hidden"]
+            }
+          >
+            <p role="status" className={groupStyles["search-status"]}>
+              {expanded ? status : ""}
+            </p>
+            {expanded && (
               <ul
                 id={`${id}-results`}
                 role="listbox"
@@ -259,8 +267,8 @@ export function PeoplePicker({
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
+            )}
+          </div>
         </details>
         {selected &&
           !favorites.some((favorite) => favorite.id === selected.id) && (

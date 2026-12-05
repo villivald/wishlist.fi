@@ -31,7 +31,8 @@ import {
   signInPath,
   signUpPath,
 } from "@/paths";
-import { type NavigationItem, NavLink } from "./nav-link";
+import { HeaderNavigation } from "./header-navigation";
+import type { NavigationItem } from "./nav-link";
 
 export default async function Header() {
   const t = await getText();
@@ -115,18 +116,6 @@ export default async function Header() {
         <Link href={homePath} className={styles.brand}>
           <Brand />
         </Link>
-        <nav
-          aria-label={t("Main navigation")}
-          className={
-            user?.emailVerified
-              ? `${styles.navigation} ${styles["member-navigation"]}`
-              : styles.navigation
-          }
-        >
-          {items.map((item) => (
-            <NavLink key={item.href} {...item} />
-          ))}
-        </nav>
         {user && access?.plan !== "PREMIUM" && (
           <Link href="/premium" className={styles["premium-link"]}>
             <Sparkles size={16} aria-hidden="true" />
@@ -174,6 +163,11 @@ export default async function Header() {
             <ThemeSwitcher />
           </div>
         </div>
+        <HeaderNavigation
+          label={t("Main navigation")}
+          items={items}
+          member={Boolean(user?.emailVerified)}
+        />
       </div>
     </header>
   );
