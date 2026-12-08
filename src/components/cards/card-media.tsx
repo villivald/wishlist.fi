@@ -32,16 +32,25 @@ export function CardMedia({
   image,
   kind = "wish",
   curated = false,
+  singleOnMobile = false,
   guestListId,
   title,
 }: {
   image: ImageDetails | null;
   kind?: "wish" | "list";
   curated?: boolean;
+  singleOnMobile?: boolean;
   guestListId?: string;
   title?: string;
 }) {
   const t = useText();
+  const sizes = [
+    singleOnMobile && "(max-width: 760px) min(25vw, 7rem)",
+    curated && "(max-width: 640px) 112px",
+    CARD_IMAGE_SIZES,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div
@@ -50,21 +59,18 @@ export function CardMedia({
           ? `${styles.media} ${styles["list-cover"]}`
           : styles.media
       }
+      data-single-on-mobile={singleOnMobile || undefined}
     >
       {image ? (
         <MediaImage
           image={image}
           compact
           guestListId={guestListId}
-          sizes={
-            curated
-              ? `(max-width: 640px) 112px, ${CARD_IMAGE_SIZES}`
-              : CARD_IMAGE_SIZES
-          }
+          sizes={sizes}
         />
       ) : (
         <div className={styles.placeholder} aria-hidden="true">
-          {curated && (
+          {(curated || singleOnMobile) && (
             <BookOpen
               className={styles["cover-icon"]}
               size={26}
@@ -84,36 +90,45 @@ export function ListPreview({
   image,
   images,
   curated = false,
+  singleOnMobile = false,
   title,
 }: {
   image: ImageDetails | null;
   images: ImageDetails[];
   curated?: boolean;
+  singleOnMobile?: boolean;
   title?: string;
 }) {
   const t = useText();
 
   if (image || !images.length)
     return (
-      <CardMedia image={image} curated={curated} kind="list" title={title} />
+      <CardMedia
+        image={image}
+        curated={curated}
+        singleOnMobile={singleOnMobile}
+        kind="list"
+        title={title}
+      />
     );
+
+  const sizes = [
+    singleOnMobile && "(max-width: 760px) min(25vw, 7rem)",
+    curated && "(max-width: 640px) 64px",
+    STACK_IMAGE_SIZES,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div
       className={`${styles.stack} ${styles["list-cover"]}`}
+      data-single-on-mobile={singleOnMobile || undefined}
       aria-label={t("Preview of available wishes")}
     >
       {images.map((preview) => (
         <div key={preview.id} className={styles["stack-image"]}>
-          <MediaImage
-            image={preview}
-            compact
-            sizes={
-              curated
-                ? `(max-width: 640px) 64px, ${STACK_IMAGE_SIZES}`
-                : STACK_IMAGE_SIZES
-            }
-          />
+          <MediaImage image={preview} compact sizes={sizes} />
         </div>
       ))}
     </div>

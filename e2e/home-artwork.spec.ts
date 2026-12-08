@@ -3,9 +3,9 @@ import { expect, test } from "@playwright/test";
 import { expectImageLoaded } from "./image-assertions";
 
 const approvedHeroes = {
-  h01: "hero-hilma-childhood.webp",
-  h06: "hero-shin-bijutsukai-0089.webp",
-  h09: "hero-redon-flowers.webp",
+  h01: "hero-childhood-print.webp",
+  p01: "hero-macke-fashion-shop.webp",
+  p04: "hero-bizzarria-citrus.webp",
 };
 
 for (const locale of ["en", "fi"]) {
@@ -18,7 +18,7 @@ for (const locale of ["en", "fi"]) {
     const response = await page.goto(`/${locale}`);
     expect(response?.ok()).toBe(true);
     const html = await response!.text();
-    const serverId = html.match(/data-hero-artwork="(h\d+)"/)?.[1];
+    const serverId = html.match(/data-hero-artwork="([hp]\d+)"/)?.[1];
     expect(Object.keys(approvedHeroes)).toContain(serverId);
     const hero = page.locator("[data-hero-artwork]");
     await expect(hero).toHaveAttribute("data-hero-artwork", serverId!);
@@ -31,6 +31,16 @@ for (const locale of ["en", "fi"]) {
       1,
     );
 
+    await expect(
+      page
+        .getByRole("region", {
+          name:
+            locale === "fi" ? "Toiveita vapaapäivälle" : "Wishes for a day off",
+        })
+        .getByRole("link", {
+          name: locale === "fi" ? "Aloita oma listasi" : "Start your own list",
+        }),
+    ).toHaveAttribute("href", `/${locale}/sign-up`);
     const examples = page.locator(
       '[aria-labelledby="example-wishlist-heading"] img',
     );
@@ -65,10 +75,18 @@ for (const locale of ["en", "fi"]) {
           ),
         ).toBe(true);
         await expect(hero).toHaveAttribute("data-hero-artwork", serverId!);
-        for (const image of await examples.all()) {
-          const frame = await image.boundingBox();
-          expect(frame).not.toBeNull();
-          expect(frame!.width / frame!.height).toBeCloseTo(4 / 3, 1);
+        const frames = await examples.evaluateAll((images) =>
+          images.map((image) => image.getBoundingClientRect().toJSON()),
+        );
+        for (const [index, frame] of frames.entries()) {
+          expect(frame.width / frame.height).toBeCloseTo(
+            width === 1280 ? 1.5 : 1,
+            1,
+          );
+          expect(frame.x).toBeCloseTo(frames[0].x, 1);
+          if (index > 0) {
+            expect(frame.top).toBeGreaterThan(frames[index - 1].bottom);
+          }
         }
         if (width === 1280 || width === 320) {
           expect(

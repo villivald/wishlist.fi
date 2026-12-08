@@ -448,6 +448,7 @@ test("keyboard navigation places focus in the new page and preserves it when fil
 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
+  await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
   await expect(page).toHaveTitle("Browse wishlists · Wishlist");
   await expect(browse).toHaveAttribute("aria-current", "page");
 

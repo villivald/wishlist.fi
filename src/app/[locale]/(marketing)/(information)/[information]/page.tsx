@@ -77,12 +77,12 @@ const information = (
               Hilma af Klint
             </a>
             ,{" "}
-            <a href="https://publicdomainreview.org/collection/japanese-designs-1902/">
-              Shin-Bijutsukai (1902)
+            <a href="https://commons.wikimedia.org/wiki/File:August_Macke_033.jpg">
+              August Macke
             </a>
             ,{" "}
-            <a href="https://www.metmuseum.org/art/collection/search/437379">
-              Odilon Redon
+            <a href="https://commons.wikimedia.org/wiki/File:Bigaradier_bizarrerie_Risso_Poiteau.jpg">
+              Risso &amp; Poiteau
             </a>
             . {t("Public domain; cropped for display.")}
           </li>

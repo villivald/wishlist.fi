@@ -1,45 +1,36 @@
 # Homepage archive artwork
 
-All artwork is locally hosted WebP. The homepage selects one of the three approved
-hero images on the server for each request, after the authentication cookie has
-been read. The selected artwork is rendered in the server response and remains
-stable through hydration. No client-side random choice or timed slideshow runs.
-Consecutive requests may select the same image. A cached browser navigation can
-reuse its existing server response.
+All artwork is locally hosted WebP. The server selects one of three hero prints
+when it renders the homepage. The choice stays stable through hydration.
+Consecutive renders can select the same print, and cached navigations can reuse
+the previous response.
 
-The same artwork is available on the homepage before and after sign-in; buttons
-adapt to account/verification state. The empty first page of My lists reuses H01
-as a compact decorative welcome image with its existing crop. No new image or
-external request is needed for that welcome.
+The same selection is available before and after sign-in. Account actions depend
+on the user's verification state.
 
 ## Hero artwork
 
-| File                             | Approved option | Work / source                                                                                                                                                                          |
-| -------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hero-hilma-childhood.webp`      | H01             | Hilma af Klint, _The Ten Largest, No. 2, Childhood_ (1907), [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hilma_af_Klint_-_The_Ten_Largest_No._2_-_Childhood_-_1907.jpg) |
-| `hero-shin-bijutsukai-0089.webp` | H06             | _Shin-Bijutsukai_, plate 0089 (1902), [The Public Domain Review / Smithsonian scan](https://publicdomainreview.org/collection/japanese-designs-1902/)                                  |
-| `hero-redon-flowers.webp`        | H09             | Odilon Redon, _Bouquet of Flowers_ (c. 1900–1905), [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/437379)                                            |
+| File                           | Work                                                                                                                                                                | Print edge      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `hero-childhood-print.webp`    | Hilma af Klint, [_The Ten Largest, No. 2, Childhood_ (1907)](https://commons.wikimedia.org/wiki/File:Hilma_af_Klint_-_The_Ten_Largest_No._2_-_Childhood_-_1907.jpg) | Cornflower blue |
+| `hero-macke-fashion-shop.webp` | August Macke, [_Fashion Shop_ (1913)](https://commons.wikimedia.org/wiki/File:August_Macke_033.jpg)                                                                 | Terracotta      |
+| `hero-bizzarria-citrus.webp`   | Risso and Poiteau, [_Bizzarria Citrus_](https://commons.wikimedia.org/wiki/File:Bigaradier_bizarrerie_Risso_Poiteau.jpg)                                            | Moss green      |
 
-These files preserve the source aspect ratio and colours, resized to width 1200,
-quality 85. CSS applies the approved cover crops: H01 at `50% 36%`, H06 at
-`50% 56%`, and H09 at `50% 35%`. The frame has the same dimensions for every
-variant, reserving its space before loading. Only the selected hero is preloaded.
+Each print is cropped to 800 × 1000. The edge uses a lighter shade in dark mode.
+Only the selected print is preloaded. The About page also lists the credits.
 
-Commons identifies the Hilma reproduction as public domain. The Japanese scan's
-source labels the underlying work Public Domain U.S. and the copy No Additional
-Rights. The Met identifies the Redon image as Public Domain / CC0. About links to
-all three source records.
+## Earlier homepage crops
 
-Original hero source images:
-
-- H01: https://upload.wikimedia.org/wikipedia/commons/a/a0/Hilma_af_Klint_-_The_Ten_Largest_No._2_-_Childhood_-_1907.jpg
-- H06: https://images.pdimagearchive.org/collections/shin-bijutsukai/shin-bijutsukai-0089.jpeg
-- H09: https://images.metmuseum.org/CRDImages/ep/original/DT245117.jpg
+| File                             | Work                                                                                                        | Use                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `hero-hilma-childhood.webp`      | Hilma af Klint, _The Ten Largest, No. 2, Childhood_ (1907), linked above                                    | Illustration on the empty first page of My lists |
+| `hero-redon-flowers.webp`        | Odilon Redon, [_Bouquet of Flowers_ (c. 1900–1905)](https://www.metmuseum.org/art/collection/search/437379) | Source for local Google Ads asset generators     |
+| `hero-shin-bijutsukai-0089.webp` | [_Shin-Bijutsukai_, plate 0089 (1902)](https://publicdomainreview.org/collection/japanese-designs-1902/)    | Archived homepage artwork                        |
 
 ## Example wishlist
 
-Three 1000 × 750 images fill the existing 4:3 card frames. No archive image is
-hotlinked at runtime.
+Three 1000 × 750 images use landscape crops in wide rows and square thumbnails
+on narrow screens.
 
 | File                         | Work / source                                                                                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |

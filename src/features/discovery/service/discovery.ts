@@ -42,6 +42,28 @@ const discoveryListSelection = {
   wishes: wishPreviewSelection,
 } satisfies Prisma.WishlistSelect;
 
+const publicCuratedLists = { ...publicLists, ...curatedListSettings };
+
+export async function readHomepagePicks() {
+  const ids = readCuratedWishlistIds();
+  if (!ids.length) return [];
+  const lists = await prisma.wishlist.findMany({
+    where: { ...publicCuratedLists, id: { in: ids } },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      image: imageSelection,
+      wishes: wishPreviewSelection,
+      publication: true,
+      visibility: true,
+      reservationsEnabled: true,
+    },
+  });
+  const byId = new Map(lists.map((list) => [list.id, list]));
+  return ids.flatMap((id) => byId.get(id) ?? []).slice(0, 3);
+}
+
 export const discoverLists = async (
   query: DiscoveryQuery,
   viewerId: string | null = null,
@@ -119,8 +141,7 @@ export const discoverLists = async (
             listQuery,
             prisma.wishlist.findMany({
               where: {
-                ...publicLists,
-                ...curatedListSettings,
+                ...publicCuratedLists,
                 id: { in: curatedIds },
               },
               select: discoveryListSelection,

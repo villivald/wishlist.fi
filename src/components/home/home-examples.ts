@@ -2,30 +2,22 @@ import type { TextKey } from "@/i18n/translator";
 
 export const homeExamples = [
   {
-    title: "A book for a rainy afternoon",
-    note: "Something to get lost in, with a cup of tea nearby.",
-    category: "Something to read",
+    title: "A book for a rainy day",
+    note: "Lend me a book you’ve loved.",
     image: "/illustrations/archive/peto-books.webp",
-    tone: "butter",
   },
   {
-    title: "Coffee and a long catch-up",
-    note: "An afternoon together. No special occasion needed.",
-    category: "Time together",
+    title: "Coffee, just the two of us",
+    note: "Let’s go for a walk and stop for coffee along the way.",
     image: "/illustrations/archive/causey-cup-and-saucer.webp",
-    tone: "lilac",
   },
   {
-    title: "A little surprise",
-    note: "Something small that made you think of me.",
-    category: "Room for an idea",
+    title: "Flowers for the kitchen table",
+    note: "Even a couple of tulips would brighten my morning.",
     image: "/illustrations/archive/wirt-tulips.webp",
-    tone: "sage",
   },
 ] as const satisfies readonly {
   title: TextKey;
   note: TextKey;
-  category: TextKey;
   image: string;
-  tone: "butter" | "lilac" | "sage";
 }[];

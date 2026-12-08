@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { getLocale } from "next-intl/server";
 import { randomInt } from "node:crypto";
+import styles from "@/components/home/home.module.css";
 import { HomeHeroArt } from "@/components/home/home-hero-art";
 import { homeHeroArtworks } from "@/components/home/home-hero-artworks";
 import { HomeSections } from "@/components/home/home-sections";
-import styles from "@/components/shell.module.css";
+import shell from "@/components/shell.module.css";
 import { getAuth } from "@/features/auth/actions/get-auth";
+import { readHomepagePicks } from "@/features/discovery/service/discovery";
 import { Link } from "@/i18n/navigation";
 import { getText } from "@/i18n/server";
 import { getCanonicalUrl } from "@/lib/search-indexing";
@@ -29,9 +31,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function HomePage() {
-  const t = await getText();
-
-  const { user } = await getAuth();
+  const [t, { user }, picks] = await Promise.all([
+    getText(),
+    getAuth(),
+    readHomepagePicks(),
+  ]);
 
   const artwork = homeHeroArtworks[randomInt(homeHeroArtworks.length)];
   const createAction = user
@@ -44,46 +48,40 @@ export default async function HomePage() {
     <div className={styles["home-page"]}>
       <section className={styles.hero}>
         <div className={styles["hero-copy"]}>
-          <p className={styles.eyebrow}>{t("Good things, remembered")}</p>
           <h1>
             {t("A little space for")} <em>{t("your wishes.")}</em>
           </h1>
-          <p className={styles.muted}>
+          <p className={styles.intro}>
             {t(
-              "Collect the things you love, share a list with your people, and make finding the right gift a little easier.",
+              "Keep your wishes in one place and share them with your people. There’s room for things you love and plans to make together.",
             )}
           </p>
           <div className={styles.actions}>
             <Link
               href={user?.emailVerified ? listsPath : createAction.href}
-              className={styles.button}
+              className={shell.button}
             >
               {t(
                 user
                   ? user.emailVerified
                     ? "My lists"
                     : "Verify email"
-                  : "Create your account",
+                  : "Create a free account",
               )}
             </Link>
             <Link
               href={user?.emailVerified ? newListPath : browsePath}
-              className={styles["secondary-button"]}
+              className={styles["text-link"]}
             >
-              {t(
-                user?.emailVerified
-                  ? "Create a list"
-                  : "Browse public wishlists",
-              )}
+              {t(user?.emailVerified ? "Create a list" : "Browse wishlists")}
             </Link>
           </div>
-          <p className={styles.muted}>
-            {t("Free to start. Yours to make personal.")}
-          </p>
         </div>
         <HomeHeroArt artwork={artwork} />
       </section>
       <HomeSections
+        t={t}
+        picks={picks}
         createHref={createAction.href}
         createLabel={createAction.label}
       />

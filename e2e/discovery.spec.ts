@@ -76,6 +76,24 @@ test("features eligible lists in editorial order on the Browse landing view", as
     await prisma.$disconnect();
   }
 
+  await page.goto("/fi");
+  const picks = page.getByRole("region", { name: "Wishlistin poiminnat" });
+  await expect(picks.getByRole("heading", { level: 3 })).toHaveText([
+    "Lapsille",
+    "Small gifts under €25",
+  ]);
+  await expect(picks.getByRole("link", { name: "Lapsille" })).toHaveAttribute(
+    "href",
+    "/fi/lists/e2e-ideas-experience",
+  );
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+
   await page.goto("/en/browse");
   const curated = page.getByRole("region", { name: "Wishlist inspiration" });
   await expect(curated.getByText("Curated by Wishlist")).toBeVisible();
@@ -278,7 +296,10 @@ test("browse another user's list, sign in, reserve and remove it from discovery"
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await page.getByRole("link", { name: "Browse public wishlists" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: "Browse wishlists", exact: true })
+    .click();
   await expect(page.getByRole("main")).toContainText("1 available wish");
   await page.screenshot({
     path: info.outputPath("browse-lists.png"),

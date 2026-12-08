@@ -466,68 +466,6 @@
   color: var(--destructive);
 }
 
-.home-page {
-  overflow-wrap: anywhere;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: clamp(2.5rem, 5vw, 4rem);
-}
-
-.hero {
-  display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
-  align-items: center;
-  gap: clamp(1.5rem, 4vw, 3rem);
-  padding: clamp(1.5rem, 4vw, 3rem);
-  border: 1px solid var(--primary-foreground);
-  border-radius: var(--radius);
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.hero-copy {
-  display: grid;
-  justify-items: start;
-  min-width: 0;
-  gap: 1.25rem;
-}
-
-.hero h1 {
-  font-size: clamp(2.5rem, 5vw, 4.25rem);
-  max-width: 16ch;
-}
-
-.hero h1 em {
-  color: var(--hero-emphasis);
-  font-weight: inherit;
-}
-
-.hero-copy > p:where(:not(.eyebrow)) {
-  max-width: 48ch;
-  font-size: 1rem;
-}
-
-.hero .eyebrow,
-.hero .muted,
-.hero :where(a:not(.button, .secondary-button)) {
-  color: inherit;
-}
-
-.hero .button {
-  background: var(--primary-foreground);
-  color: var(--primary);
-}
-
-.hero .secondary-button {
-  background: transparent;
-  color: var(--primary-foreground);
-  border-color: var(--primary-foreground);
-}
-
-.hero :focus-visible {
-  outline-color: var(--primary-foreground);
-}
-
 .page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -887,6 +825,13 @@
   outline-offset: 4px;
 }
 
+/* Main only receives programmatic focus (skip link and route changes) so the
+   next Tab starts in the content. It is not a control, and its ring would
+   cut through the header navigation, especially on iOS Safari. */
+.body .main:focus-visible {
+  outline: none;
+}
+
 .navigation a:hover,
 .text-button:hover {
   background: var(--muted);
@@ -952,14 +897,6 @@
     grid-row: 2;
     grid-column: 1;
     justify-content: flex-start;
-  }
-
-  .hero {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .hero h1 {
-    max-width: none;
   }
 }
 
