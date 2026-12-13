@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Wishlist Dev",
+    "slug": "wishlist",
+    "scheme": "wishlist-dev",
+    "platforms": ["ios"],
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "fi.wishlist.mobile.dev",
+      "infoPlist": {
+        "CFBundleLocalizations": ["en", "fi"]
+      }
+    },
+    "plugins": ["expo-router", "expo-dev-client", "expo-localization"]
+  }
+}

@@ -9,6 +9,7 @@ const eslintConfig = [
     ignores: [
       ".local/**",
       "docs/**",
+      "apps/mobile/**",
       ".agents/skills/**",
       ".next/**",
       "src/generated/**",

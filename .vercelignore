@@ -5,6 +5,15 @@
 /.codex/
 /.aws/
 /img/
+/apps/mobile/ios/
+/apps/mobile/android/
+/apps/mobile/.expo/
+/apps/mobile/dist/
+/apps/mobile/node_modules/
+/apps/mobile/credentials.json
+*.p8
+*.p12
+*.mobileprovision
 Notes.md
 PLAN.md
 

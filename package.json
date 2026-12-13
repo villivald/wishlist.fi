@@ -2,7 +2,13 @@
   "name": "the-road-to-next-app",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/mobile"
+  ],
   "scripts": {
+    "ios": "npm run ios --workspace apps/mobile",
+    "mobile:start": "npm run start --workspace apps/mobile",
+    "mobile:check": "npm run check --workspace apps/mobile",
     "dev": "next dev --turbopack",
     "build": "npm run localization:check && next build",
     "start": "next start",
@@ -16,7 +22,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "check": "npm run localization:check && npm run lint && npm run lint:css && npm run format:check && npm run type && npm test",
+    "check": "npm run localization:check && npm run lint && npm run lint:css && npm run format:check && npm run type && npm test && npm run mobile:check",
     "inngest": "inngest-cli dev -u http://localhost:3000/api/inngest",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
