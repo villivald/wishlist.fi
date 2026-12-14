@@ -592,6 +592,13 @@
   font-size: 0.9rem;
 }
 
+.list-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .cover-icon {
   display: none;
 }

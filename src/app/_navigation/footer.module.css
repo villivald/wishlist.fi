@@ -152,6 +152,10 @@
   display: inline-block;
 }
 
+.bottom > button {
+  padding-inline: 0;
+}
+
 .footer a:hover {
   text-decoration: underline;
 }
