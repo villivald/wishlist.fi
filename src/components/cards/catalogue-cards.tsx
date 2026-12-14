@@ -108,7 +108,7 @@ export function CatalogueListCard({
           />
         )}
         {description && (
-          <p className={styles.description}>
+          <p className={cardStyles["list-description"]}>
             {description.slice(0, 180)}
             {description.length > 180 ? "…" : ""}
           </p>
