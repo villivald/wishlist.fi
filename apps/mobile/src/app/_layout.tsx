@@ -1,6 +1,5 @@
 import { useFonts } from "expo-font";
 import { Slot } from "expo-router";
-import { StatusBar } from "expo-status-bar";
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -11,10 +10,5 @@ export default function RootLayout() {
   if (error) throw error;
   if (!loaded) return null;
 
-  return (
-    <>
-      <StatusBar style="auto" />
-      <Slot />
-    </>
-  );
+  return <Slot />;
 }

@@ -2,6 +2,7 @@
   "expo": {
     "name": "Wishlist Dev",
     "slug": "wishlist",
+    "icon": "./assets/icon.png",
     "scheme": "wishlist-dev",
     "platforms": ["ios"],
     "userInterfaceStyle": "automatic",
@@ -11,6 +12,18 @@
         "CFBundleLocalizations": ["en", "fi"]
       }
     },
-    "plugins": ["expo-router", "expo-dev-client", "expo-localization"]
+    "plugins": [
+      "expo-router",
+      "expo-dev-client",
+      "expo-localization",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false,
+          "photosPermission": false
+        }
+      ]
+    ]
   }
 }
