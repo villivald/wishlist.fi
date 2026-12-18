@@ -4,6 +4,12 @@ import { hashToken } from "@/utils/crypto";
 
 export class AuthError extends Error {}
 
+export class RateLimitError extends AuthError {
+  constructor(readonly retryAt: Date) {
+    super("Too many attempts. Please try again later.");
+  }
+}
+
 export const consumeRateLimit = async (
   scope: string,
   identity: string,
@@ -19,7 +25,7 @@ export const consumeRateLimit = async (
     update: { attempts: { increment: 1 } },
   });
   if (result.attempts > limit) {
-    throw new AuthError("Too many attempts. Please try again later.");
+    throw new RateLimitError(result.expiresAt);
   }
 };
 

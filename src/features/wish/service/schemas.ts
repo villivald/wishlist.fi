@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { currencies, parsePriceMinor } from "../utils/money";
 
-const externalUrlSchema = z
+export const externalUrlSchema = z
   .string()
   .trim()
   .max(2048, "Use a link no longer than 2,048 characters")
@@ -42,7 +42,7 @@ const priceSchema = z
     }
   });
 
-export const wishSchema = z
+export const wishFieldsSchema = z
   .object({
     title: z
       .string()
@@ -68,16 +68,18 @@ export const wishSchema = z
         message: "Choose a currency for this price",
       });
     }
-  })
-  .transform((value) => ({
-    title: value.title,
-    description: value.description || null,
-    externalUrl: value.externalUrl ? new URL(value.externalUrl).href : null,
-    priceMinor: parsePriceMinor(value.price),
-    currency: value.price && value.currency ? value.currency : null,
-    priority: value.priority ? Number(value.priority) : null,
-    hidden: value.hidden,
-  }));
+  });
+
+export const normalizeWish = (value: z.infer<typeof wishFieldsSchema>) => ({
+  title: value.title,
+  description: value.description || null,
+  externalUrl: value.externalUrl ? new URL(value.externalUrl).href : null,
+  priceMinor: parsePriceMinor(value.price),
+  currency: value.price && value.currency ? value.currency : null,
+  priority: value.priority ? Number(value.priority) : null,
+  hidden: value.hidden,
+});
+export const wishSchema = wishFieldsSchema.transform(normalizeWish);
 
 export const wishTransitionSchema = z.enum([
   "hide",

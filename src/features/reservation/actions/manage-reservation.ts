@@ -8,16 +8,10 @@ import {
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
 import { limitSourceRequest } from "@/features/auth/service/request-limit";
 import { AuthError } from "@/features/auth/service/security";
+import { refreshReservation } from "@/features/wishlist/refresh";
 import { WishlistError } from "@/features/wishlist/service/lists";
-import { redirect, revalidatePath } from "@/i18n/server-navigation";
-import {
-  browsePath,
-  favoritesPath,
-  listPath,
-  listsPath,
-  reservationsPath,
-  wishPath,
-} from "@/paths";
+import { redirect } from "@/i18n/server-navigation";
+import { reservationsPath, wishPath } from "@/paths";
 import {
   cancelReservation,
   ReservationError,
@@ -35,15 +29,6 @@ const actionError = (error: unknown) => {
   }
 
   return fromErrorToActionState(error);
-};
-
-const refreshReservation = (listId: string, wishId: string) => {
-  revalidatePath(listsPath);
-  revalidatePath(browsePath);
-  revalidatePath(reservationsPath);
-  revalidatePath(favoritesPath);
-  revalidatePath(listPath(listId));
-  revalidatePath(wishPath(listId, wishId));
 };
 
 export const reserve = async (

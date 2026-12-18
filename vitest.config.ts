@@ -12,7 +12,7 @@ export default defineConfig({
     ],
     include: integration
       ? ["tests/**/*.integration.test.ts"]
-      : ["tests/**/*.test.ts"],
+      : ["tests/**/*.test.ts", "apps/mobile/src/**/*.test.ts"],
     exclude: integration ? [] : ["tests/**/*.integration.test.ts"],
     fileParallelism: !integration,
     clearMocks: true,

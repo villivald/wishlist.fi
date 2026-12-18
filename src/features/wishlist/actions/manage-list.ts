@@ -12,6 +12,7 @@ import { listAccessSchema } from "@/features/sharing/service/schemas";
 import { redirect, revalidatePath } from "@/i18n/server-navigation";
 import { browsePath, listPath, listsPath, reservationsPath } from "@/paths";
 import type { ListAccess } from "../list-access";
+import { refreshCreatedList } from "../refresh";
 import {
   createWishlist,
   deleteWishlist,
@@ -72,7 +73,7 @@ export const createList = async (_state: ActionState, data: FormData) => {
     return actionError(error, data);
   }
 
-  revalidatePath(listsPath);
+  refreshCreatedList(id);
   return await redirect(`${listPath(id)}?created=1`);
 };
 

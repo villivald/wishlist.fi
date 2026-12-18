@@ -19,7 +19,9 @@ model User {
   locale                  String                   @default("en") @db.VarChar(2)
   passwordHash            String?
   identities              AuthIdentity[]
+  appleGrant              AppleGrant?
   image                   Media?
+  mobileOperations        MobileOperation[]
   sessions                Session[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
@@ -70,13 +72,35 @@ model AccountEmail {
   @@index([userId])
 }
 
+enum SessionChannel {
+  WEB
+  MOBILE
+}
+
+// A retry receipt contains no form fields, image bytes or device credentials.
+model MobileOperation {
+  userId    String
+  key       String   @db.Uuid
+  kind      String   @db.VarChar(16)
+  digest    String   @db.Char(64)
+  listId    String
+  wishId    String?
+  resultId  String
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@index([expiresAt])
+}
+
 model Session {
-  id                      String        @id
+  channel                 SessionChannel @default(WEB)
+  id                      String         @id
   expiresAt               DateTime
   userId                  String
-  user                    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   googleReauthenticatedAt DateTime?
-  pendingGoogleIdentity   AuthIdentity? @relation("PendingGoogleSession")
+  pendingGoogleIdentity   AuthIdentity?  @relation("PendingGoogleSession")
 
   @@index([userId])
   @@index([expiresAt])
@@ -97,17 +121,41 @@ model AuthIdentity {
 
 // Short-lived, single-use authorization requests. Provider tokens are never retained.
 model GoogleAuthRequest {
-  stateHash           String    @id
-  codeVerifier        String    @db.VarChar(128)
-  nonce               String    @db.VarChar(128)
-  locale              String    @db.VarChar(2)
-  returnTo            String    @db.VarChar(512)
-  intent              String    @db.VarChar(20)
+  channel             SessionChannel @default(WEB)
+  stateHash           String         @id
+  /// Web requests keep the verifier. On iOS only its S256 challenge is retained.
+  codeVerifier        String         @db.VarChar(128)
+  nonce               String         @db.VarChar(128)
+  locale              String         @db.VarChar(2)
+  returnTo            String         @db.VarChar(512)
+  intent              String         @db.VarChar(20)
   sessionId           String?
   passwordConfirmedAt DateTime?
   expiresAt           DateTime
 
   @@index([expiresAt])
+}
+
+// A null session means sign-in. Never clear a link's session on logout:
+// a missing session must make the callback unusable, not turn it into sign-in.
+model AppleAuthRequest {
+  stateHash String   @id
+  nonce     String   @db.VarChar(43)
+  locale    String   @db.VarChar(2)
+  sessionId String?
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+// Detached grants can be revoked after account deletion without retaining
+// the deleted user's account information or delaying the deletion.
+model AppleGrant {
+  id         String  @id @default(cuid())
+  userId     String? @unique
+  user       User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ciphertext String
+  keyVersion Int
 }
 
 model EmailVerificationToken {

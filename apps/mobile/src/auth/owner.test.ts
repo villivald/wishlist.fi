@@ -1,0 +1,161 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import { createApi, type Session } from "./api";
+import type { Change } from "../records/changes";
+import { liveWebsite, testWebsite } from "../records/links";
+
+const token = "a".repeat(32);
+const signal = new AbortController().signal;
+const session: Session = {
+  user: { id: "owner", username: "Aino", locale: "fi", emailVerified: true },
+  expiresAt: "2027-01-03T00:00:00.000Z",
+};
+const wish = { listId: "list-1", wishId: "wish_1" };
+const image = {
+  id: "photo",
+  width: 400,
+  height: 400,
+  alt: "",
+  variantWidths: [200] as 200[],
+};
+
+it("rejects other origins for an owner build", () => {
+  for (const origin of [
+    "https://dev.example.test",
+    liveWebsite + "/test",
+    liveWebsite + ".example.test",
+  ]) {
+    expect(() => createApi(origin, vi.fn(), true)).toThrow(
+      "Unexpected read-only API origin",
+    );
+  }
+});
+
+describe.each([
+  [testWebsite, true],
+  [liveWebsite, true],
+  [liveWebsite, false],
+] as const)("owner requests to %s (explicit flag %s)", (origin, flag) => {
+  it("allows only the session lifecycle and authenticated record and image reads", async () => {
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ ...session, token }, { status: 201 }),
+      )
+      .mockResolvedValueOnce(Response.json(session))
+      .mockRejectedValue(new Error("reached transport"));
+    const api = createApi(origin, transport, flag);
+    await expect(api.submit("sessions", {}, signal)).resolves.toEqual({
+      ...session,
+      token,
+    });
+    await expect(api.read(token, signal)).resolves.toEqual(session);
+    for (const target of [
+      { kind: "lists", page: 1 },
+      { kind: "list", listId: wish.listId, page: 2 },
+      { kind: "wish", ...wish },
+      { kind: "reservations", page: 1 },
+    ] as const) {
+      await expect(api.records(target, token, signal)).rejects.toThrow(
+        "reached transport",
+      );
+    }
+    await expect(api.artwork(image, 120, token, signal)).rejects.toThrow(
+      "reached transport",
+    );
+    transport.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await api.revoke(token, signal);
+    const base = `${origin}/api/v1/`;
+    expect(
+      transport.mock.calls.map(([url, init]) => [
+        init?.method,
+        String(url).slice(base.length),
+      ]),
+    ).toEqual([
+      ["POST", "sessions"],
+      ["GET", "session"],
+      ["GET", "lists?page=1"],
+      ["GET", "lists/list-1"],
+      ["GET", "lists/list-1/wishes?page=2"],
+      ["GET", "lists/list-1/wishes/wish_1"],
+      ["GET", "reservations?page=1"],
+      ["GET", "media/photo?w=200"],
+      ["DELETE", "session"],
+    ]);
+    for (const [url, init] of transport.mock.calls) {
+      expect(String(url).startsWith(base)).toBe(true);
+      expect(init).toMatchObject({ credentials: "omit", redirect: "error" });
+      expect(new Headers(init?.headers).get("Authorization")).toBe(
+        init?.method === "POST" ? null : `Bearer ${token}`,
+      );
+    }
+  });
+
+  it("blocks writes, unsupported account actions and anonymous reads before sending", async () => {
+    const transport = vi.fn<typeof fetch>();
+    const api = createApi(origin, transport, flag);
+    const key = randomUUID();
+    const changes: Change[] = [
+      {
+        kind: "list",
+        input: {
+          title: "Test",
+          description: "",
+          access: "HIDDEN",
+          reservationsEnabled: true,
+        },
+      },
+      {
+        kind: "wish",
+        listId: wish.listId,
+        input: { title: "Book", price: "1", currency: "EUR" },
+      },
+      { kind: "reserve", ...wish },
+      { kind: "cancel", ...wish, reservationId: "reserved" },
+    ];
+    const actions = [
+      "registration",
+      "recovery",
+      "password-setup",
+      "verification",
+      "verification/resend",
+    ] as const;
+    await Promise.all(
+      [
+        ...changes.map((change) => api.change(change, key, token, signal)),
+        ...actions.map((action) => api.submit(action, {}, signal)),
+        api.submit("sessions", {}, signal, token),
+        api.appleOptions(signal, token),
+        api.googleOptions(signal),
+        api.lookup(key, token, signal),
+        api.suggest(wish.listId, "https://example.test/book", token, signal),
+        api.records({ kind: "wish", ...wish }, undefined, signal),
+        api.artwork(image, 120, undefined, signal),
+        api.revoke("", signal),
+      ].map((request) =>
+        expect(request).rejects.toMatchObject({ code: "unavailable" }),
+      ),
+    );
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("rejects unverified accounts at sign-in and on restart", async () => {
+    const unverified = {
+      ...session,
+      user: { ...session.user, emailVerified: false },
+    };
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ ...unverified, token }, { status: 201 }),
+      )
+      .mockResolvedValueOnce(Response.json(unverified));
+    const api = createApi(origin, transport, flag);
+    await expect(api.submit("sessions", {}, signal)).rejects.toMatchObject({
+      code: "session_required",
+    });
+    await expect(api.read(token, signal)).rejects.toMatchObject({
+      code: "session_required",
+    });
+  });
+});

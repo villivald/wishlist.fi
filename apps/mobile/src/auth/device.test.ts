@@ -1,0 +1,469 @@
+import { describe, expect, it, vi } from "vitest";
+import { apiOrigin, createApi, RequestError, type Session } from "./api";
+import { deviceSession, type State } from "./session";
+import { credentials } from "./storage";
+
+const prompt = vi.hoisted(() => vi.fn());
+vi.mock("./apple", () => ({ authorizeApple: prompt }));
+
+const disk = vi.hoisted(() => ({ marker: "", keychain: "", reads: 0 }));
+vi.mock("expo-file-system", () => ({
+  Paths: { cache: "cache" },
+  File: class {
+    get exists() {
+      return !!disk.marker;
+    }
+    textSync() {
+      return disk.marker;
+    }
+    write(value: string) {
+      disk.marker = value;
+    }
+    delete() {
+      disk.marker = "";
+    }
+  },
+}));
+vi.mock("expo-secure-store", () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  getItemAsync: async () => {
+    disk.reads++;
+    return disk.keychain;
+  },
+  setItemAsync: async (_key: string, token: string) => {
+    disk.keychain = token;
+  },
+  deleteItemAsync: async () => {
+    disk.keychain = "";
+  },
+}));
+const origin = "https://dev.example.test";
+const token = "a".repeat(32);
+const session: Session = {
+  expiresAt: "2027-01-03T00:00:00.000Z",
+  user: { id: "user", username: "Aino", locale: "fi", emailVerified: true },
+};
+function setup() {
+  let state: State = { status: "checking" };
+  const store = {
+    load: vi.fn<() => Promise<string | null>>().mockResolvedValue(token),
+    save: vi.fn().mockResolvedValue(undefined),
+    clear: vi.fn().mockResolvedValue(undefined),
+  };
+  const api = {
+    records: vi.fn(),
+    change: vi.fn(),
+    lookup: vi.fn(),
+    suggest: vi.fn(),
+    artwork: vi.fn(),
+    appleOptions: vi.fn(),
+    appleStart: vi.fn(),
+    appleExchange: vi.fn(),
+    googleOptions: vi.fn(),
+    googleStart: vi.fn(),
+    googleExchange: vi.fn(),
+    read: vi.fn().mockResolvedValue(session),
+    submit: vi.fn().mockResolvedValue({ ...session, token }),
+    revoke: vi.fn().mockResolvedValue(undefined),
+  };
+  const device = deviceSession(api, store, (value) => {
+    state = value;
+  });
+  return { api, store, device, current: () => state };
+}
+describe("iPhone device sessions", () => {
+  it("only persists the Wishlist session after a completed Apple exchange", async () => {
+    const { device, current, store, api } = setup();
+    store.load.mockResolvedValueOnce(null);
+    await device.restore();
+    const flow = { state: "one", nonce: "two" };
+    const proof = {
+      state: flow.state,
+      authorizationCode: "code",
+      identityToken: "proof",
+    };
+    api.appleStart.mockResolvedValue(flow);
+    api.appleExchange.mockResolvedValue({ ...session, token });
+    prompt
+      .mockRejectedValueOnce(new RequestError("apple_canceled"))
+      .mockResolvedValueOnce(proof);
+    const login = () => device.apple({ intent: "sign-in", locale: "fi" });
+    await login();
+    expect(current()).toMatchObject({
+      status: "signedOut",
+      notice: "apple_canceled",
+      busy: false,
+    });
+    expect(api.appleExchange).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
+    await login();
+    expect(api.appleExchange).toHaveBeenCalledWith(
+      proof,
+      expect.any(AbortSignal),
+      undefined,
+    );
+    expect(store.save).toHaveBeenCalledExactlyOnceWith(token);
+    expect(current()).toEqual({ status: "signedIn", session });
+  });
+  it("ignores an Apple prompt that returns after sign-out", async () => {
+    const { device, current, store, api } = setup();
+    await device.restore();
+    const pending = Promise.withResolvers<unknown>();
+    prompt.mockReturnValueOnce(pending.promise);
+    const link = {
+      intent: "connect",
+      locale: "en",
+      password: "example",
+    } as const;
+    const linking = device.apple(link);
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce());
+    expect(api.appleStart).toHaveBeenCalledWith(
+      link,
+      expect.any(AbortSignal),
+      token,
+    );
+    const logout = device.signOut();
+    pending.resolve({});
+    await Promise.all([linking, logout]);
+    expect(api.appleExchange).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(current().status).toBe("signedOut");
+  });
+  it("only sends bearer credentials to the selected HTTPS origin without redirects or cookies", async () => {
+    for (const invalid of [
+      "http://localhost",
+      `${origin}/path`,
+      `${origin}?x=1`,
+      "https://user@host",
+      `${origin}#x`,
+    ])
+      expect(() => apiOrigin(invalid)).toThrow();
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(session))
+      .mockResolvedValueOnce(Response.json({ ...session, token }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const api = createApi(origin, transport);
+    const signal = new AbortController().signal;
+    expect(await api.read(token, signal)).toEqual(session);
+    expect(transport).toHaveBeenCalledWith(
+      `${origin}/api/v1/session`,
+      expect.objectContaining({
+        credentials: "omit",
+        redirect: "error",
+        headers: expect.objectContaining({ Authorization: `Bearer ${token}` }),
+      }),
+    );
+    await expect(api.read(token, signal)).rejects.toThrow();
+    await expect(api.read(token, signal)).rejects.toMatchObject({
+      code: "session_required",
+    });
+  });
+  it("clears retained Keychain items on reinstall and before changing origin", async () => {
+    const store = credentials(origin);
+    await store.save(token);
+    expect(await store.load()).toBe(token);
+    disk.marker = "";
+    expect(await store.load()).toBeNull();
+    expect(disk.keychain).toBe("");
+    await store.save(token);
+    expect(await credentials("https://other.example.test").load()).toBeNull();
+    expect(disk.keychain).toBe("");
+    expect(disk.reads).toBe(1);
+  });
+  it("only persists a successfully issued token and validates again after backgrounding", async () => {
+    const { device, current, store, api } = setup();
+    store.load.mockResolvedValueOnce(null);
+    await device.restore();
+    await device.submit("sessions", {});
+    expect(store.save).toHaveBeenCalledWith(token);
+    expect(current()).toEqual({ status: "signedIn", session });
+    device.suspend();
+    expect(current()).toEqual({ status: "checking" });
+    api.read
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new RequestError("session_required"));
+    await device.restore();
+    expect(current()).toEqual({ status: "locked", notice: "connection" });
+    expect(store.clear).not.toHaveBeenCalled();
+    await device.restore();
+    expect(store.clear).toHaveBeenCalledOnce();
+    expect(current()).toEqual({
+      status: "signedOut",
+      notice: "session_required",
+    });
+  });
+  it("drops the previous account before revocation and distinguishes offline logout", async () => {
+    const { device, current, api, store } = setup();
+    await device.restore();
+    api.revoke.mockRejectedValueOnce(new Error("offline"));
+    const pending = device.signOut();
+    expect(current()).toEqual({ status: "signingOut" });
+    await pending;
+    expect(store.clear).toHaveBeenCalledBefore(api.revoke);
+    expect(current()).toEqual({ status: "signedOut", notice: "local_only" });
+  });
+  it("never restores a stale reply after sign-out", async () => {
+    const { device, current, api, store } = setup();
+    const slow = Promise.withResolvers<Session>();
+    api.read.mockReturnValueOnce(slow.promise);
+    const lookup = device.restore();
+    await vi.waitFor(() => expect(api.read).toHaveBeenCalledOnce());
+    const logout = device.signOut();
+    slow.resolve(session);
+    await Promise.all([lookup, logout]);
+    expect(current()).toEqual({ status: "signedOut", notice: undefined });
+    expect(store.clear).toHaveBeenCalledOnce();
+  });
+  it("honors Retry-After without blocking verification after a resend limit", async () => {
+    const { device, api } = setup();
+    await device.restore();
+    api.submit.mockRejectedValueOnce(
+      new RequestError("rate_limited", Date.now() + 60000),
+    );
+    await device.submit("verification/resend", {});
+    await device.submit("verification/resend", {});
+    expect(api.submit).toHaveBeenCalledOnce();
+    await device.submit("verification", {});
+    expect(api.submit).toHaveBeenCalledTimes(2);
+  });
+  it("requests password setup only for a verified session and prevents immediate resends", async () => {
+    const { device, api, store, current } = setup();
+    store.load.mockResolvedValueOnce(null);
+    await device.restore();
+    await device.submit("password-setup", {});
+    api.read.mockResolvedValueOnce({
+      ...session,
+      user: { ...session.user, emailVerified: false },
+    });
+    await device.restore();
+    await device.submit("password-setup", {});
+    expect(api.submit).not.toHaveBeenCalled();
+    await device.restore();
+    api.submit.mockResolvedValueOnce(null);
+    await device.submit("password-setup", {});
+    await device.submit("password-setup", {});
+    expect(api.submit).toHaveBeenCalledOnce();
+    expect(api.submit).toHaveBeenCalledWith(
+      "password-setup",
+      {},
+      expect.any(AbortSignal),
+      token,
+    );
+    expect(current()).toMatchObject({
+      status: "signedIn",
+      session,
+      notice: "password-setup",
+      limitedAction: "password-setup",
+    });
+    expect(store.save).not.toHaveBeenCalled();
+    api.read.mockRejectedValueOnce(new RequestError("session_required"));
+    await device.resume();
+    expect(current()).toEqual({
+      status: "signedOut",
+      notice: "session_required",
+    });
+    expect(store.clear).toHaveBeenCalledOnce();
+  });
+  it("revokes a newly issued session if storage fails", async () => {
+    const { device, current, api, store } = setup();
+    store.load.mockResolvedValueOnce(null);
+    store.save.mockRejectedValueOnce(new Error("storage"));
+    await device.restore();
+    await device.submit("sessions", {});
+    expect(api.revoke).toHaveBeenCalledWith(token, expect.any(AbortSignal));
+    expect(current()).toEqual({ status: "locked", notice: "storage" });
+  });
+});
+
+const browser = vi.hoisted(() => ({
+  openAuthSessionAsync: vi.fn(),
+  dismissAuthSession: vi.fn(),
+}));
+vi.mock("expo-web-browser", () => browser);
+
+describe("Google sign-in on iPhone", () => {
+  const clientId = "123456-mobile.apps.googleusercontent.com";
+  const redirect = "com.googleusercontent.apps.123456-mobile:/oauthredirect";
+  const state = "a".repeat(32);
+  const verifier = "b".repeat(43);
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirect,
+    response_type: "code",
+    scope: "openid email",
+    state,
+    code_challenge_method: "S256",
+    code_challenge: "challenge",
+    nonce: "nonce",
+  });
+  const flow = {
+    url: `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
+    state,
+    verifier,
+  };
+  const input = { intent: "sign-in", locale: "en" } as const;
+  it("only shows a configured client matching this build", async () => {
+    const { api, device, store } = setup();
+    store.load.mockResolvedValueOnce(null);
+    await device.restore();
+    api.googleOptions.mockResolvedValue({ clientId, account: null });
+    const signal = new AbortController().signal;
+    expect(await device.googleOptions("different", signal)).toBeNull();
+    expect(await device.googleOptions(clientId, signal)).toEqual({
+      clientId,
+      account: null,
+    });
+  });
+  it("finishes a single browser sign-in across an inactive to active transition", async () => {
+    const { api, device, store, current } = setup();
+    store.load.mockResolvedValueOnce(null);
+    await device.restore();
+    api.googleStart.mockResolvedValue(flow);
+    const result = Promise.withResolvers<unknown>();
+    browser.openAuthSessionAsync.mockReturnValueOnce(result.promise);
+    api.googleExchange.mockResolvedValue({ ...session, token });
+    const login = device.google(clientId, input);
+    await vi.waitFor(() =>
+      expect(browser.openAuthSessionAsync).toHaveBeenCalledOnce(),
+    );
+    const resume = device.resume();
+    const duplicate = device.google(clientId, input);
+    result.resolve({
+      type: "success",
+      url: `${redirect}?state=${state}&code=abc`,
+    });
+    await Promise.all([login, resume, duplicate]);
+    expect(api.googleStart).toHaveBeenCalledOnce();
+    expect(api.googleExchange).toHaveBeenCalledWith(
+      { state, verifier, code: "abc" },
+      expect.any(AbortSignal),
+      undefined,
+    );
+    expect(store.save).toHaveBeenCalledWith(token);
+    expect(current()).toEqual({ status: "signedIn", session });
+  });
+  it("keeps the existing session if linking is canceled", async () => {
+    const { api, device, store, current } = setup();
+    await device.restore();
+    api.googleStart.mockResolvedValue(flow);
+    browser.openAuthSessionAsync.mockResolvedValueOnce({ type: "cancel" });
+    await device.google(clientId, {
+      intent: "connect",
+      locale: "fi",
+      password: "test",
+    });
+    expect(current()).toMatchObject({
+      status: "signedIn",
+      session,
+      busy: false,
+      notice: "google_canceled",
+    });
+    expect(api.googleExchange).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("signed-in record reads", () => {
+  const target = { kind: "lists", page: 1 } as const;
+  it("discards a delayed private page after sign-out", async () => {
+    const { device, api, current } = setup();
+    await device.restore();
+    const pending = Promise.withResolvers<unknown>();
+    api.records.mockReturnValueOnce(pending.promise);
+    const result = device.records(target, new AbortController().signal);
+    await device.signOut();
+    pending.resolve({ kind: "lists", collection: { items: [] } });
+    await expect(result).rejects.toMatchObject({ code: "connection" });
+    expect(current().status).toBe("signedOut");
+  });
+  it("rechecks the device session on revocation and clears invalid credentials", async () => {
+    const { device, api, current, store } = setup();
+    await device.restore();
+    api.records.mockRejectedValueOnce(new RequestError("session_required"));
+    api.read.mockRejectedValueOnce(new RequestError("session_required"));
+    await expect(
+      device.records(target, new AbortController().signal),
+    ).rejects.toThrow();
+    await vi.waitFor(() => expect(current().status).toBe("signedOut"));
+    expect(store.clear).toHaveBeenCalledOnce();
+  });
+  it("sends the same device authorization for private images and JSON", async () => {
+    const page = { items: [], page: 1, totalPages: 1, hasNextPage: false };
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "Content-Type": "image/webp" },
+        }),
+      );
+    const api = createApi(origin, transport);
+    const signal = new AbortController().signal;
+    expect(await api.records(target, token, signal)).toEqual({
+      kind: "lists",
+      collection: page,
+    });
+    const image = await api.artwork(
+      {
+        id: "art",
+        alt: "Photo",
+        width: 800,
+        height: 640,
+        variantWidths: [400, 200],
+      },
+      200,
+      token,
+      signal,
+    );
+    expect(image).toBe("data:image/webp;base64,AQID");
+    for (const path of ["lists?page=1", "media/art?w=200"])
+      expect(transport).toHaveBeenCalledWith(
+        `${origin}/api/v1/${path}`,
+        expect.objectContaining({
+          credentials: "omit",
+          redirect: "error",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${token}`,
+          }),
+        }),
+      );
+  });
+  it("refuses ambiguous paths, wrong parents, unsafe links and extra fields", async () => {
+    const transport = vi.fn();
+    const api = createApi(origin, transport);
+    const signal = new AbortController().signal;
+    const wish = { kind: "wish", listId: "list", wishId: "wish" } as const;
+    await expect(
+      api.records({ ...wish, listId: "../other" }, token, signal),
+    ).rejects.toThrow();
+    expect(transport).not.toHaveBeenCalled();
+    const record = {
+      id: "wish",
+      title: "Book",
+      image: null,
+      priceMinor: 0,
+      currency: "EUR",
+      priority: null,
+      management: null,
+      reservation: { state: "available" },
+      wishlist: { id: "list", title: "Weekend" },
+      description: null,
+      externalUrl: null,
+    };
+    for (const invalid of [
+      { wishlist: { id: "other", title: "Other" } },
+      { externalUrl: "javascript:alert(1)" },
+      { externalUrl: "https://user:password@example.test/" },
+      { email: "secret@example.test" },
+    ]) {
+      transport.mockResolvedValueOnce(Response.json({ ...record, ...invalid }));
+      await expect(api.records(wish, token, signal)).rejects.toThrow();
+    }
+    transport.mockResolvedValueOnce(Response.json(record));
+    expect(await api.records(wish, token, signal)).toEqual({
+      kind: "wish",
+      wish: record,
+    });
+  });
+});

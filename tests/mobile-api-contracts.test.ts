@@ -39,6 +39,7 @@ describe("mobile API v1", () => {
     };
     const session = {
       id: "stored-hash",
+      channel: "MOBILE" as const,
       userId: user.id,
       expiresAt: new Date("2027-01-03T00:00:00Z"),
       googleReauthenticatedAt: null,

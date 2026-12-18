@@ -3,16 +3,22 @@ import {
   hashPassword,
   verifyPasswordHash,
 } from "@/features/password/utils/hash-and-verify";
+import type { SessionChannel } from "@/generated/prisma/client";
 import {
   backgroundEvents,
   publishBackgroundEvents,
 } from "@/lib/background-events";
 import { createSession } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
+import { acceptsDeviceUser } from "@/mobile-api/v1/access";
 import { generateRandomToken, hashToken } from "@/utils/crypto";
 import { AuthError, lockUser } from "./security";
 
-export const authenticate = async (email: string, password: string) => {
+export const authenticate = async (
+  email: string,
+  password: string,
+  channel: SessionChannel = "WEB",
+) => {
   const user = await prisma.user.findUnique({ where: { email } });
 
   // Perform password work for unknown accounts too.
@@ -27,26 +33,35 @@ export const authenticate = async (email: string, password: string) => {
 
   const token = generateRandomToken();
 
-  const session = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     await lockUser(tx, user.id);
 
     const current = await tx.user.findUnique({ where: { id: user.id } });
-    if (!current || current.passwordHash !== user.passwordHash) {
+    if (
+      !current ||
+      current.passwordHash !== user.passwordHash ||
+      (channel === "MOBILE" && !acceptsDeviceUser(current))
+    ) {
       throw new AuthError("Please sign in again");
     }
 
-    return createSession(token, user.id, tx);
+    return {
+      user: current,
+      token,
+      session: await createSession(token, user.id, tx, channel),
+    };
   });
-
-  return { user, token, session };
 };
 
-export const register = async (input: {
-  username: string;
-  email: string;
-  password: string;
-  locale?: "en" | "fi";
-}) => {
+export const register = async (
+  input: {
+    username: string;
+    email: string;
+    password: string;
+    locale?: "en" | "fi";
+  },
+  channel: SessionChannel = "WEB",
+) => {
   const passwordHash = await hashPassword(input.password);
   const token = generateRandomToken();
 
@@ -59,7 +74,7 @@ export const register = async (input: {
         locale: input.locale ?? "en",
       },
     });
-    const session = await createSession(token, user.id, tx);
+    const session = await createSession(token, user.id, tx, channel);
 
     return { user, token, session };
   });
@@ -70,6 +85,7 @@ export const verifyEmail = async (
   email: string,
   code: string,
   sessionId: string,
+  channel: SessionChannel = "WEB",
 ) => {
   const token = generateRandomToken();
   let emailId: string | undefined;
@@ -82,7 +98,12 @@ export const verifyEmail = async (
       !user ||
       user.email !== email ||
       !(await tx.session.count({
-        where: { id: sessionId, userId, expiresAt: { gt: new Date() } },
+        where: {
+          id: sessionId,
+          userId,
+          channel,
+          expiresAt: { gt: new Date() },
+        },
       }))
     ) {
       throw new AuthError("Please sign in again");
@@ -125,7 +146,7 @@ export const verifyEmail = async (
     });
     await tx.session.deleteMany({ where: { userId } });
 
-    return createSession(token, userId, tx);
+    return createSession(token, userId, tx, channel);
   });
 
   await publishBackgroundEvents(backgroundEvents.accountEmail, [emailId]);

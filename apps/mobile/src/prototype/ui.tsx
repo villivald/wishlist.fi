@@ -85,7 +85,7 @@ function headerLogo(ink: string) {
   </svg>`;
   return { uri: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` };
 }
-const logos = {
+export const logos = {
   light: headerLogo(palettes.light.ink),
   dark: headerLogo(palettes.dark.ink),
 };
@@ -123,6 +123,17 @@ export function useDemo() {
   if (!demo) throw Error("Missing demo context");
   return demo;
 }
+export const ControlsContext = createContext<Pick<
+  Demo,
+  "c" | "t" | "bold" | "contrast"
+> | null>(null);
+export function useControls() {
+  const shared = useContext(ControlsContext);
+  const demo = useContext(Context);
+  const controls = shared ?? demo;
+  if (!controls) throw Error("Missing control theme");
+  return controls;
+}
 export function useDelay() {
   const [waiting, setWaiting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -156,7 +167,7 @@ export function Label({
   kind?: "body" | "heading" | "title" | "note" | "bold" | "error";
   center?: boolean;
 }) {
-  const { c, t, bold } = useDemo();
+  const { c, t, bold } = useControls();
   const { fontScale } = useWindowDimensions();
   const heading = kind === "heading";
   return (
@@ -190,7 +201,7 @@ export function Email({
   address: string;
   note?: boolean;
 }) {
-  const { t } = useDemo();
+  const { t } = useControls();
   return (
     <Label
       kind={note ? "note" : "body"}
@@ -210,7 +221,7 @@ export function Icon({
   size?: number;
   color?: string;
 }) {
-  const { c } = useDemo();
+  const { c } = useControls();
   return (
     <SymbolView
       name={name}
@@ -251,7 +262,7 @@ export function Avatar({
   size?: number;
   tone?: number;
 }) {
-  const { c } = useDemo();
+  const { c } = useControls();
   const frame = { width: size, height: size, borderRadius: size / 2 };
   const initials = name
     .trim()
@@ -313,7 +324,7 @@ export function Button({
   compact?: boolean;
   navigation?: boolean;
 }) {
-  const { c, t, contrast } = useDemo();
+  const { c, t, contrast } = useControls();
   const trigger = useTrigger(spokenLabel, onPress);
   const primary = kind === "primary",
     row = kind === "row";
@@ -405,7 +416,7 @@ export function Panel({
   children: ReactNode;
   tone?: number;
 }) {
-  const { c } = useDemo();
+  const { c } = useControls();
   return (
     <View
       style={[
@@ -445,7 +456,7 @@ export function Toggle({
   value: boolean;
   onChange: (value: boolean) => void;
 }) {
-  const { t } = useDemo();
+  const { t } = useControls();
   // iOS lightens the off track in system dark mode and darkens it in light mode,
   // even when the app has its own theme. Keep the rendered grey near #82808b.
   const off = useColorScheme() === "dark" ? "#56535e" : "#96949d";
@@ -524,7 +535,7 @@ export function Field({
   label: string;
   error?: string;
 }) {
-  const { c, t, bold } = useDemo();
+  const { c, t, bold } = useControls();
   // Keep the native editing buffer stable during rapid input. Remount only for explicit resets.
   const [initialText] = useState(defaultValue);
   return (
@@ -565,7 +576,7 @@ export function Choices<T extends string>({
   selected: T;
   choose: (item: T) => void;
 }) {
-  const { c, t } = useDemo();
+  const { c, t } = useControls();
   const { width, fontScale } = useWindowDimensions();
   const stack = width / fontScale < (counts ? 365 : 330);
   return (

@@ -1,0 +1,71 @@
+import { recordPath } from "@/features/auth/utils/return-to";
+import { isLocale, localizedPath, type Locale } from "@/i18n/config";
+import { listPath, wishPath } from "@/paths";
+import type { Destination } from "./load";
+import { phoneTestPaths, phoneTestWebsite } from "./test-links";
+
+export type RecordTarget = Extract<Destination, { kind: "wish" | "list" }>;
+export type Arrival = { target: RecordTarget; locale: Locale };
+export const liveWebsite = "https://wishlist.fi";
+// The local website is served on the Mac. The phone's separate gateway
+// accepts only paired API requests and cannot serve website pages.
+export const testWebsite = "https://127.0.0.1:3018";
+export function website(apiOrigin: string) {
+  return apiOrigin === liveWebsite ? liveWebsite : testWebsite;
+}
+export function recordLink(
+  origin: string,
+  locale: Locale,
+  target: RecordTarget,
+) {
+  const path =
+    target.kind === "wish"
+      ? wishPath(target.listId, target.wishId)
+      : listPath(target.listId);
+  if (!recordPath(path)) throw new Error("Invalid record path");
+  const localized = localizedPath(path, locale);
+  const phone = phoneTestWebsite(origin);
+  if (phone && phoneTestPaths.includes(localized)) return phone + localized;
+  return website(origin) + localized;
+}
+
+export function parseRecordLink(value: string, origin: string): Arrival | null {
+  const phone = phoneTestWebsite(origin);
+  const prefix =
+    phone && phoneTestPaths.some((path) => value === phone + path)
+      ? `${phone}/`
+      : `${website(origin)}/`;
+  if (!value.startsWith(prefix)) return null;
+  const path = value.slice(prefix.length);
+  const locale = path.slice(0, 2);
+  if (!isLocale(locale)) return null;
+  const ids = recordPath(path.slice(2));
+  if (!ids) return null;
+  const { listId, wishId } = ids;
+  return {
+    locale,
+    target: wishId
+      ? { kind: "wish", listId, wishId }
+      : { kind: "list", listId, page: 1 },
+  };
+}
+
+// Expo may deliver the launch URL before React mounts. Keep only the latest
+// validated IDs in memory. A later sign-in cannot replay a consumed link.
+let waiting: Arrival | undefined;
+let listener: ((link: Arrival) => void) | undefined;
+export function receiveLink(link: Arrival) {
+  if (listener) listener(link);
+  else waiting = link;
+}
+export function listenForLinks(open: (link: Arrival) => void) {
+  listener = open;
+  if (waiting) {
+    const link = waiting;
+    waiting = undefined;
+    open(link);
+  }
+  return () => {
+    if (listener === open) listener = undefined;
+  };
+}

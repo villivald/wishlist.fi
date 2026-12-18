@@ -9,7 +9,7 @@ if (!server || Array.isArray(server)) {
 
 export default defineConfig({
   ...baseline,
-  testMatch: "**/auth-protection.spec.ts",
+  testMatch: ["**/auth-protection.spec.ts", "**/mobile-challenge.spec.ts"],
   testIgnore: [],
   projects: [...(baseline.projects ?? []), ...(crossBrowser.projects ?? [])],
   outputDir: "test-results/auth-protection",

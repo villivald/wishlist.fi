@@ -9,16 +9,10 @@ import {
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
 import { AuthError } from "@/features/auth/service/security";
 import { MAX_IMAGE_BYTES, MediaError } from "@/features/media/types";
+import { refreshWish } from "@/features/wishlist/refresh";
 import { WishlistError } from "@/features/wishlist/service/lists";
 import { redirect, revalidatePath } from "@/i18n/server-navigation";
-import {
-  browsePath,
-  favoritesPath,
-  listPath,
-  listsPath,
-  reservationsPath,
-  wishPath,
-} from "@/paths";
+import { favoritesPath, listPath, wishPath } from "@/paths";
 import { transferWishes } from "../service/transfer";
 import {
   createWish,
@@ -50,16 +44,6 @@ const actionError = (error: unknown, data?: FormData) => {
   }
 
   return fromErrorToActionState(error, data);
-};
-
-const refreshWish = (listId: string, wishId: string) => {
-  revalidatePath(listsPath);
-  revalidatePath(browsePath);
-  revalidatePath(reservationsPath);
-  revalidatePath(listPath(listId));
-  revalidatePath(wishPath(listId, wishId));
-  revalidatePath(`${wishPath(listId, wishId)}/edit`);
-  revalidatePath(`${wishPath(listId, wishId)}/delete`);
 };
 
 export const submitWishTransfer = async (

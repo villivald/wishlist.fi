@@ -1,9 +1,8 @@
-import { listThemeIds, listThemes } from "@/features/premium/themes";
-import { covers } from "./themes";
+import { ThemeChoices } from "../theme-choices";
 import { SharingCard } from "./sharing-card";
-import { Image } from "expo-image";
+
 import { useState } from "react";
-import { Alert, Pressable, Share, View } from "react-native";
+import { Alert, Share, View } from "react-native";
 import { PhotoChoice, useCancel } from "./forms";
 import {
   audience,
@@ -18,10 +17,8 @@ import {
   Button,
   Choices,
   Field,
-  Icon,
   Label,
   Panel,
-  Row,
   Screen,
   Toggle,
   useDemo,
@@ -29,7 +26,7 @@ import {
 } from "./ui";
 
 function ListEditor({ list }: { list?: OwnedList }) {
-  const { t, tr, s, go, set, c } = useDemo();
+  const { t, tr, s, go, set } = useDemo();
   const [initial] = useState<OwnedList>(() =>
     list
       ? { ...list, title: listTitle(list, tr) }
@@ -174,40 +171,7 @@ function ListEditor({ list }: { list?: OwnedList }) {
           "Voit kokeilla kaikkia Premium-teemoja tässä istunnossa.",
         )}
       </Label>
-      <Row>
-        {listThemeIds.map((id) => {
-          const label = t(listThemes[id].name);
-          const selected = draft.theme === id;
-          return (
-            <Pressable
-              key={id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              accessibilityLabel={label}
-              onPress={() => change({ theme: id })}
-              style={{
-                width: "47%",
-                gap: 5,
-                padding: 5,
-                borderRadius: 14,
-                borderWidth: 2,
-                borderColor: selected ? c.ink : "transparent",
-              }}
-            >
-              <Image
-                source={covers[id]}
-                style={{ width: "100%", aspectRatio: 1.75, borderRadius: 10 }}
-              />
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
-              >
-                {selected && <Icon name="checkmark.circle.fill" />}
-                <Label kind={selected ? "bold" : "note"}>{label}</Label>
-              </View>
-            </Pressable>
-          );
-        })}
-      </Row>
+      <ThemeChoices value={draft.theme} choose={(theme) => change({ theme })} />
       <PhotoChoice
         label={tr("Choose a cover photo", "Valitse kansikuva")}
         uri={draft.cover}

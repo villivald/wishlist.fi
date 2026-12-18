@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { signInSchema } from "@/features/auth/service/schemas";
+import {
+  emailSchema,
+  signInSchema,
+  signUpSchema,
+} from "@/features/auth/service/schemas";
 import { listAccessSchema } from "@/features/sharing/service/schemas";
 import {
   wishlistIdSchema,
@@ -10,6 +14,84 @@ import { maxPage, pageSize } from "@/utils/pagination";
 
 // Shared by the server and Expo. Keep this module free of server dependencies.
 export const signInRequest = signInSchema.strict();
+
+export const appleOptions = z.strictObject({
+  action: z.enum(["sign-in", "connect", "connected", "password-setup", "none"]),
+});
+export const appleStartRequest = z.discriminatedUnion("intent", [
+  z.strictObject({ intent: z.literal("sign-in"), locale: z.enum(locales) }),
+  z.strictObject({
+    intent: z.literal("connect"),
+    locale: z.enum(locales),
+    password: z.string().min(1).max(128),
+  }),
+]);
+const appleChallenge = z.base64url().length(43);
+export const appleStartResponse = z.strictObject({
+  state: appleChallenge,
+  nonce: appleChallenge,
+});
+export const appleExchangeRequest = z.strictObject({
+  state: appleChallenge,
+  authorizationCode: z.string().min(1).max(4096).regex(/^\S+$/),
+  identityToken: z.string().min(1).max(16384).regex(/^\S+$/),
+});
+
+const googleState = z.string().regex(/^[a-z2-7]{32}$/);
+const googleVerifier = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const googleStartRequest = z.discriminatedUnion("intent", [
+  z.strictObject({ intent: z.literal("sign-in"), locale: z.enum(locales) }),
+  z.strictObject({
+    intent: z.literal("connect"),
+    locale: z.enum(locales),
+    password: z.string().min(1).max(128),
+  }),
+  z.strictObject({ intent: z.literal("delete"), locale: z.enum(locales) }),
+]);
+export const googleStartResponse = z.strictObject({
+  state: googleState,
+  verifier: googleVerifier,
+  url: z.url().max(4096),
+});
+export const googleExchangeRequest = z.strictObject({
+  state: googleState,
+  verifier: googleVerifier,
+  code: z.string().min(1).max(4096),
+});
+export const googleOptions = z.strictObject({
+  clientId: z
+    .string()
+    .regex(/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/),
+  account: z
+    .strictObject({ hasPassword: z.boolean(), googleConnected: z.boolean() })
+    .nullable(),
+});
+
+const challenge = z.string().max(2048);
+export const registrationRequest = signUpSchema
+  .safeExtend({
+    locale: z.enum(locales),
+    challenge,
+  })
+  .strict();
+export const passwordSetupRequest = z.strictObject({});
+export const recoveryRequest = z.strictObject({
+  email: emailSchema,
+  challenge,
+});
+export const resendRequest = z.strictObject({ challenge });
+export const verificationRequest = z.strictObject({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{8}$/),
+});
+export const challengeAction = z.enum([
+  "sign_up",
+  "verification_resend",
+  "password_recovery",
+]);
 
 export const sessionResponse = z.strictObject({
   user: z.strictObject({
@@ -71,6 +153,14 @@ export const errorResponse = z.strictObject({
     code: z.enum([
       "invalid_request",
       "invalid_credentials",
+      "google_failed",
+      "google_link_required",
+      "apple_failed",
+      "apple_link_required",
+      "incorrect_password",
+      "invalid_code",
+      "challenge_failed",
+      "registration_failed",
       "session_required",
       "verification_required",
       "premium_required",

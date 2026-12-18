@@ -151,39 +151,48 @@ export const readMyWishlists = async (
 };
 
 export const createWishlist = async (userId: string, input: unknown) => {
-  const { visibility, publication, ...data } =
-    createWishlistSchema.parse(input);
-
-  return prisma.$transaction(async (tx) => {
-    await lockUser(tx, userId);
-    const user = await tx.user.findFirst({
-      where: { id: userId, emailVerified: true },
-      select: { id: true },
-    });
-
-    if (!user) {
-      throw new WishlistError(
-        "Sign in with a verified account to create a list.",
-      );
-    }
-
-    if (visibility === "PRIVATE" || (data.theme && data.theme !== "classic"))
-      await requirePremium(user.id, tx);
-
-    return tx.wishlist.create({
-      data: {
-        ...data,
-        description: data.description || null,
-        ownerId: user.id,
-        publication,
-        visibility,
-        memberships: { create: { userId: user.id, role: "ADMIN" } },
-      },
-      select: { id: true },
-    });
-  });
+  const data = createWishlistSchema.parse(input);
+  return prisma.$transaction((tx) =>
+    createWishlistInTransaction(tx, userId, data),
+  );
 };
 
+export async function createWishlistInTransaction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  {
+    visibility,
+    publication,
+    ...data
+  }: ReturnType<typeof createWishlistSchema.parse>,
+) {
+  await lockUser(tx, userId);
+  const user = await tx.user.findFirst({
+    where: { id: userId, emailVerified: true },
+    select: { id: true },
+  });
+
+  if (!user) {
+    throw new WishlistError(
+      "Sign in with a verified account to create a list.",
+    );
+  }
+
+  if (visibility === "PRIVATE" || (data.theme && data.theme !== "classic"))
+    await requirePremium(user.id, tx);
+
+  return tx.wishlist.create({
+    data: {
+      ...data,
+      description: data.description || null,
+      ownerId: user.id,
+      publication,
+      visibility,
+      memberships: { create: { userId: user.id, role: "ADMIN" } },
+    },
+    select: { id: true },
+  });
+}
 export const lockManagedWishlist = async (
   tx: Prisma.TransactionClient,
   id: string,

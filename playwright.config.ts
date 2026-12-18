@@ -13,6 +13,7 @@ export default defineConfig({
   testMatch: "**/*.spec.ts",
   testIgnore: [
     "**/auth-protection.spec.ts",
+    "**/mobile-challenge.spec.ts",
     "**/billing-live.spec.ts",
     "**/privacy.spec.ts",
   ],
@@ -45,6 +46,7 @@ export default defineConfig({
       ...paddleEnvironment,
       GOOGLE_AUTH_ENABLED: "1",
       GOOGLE_CLIENT_ID: "wishlist-fixture.apps.googleusercontent.com",
+      GOOGLE_IOS_CLIENT_ID: "123456-mobile.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "google-fixture-secret",
     },
     reuseExistingServer: false,

@@ -1,0 +1,166 @@
+import { createHash } from "node:crypto";
+import { limitSourceRequest } from "@/features/auth/service/request-limit";
+import { stageImage } from "@/features/media/service/media";
+import { MediaError } from "@/features/media/types";
+import { PremiumError } from "@/features/premium/service/entitlements";
+import {
+  cancelInTransaction,
+  limitChanges,
+  ReservationError,
+  reserveInTransaction,
+} from "@/features/reservation/service/reservations";
+import { createWishInTransaction } from "@/features/wish/service/wishes";
+import {
+  refreshCreatedList,
+  refreshReservation,
+  refreshWish,
+} from "@/features/wishlist/refresh";
+import {
+  createWishlistInTransaction,
+  WishlistError,
+} from "@/features/wishlist/service/lists";
+import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
+import { Prisma } from "@/generated/prisma/client";
+import {
+  backgroundEvents,
+  publishBackgroundEvents,
+} from "@/lib/background-events";
+import {
+  createdResponse,
+  createListRequest,
+  reserveRequest,
+} from "./contracts";
+import { ApiError, done, endpoint, json, readJsonBody } from "./http";
+import { commit, operationActor } from "./operations";
+import { readWishBody } from "./uploads";
+
+type Context<Keys extends string> = { params: Promise<Record<Keys, string>> };
+function validateIds(...ids: string[]) {
+  if (ids.some((id) => !wishlistIdSchema.safeParse(id).success))
+    throw new ApiError(400, "invalid_request");
+}
+async function save(...args: Parameters<typeof commit>) {
+  try {
+    return await commit(...args);
+  } catch (error) {
+    if (error instanceof PremiumError)
+      throw new ApiError(403, "premium_required");
+    if (error instanceof WishlistError) throw new ApiError(404, "not_found");
+    if (error instanceof MediaError) throw new ApiError(400, "invalid_request");
+    if (
+      error instanceof ReservationError ||
+      (error instanceof Prisma.PrismaClientKnownRequestError &&
+        ["P2002", "P2003", "P2025", "P2034"].includes(error.code))
+    )
+      throw new ApiError(409, "unavailable");
+    throw error;
+  }
+}
+const created = (id: string) => json(createdResponse.parse({ id }), 201);
+export const addList = endpoint(async (request) => {
+  const actor = await operationActor(request);
+  const { access, ...fields } = await readJsonBody(
+    request,
+    createListRequest,
+    16384,
+  );
+  const input = {
+    ...fields,
+    theme: fields.theme ?? "classic",
+    visibility:
+      access === "PRIVATE" ? ("PRIVATE" as const) : ("PUBLIC" as const),
+    publication:
+      access === "HIDDEN" ? ("DRAFT" as const) : ("PUBLISHED" as const),
+  };
+  const { id } = await save(actor, {
+    kind: "list",
+    input,
+    run: (tx) => createWishlistInTransaction(tx, actor.userId, input),
+  });
+  refreshCreatedList(id);
+  return created(id);
+});
+export const addWish = endpoint(
+  async (request, { params }: Context<"listId">) => {
+    const actor = await operationActor(request);
+    const { listId } = await params;
+    validateIds(listId);
+    const { data, photo } = await readWishBody(request);
+    const { id } = await save(actor, {
+      kind: "wish",
+      listId,
+      input: [
+        data,
+        photo?.alt,
+        photo && createHash("sha256").update(photo.bytes).digest("hex"),
+      ],
+      prepare: photo
+        ? () =>
+            stageImage(
+              actor.userId,
+              { kind: "list", listId },
+              photo.alt,
+              photo.bytes,
+            )
+        : undefined,
+      run: (tx, imageId) =>
+        createWishInTransaction(tx, actor.userId, listId, data, imageId),
+    });
+    refreshWish(listId, id);
+    return created(id);
+  },
+);
+
+export const reserve = endpoint(
+  async (request, { params }: Context<"listId" | "wishId">) => {
+    const actor = await operationActor(request);
+    const { listId, wishId } = await params;
+    validateIds(listId, wishId);
+    await readJsonBody(request, reserveRequest);
+    await limitSourceRequest("reservation-change");
+    await limitChanges(actor.userId);
+    const { id, emailId } = await save(actor, {
+      kind: "reserve",
+      listId,
+      wishId,
+      input: {},
+      run: (tx) => reserveInTransaction(tx, actor.userId, listId, wishId),
+    });
+    if (emailId)
+      await publishBackgroundEvents(backgroundEvents.accountEmail, [emailId]);
+    refreshReservation(listId, wishId);
+    return created(id);
+  },
+);
+export const cancel = endpoint(
+  async (
+    request,
+    { params }: Context<"listId" | "wishId" | "reservationId">,
+  ) => {
+    const actor = await operationActor(request);
+    const { listId, wishId, reservationId } = await params;
+    validateIds(listId, wishId, reservationId);
+    await limitSourceRequest("reservation-change");
+    await limitChanges(actor.userId);
+    await save(actor, {
+      kind: "cancel",
+      listId,
+      wishId,
+      reservationId,
+      input: {},
+      run: async (tx) => {
+        await cancelInTransaction(
+          tx,
+          actor.userId,
+          listId,
+          wishId,
+          reservationId,
+          true,
+        );
+        return { id: reservationId };
+      },
+    });
+    refreshReservation(listId, wishId);
+    return done();
+  },
+);

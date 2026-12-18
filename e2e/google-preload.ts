@@ -7,6 +7,8 @@ assertTestDatabase(process.env);
 if (
   process.env.GOOGLE_CLIENT_ID !==
     "wishlist-fixture.apps.googleusercontent.com" ||
+  process.env.GOOGLE_IOS_CLIENT_ID !==
+    "123456-mobile.apps.googleusercontent.com" ||
   process.env.GOOGLE_CLIENT_SECRET !== "google-fixture-secret"
 )
   throw new Error("Google fixtures require fake credentials");
@@ -36,9 +38,16 @@ globalThis.fetch = async (input, init) => {
       hd?: string;
       badAudience?: boolean;
     };
+    const clientId = body.get("client_id");
+    const ios = clientId === process.env.GOOGLE_IOS_CLIENT_ID;
     if (
-      body.get("client_id") !== process.env.GOOGLE_CLIENT_ID ||
-      body.get("client_secret") !== process.env.GOOGLE_CLIENT_SECRET ||
+      !clientId ||
+      (ios
+        ? body.has("client_secret") ||
+          body.get("redirect_uri") !==
+            "com.googleusercontent.apps.123456-mobile:/oauthredirect"
+        : clientId !== process.env.GOOGLE_CLIENT_ID ||
+          body.get("client_secret") !== process.env.GOOGLE_CLIENT_SECRET) ||
       code.challenge !==
         createHash("sha256")
           .update(body.get("code_verifier") ?? "")
@@ -53,9 +62,7 @@ globalThis.fetch = async (input, init) => {
     })
       .setProtectedHeader({ alg: "RS256", kid: "google-fixture" })
       .setIssuer("https://accounts.google.com")
-      .setAudience(
-        code.badAudience ? "another-client" : process.env.GOOGLE_CLIENT_ID!,
-      )
+      .setAudience(code.badAudience ? "another-client" : clientId)
       .setSubject(code.subject)
       .setIssuedAt()
       .setExpirationTime("5m")

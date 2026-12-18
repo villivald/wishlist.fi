@@ -1,9 +1,9 @@
+import { useAccessibilityPreferences } from "../preferences";
 import { CopyWish } from "./copy-wish";
 import { useLocales } from "expo-localization";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Modal,
   ScrollView,
@@ -66,36 +66,6 @@ const scenarios = [
   ["welcome", "Signed-out Home", "Etusivu ilman kirjautumista"],
 ] as const satisfies readonly (readonly [Scenario, string, string])[];
 type Theme = "system" | "light" | "dark";
-
-function useAccessibilityPreferences() {
-  const [bold, setBold] = useState(false);
-  const [contrast, setContrast] = useState(false);
-  const [opaque, setOpaque] = useState(true);
-  const [reduceMotion, setReduceMotion] = useState(true);
-  useEffect(() => {
-    void AccessibilityInfo.isReduceTransparencyEnabled().then(setOpaque);
-    void AccessibilityInfo.isBoldTextEnabled().then(setBold);
-    void AccessibilityInfo.isDarkerSystemColorsEnabled().then(setContrast);
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
-    const subscriptions = [
-      AccessibilityInfo.addEventListener(
-        "reduceTransparencyChanged",
-        setOpaque,
-      ),
-      AccessibilityInfo.addEventListener("boldTextChanged", setBold),
-      AccessibilityInfo.addEventListener(
-        "darkerSystemColorsChanged",
-        setContrast,
-      ),
-      AccessibilityInfo.addEventListener(
-        "reduceMotionChanged",
-        setReduceMotion,
-      ),
-    ];
-    return () => subscriptions.forEach((item) => item.remove());
-  }, []);
-  return { bold, contrast, reduceMotion, opaque };
-}
 
 function Menu({
   close,

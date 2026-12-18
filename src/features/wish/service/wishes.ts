@@ -107,61 +107,39 @@ export const readListWishes = async (
   };
 };
 
-export const readWish = async (
-  listId: string,
-  wishId: string,
-  userId: string | null,
-  manage = false,
-) => {
-  if (
-    ![listId, wishId].every((id) => wishlistIdSchema.safeParse(id).success) ||
-    (manage && !userId)
-  ) {
-    return null;
-  }
-
-  const wish = await prisma.wish.findFirst({
-    where: {
-      id: wishId,
-      wishlistId: listId,
-      ...(manage && userId
-        ? { wishlist: manageableLists(userId) }
-        : readableWishes(userId, true)),
-    },
-    select: {
-      ...wishFields,
-      _count: {
-        select: {
-          reservations: { where: participantReservation(userId ?? "") },
-        },
+const detailFields = (userId: string | null) =>
+  ({
+    ...wishFields,
+    _count: {
+      select: {
+        reservations: { where: participantReservation(userId ?? "") },
       },
-      wishlist: {
-        select: {
-          id: true,
-          title: true,
-          publication: true,
-          reservationsEnabled: true,
-          memberships: {
-            where: {
-              userId: userId ?? "",
-              role: "ADMIN",
-              user: { emailVerified: true },
-            },
-            select: { role: true },
+    },
+    wishlist: {
+      select: {
+        id: true,
+        title: true,
+        publication: true,
+        reservationsEnabled: true,
+        memberships: {
+          where: {
+            userId: userId ?? "",
+            role: "ADMIN",
+            user: { emailVerified: true },
           },
+          select: { role: true },
         },
       },
-      reservations: {
-        where: { endedAt: null },
-        select: { id: true, groupEnabled: true },
-      },
     },
-  });
+    reservations: {
+      where: { endedAt: null },
+      select: { id: true, groupEnabled: true },
+    },
+  }) satisfies Prisma.WishSelect;
 
-  if (!wish) {
-    return null;
-  }
-
+function describeWish(
+  wish: Prisma.WishGetPayload<{ select: ReturnType<typeof detailFields> }>,
+) {
   const {
     wishlist: { memberships, publication, reservationsEnabled, ...wishlist },
     reservations,
@@ -190,6 +168,60 @@ export const readWish = async (
       !details.fulfilledAt &&
       reservations.length === 0,
   };
+}
+
+// Project the same per-viewer reservation details as readWish in one page query.
+export const readCurrentWishes = async (
+  listId: string,
+  userId: string | null,
+  page: number,
+) => {
+  const where = {
+    wishlistId: listId,
+    ...readableWishes(userId, true),
+    fulfilledAt: null,
+  } satisfies Prisma.WishWhereInput;
+  const results = await prisma.wish.findMany({
+    where,
+    select: detailFields(userId),
+    orderBy: orderings.newest,
+    skip: (page - 1) * pageSize,
+    take: pageSize + 1,
+  });
+  return {
+    wishes: results.slice(0, pageSize).map(describeWish),
+    totalPages: await readPageCount(page, results.length, maxPage, (take) =>
+      prisma.wish.count({ where, take }),
+    ),
+    hasNextPage: results.length > pageSize && page < maxPage,
+    page,
+  };
+};
+
+export const readWish = async (
+  listId: string,
+  wishId: string,
+  userId: string | null,
+  manage = false,
+) => {
+  if (
+    ![listId, wishId].every((id) => wishlistIdSchema.safeParse(id).success) ||
+    (manage && !userId)
+  ) {
+    return null;
+  }
+
+  const wish = await prisma.wish.findFirst({
+    where: {
+      id: wishId,
+      wishlistId: listId,
+      ...(manage && userId
+        ? { wishlist: manageableLists(userId) }
+        : readableWishes(userId, true)),
+    },
+    select: detailFields(userId),
+  });
+  return wish ? describeWish(wish) : null;
 };
 
 export const createWish = async (
@@ -208,24 +240,34 @@ export const createWish = async (
       )
     : null;
 
-  return prisma.$transaction(async (tx) => {
-    await lockManagedWishlist(tx, listId, userId);
-
-    const wish = await tx.wish.create({
-      data: { ...data, wishlistId: listId, authorId: userId },
-      select: { id: true },
-    });
-    if (imageId) {
-      await attachStagedImage(
-        tx,
-        userId,
-        { kind: "wish", listId, wishId: wish.id },
-        imageId,
-      );
-    }
-    return wish;
-  });
+  return prisma.$transaction((tx) =>
+    createWishInTransaction(tx, userId, listId, data, imageId),
+  );
 };
+
+export async function createWishInTransaction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  listId: string,
+  data: ReturnType<typeof wishSchema.parse>,
+  imageId: string | null,
+) {
+  await lockManagedWishlist(tx, listId, userId);
+
+  const wish = await tx.wish.create({
+    data: { ...data, wishlistId: listId, authorId: userId },
+    select: { id: true },
+  });
+  if (imageId) {
+    await attachStagedImage(
+      tx,
+      userId,
+      { kind: "wish", listId, wishId: wish.id },
+      imageId,
+    );
+  }
+  return wish;
+}
 
 const lockManagedWish = async (
   tx: Prisma.TransactionClient,

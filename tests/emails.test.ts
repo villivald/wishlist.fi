@@ -10,6 +10,7 @@ import WishReservedEmail from "@/emails/reservation/wish-reserved";
 import InvitationAcceptedEmail from "@/emails/sharing/accepted";
 import InvitationEmail from "@/emails/sharing/invitation";
 import { communityLinks } from "@/lib/community-links";
+import { liveWebsite, parseRecordLink } from "../apps/mobile/src/records/links";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -115,6 +116,33 @@ it.each(["en", "fi"])(
       expect(html).toContain("#faf8f0");
       expect(html).toContain("#ffd803");
       expect(html).toContain(`href="https://wishlist.example/${locale}/about"`);
+      // Rehearse delivery to a production build without following any URL.
+      // Every action except the ordinary reserved wish stays on the web.
+      const links = Array.from(html.matchAll(/href="([^"]+)"/g), ([, href]) =>
+        href.replace(/^https:\/\/wishlist\.example\//, `${liveWebsite}/`),
+      );
+      const native = [...new Set(links)].flatMap((url) => {
+        const link = parseRecordLink(url, liveWebsite);
+        return link ? [link] : [];
+      });
+      expect(native).toEqual(
+        email.type === WishReservedEmail
+          ? [
+              {
+                locale,
+                target: {
+                  kind: "wish",
+                  listId: "example",
+                  wishId: "example-wish",
+                },
+              },
+            ]
+          : [],
+      );
+      if (email.type === PremiumEmail) {
+        for (const path of ["lists", "account/plan", "premium"])
+          expect(links).toContain(`${liveWebsite}/${locale}/${path}`);
+      }
       expect(plain).not.toContain("<table");
       expect(Buffer.byteLength(html)).toBeLessThan(100_000);
       expect(plain.length).toBeGreaterThan(100);

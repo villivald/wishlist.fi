@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { queueAccountEmail } from "@/features/notifications/service/queue";
 import { verifyPasswordHash } from "@/features/password/utils/hash-and-verify";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Prisma, SessionChannel } from "@/generated/prisma/client";
 import { localizedPath, resolveLocale } from "@/i18n/config";
 import {
   backgroundEvents,
@@ -68,6 +68,25 @@ export const googleConfig = () => {
   }
 };
 
+export function googleIOSConfig() {
+  const clientId = process.env.GOOGLE_IOS_CLIENT_ID;
+  if (
+    !clientId ||
+    !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId)
+  )
+    return null;
+  return {
+    clientId,
+    redirectUri: `${clientId.split(".").reverse().join(".")}:/oauthredirect`,
+  };
+}
+
+const provider = (channel: SessionChannel) =>
+  channel === "MOBILE" ? googleIOSConfig() : googleConfig();
+
+export const googleChallenge = (verifier: string) =>
+  createHash("sha256").update(verifier).digest("base64url");
+
 const googleKeys = createRemoteJWKSet(
   new URL("https://www.googleapis.com/oauth2/v3/certs"),
   { timeoutDuration: 5000 },
@@ -84,8 +103,12 @@ export type GoogleIdentity = {
   emailVerified: boolean;
 };
 
-export const verifyGoogleToken = async (idToken: string, nonce: string) => {
-  const config = googleConfig();
+export const verifyGoogleToken = async (
+  idToken: string,
+  nonce: string,
+  channel: SessionChannel = "WEB",
+) => {
+  const config = provider(channel);
   if (!config) throw new GoogleAuthError();
   const { payload } = await jwtVerify(idToken, googleKeys, {
     algorithms: ["RS256"],
@@ -118,8 +141,9 @@ export const exchangeGoogleCode = async (
   code: string,
   codeVerifier: string,
   nonce: string,
+  channel: SessionChannel = "WEB",
 ) => {
-  const config = googleConfig();
+  const config = provider(channel);
   if (!config) throw new GoogleAuthError();
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -127,7 +151,9 @@ export const exchangeGoogleCode = async (
       code,
       code_verifier: codeVerifier,
       client_id: config.clientId,
-      client_secret: config.clientSecret,
+      ...("clientSecret" in config && typeof config.clientSecret === "string"
+        ? { client_secret: config.clientSecret }
+        : {}),
       redirect_uri: config.redirectUri,
       grant_type: "authorization_code",
     }),
@@ -138,7 +164,7 @@ export const exchangeGoogleCode = async (
   const tokens = z
     .object({ id_token: z.string().min(1).max(16_384) })
     .parse(await response.json());
-  return verifyGoogleToken(tokens.id_token, nonce);
+  return verifyGoogleToken(tokens.id_token, nonce, channel);
 };
 
 export const createGoogleRequest = async ({
@@ -147,20 +173,22 @@ export const createGoogleRequest = async ({
   intent,
   sessionId,
   password,
+  channel = "WEB",
 }: {
+  channel?: SessionChannel;
   locale: string;
   returnTo?: unknown;
   intent: GoogleIntent;
   sessionId?: string;
   password?: FormDataEntryValue | null;
 }) => {
-  const config = googleConfig();
+  const config = provider(channel);
   if (!config || (intent !== "sign-in" && !sessionId))
     throw new GoogleAuthError();
   let passwordConfirmedAt: Date | undefined;
   if (intent === "connect") {
     const session = await prisma.session.findFirst({
-      where: { id: sessionId, expiresAt: { gt: new Date() } },
+      where: { id: sessionId, channel, expiresAt: { gt: new Date() } },
       select: {
         user: { select: { id: true, emailVerified: true, passwordHash: true } },
       },
@@ -194,7 +222,9 @@ export const createGoogleRequest = async ({
   await prisma.googleAuthRequest.create({
     data: {
       stateHash: hashToken(state),
-      codeVerifier,
+      channel,
+      codeVerifier:
+        channel === "MOBILE" ? googleChallenge(codeVerifier) : codeVerifier,
       nonce,
       locale: resolveLocale(locale),
       returnTo: destination,
@@ -212,13 +242,15 @@ export const createGoogleRequest = async ({
     scope: "openid email",
     state,
     nonce,
-    code_challenge: createHash("sha256")
-      .update(codeVerifier)
-      .digest("base64url"),
+    code_challenge: googleChallenge(codeVerifier),
     code_challenge_method: "S256",
     prompt: "select_account",
   }).toString();
-  return { state, url: url.toString() };
+  return {
+    state,
+    url: url.toString(),
+    ...(channel === "MOBILE" ? { verifier: codeVerifier } : {}),
+  };
 };
 
 export const consumeGoogleRequest = async (
@@ -229,7 +261,7 @@ export const consumeGoogleRequest = async (
     throw new GoogleAuthError();
   return prisma.$transaction(async (tx) => {
     const flow = await tx.googleAuthRequest.findUnique({
-      where: { stateHash: hashToken(state) },
+      where: { stateHash: hashToken(state), channel: "WEB" },
     });
     if (!flow) throw new GoogleAuthError();
     const consumed = await tx.googleAuthRequest.deleteMany({
@@ -277,6 +309,7 @@ export const finishGoogleSignIn = async (
     passwordConfirmedAt?: Date | null;
   },
   currentSessionId?: string,
+  channel: SessionChannel = "WEB",
 ) => {
   const token = generateRandomToken();
   const result = await prisma.$transaction(async (tx) => {
@@ -293,7 +326,7 @@ export const finishGoogleSignIn = async (
       if (!flow.sessionId || flow.sessionId !== currentSessionId)
         throw new GoogleAuthError();
       const existing = await tx.session.findUnique({
-        where: { id: flow.sessionId },
+        where: { id: flow.sessionId, channel },
         select: { userId: true },
       });
       if (!existing || (linked && linked.userId !== existing.userId))
@@ -303,6 +336,7 @@ export const finishGoogleSignIn = async (
       const current = await tx.session.findFirst({
         where: {
           id: flow.sessionId,
+          channel,
           expiresAt: { gt: new Date() },
           user: { emailVerified: true },
         },
@@ -367,7 +401,7 @@ export const finishGoogleSignIn = async (
       if (user.emailVerified)
         await queueAccountEmail(tx, user, { key: `welcome/${user.id}` });
     }
-    const session = await createSession(token, user.id, tx);
+    const session = await createSession(token, user.id, tx, channel);
     if (flow.intent === "sign-in" && !linked) {
       await tx.authIdentity.create({
         data: {
@@ -399,7 +433,9 @@ export const finishGoogleSignIn = async (
         data: { googleReauthenticatedAt: new Date() },
       });
     if (flow.sessionId)
-      await tx.session.deleteMany({ where: { id: flow.sessionId } });
+      await tx.session.deleteMany({
+        where: { id: flow.sessionId, channel },
+      });
     return {
       user,
       session,

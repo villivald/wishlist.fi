@@ -1,5 +1,6 @@
 import { consumeRateLimit, lockUser } from "@/features/auth/service/security";
 import { imageSelection } from "@/features/media/types";
+import { readableWishes } from "@/features/wish/service/access";
 import { readableLists } from "@/features/wishlist/service/access";
 import { lockManagedWishlist } from "@/features/wishlist/service/lists";
 import { lockWishlist } from "@/features/wishlist/service/lock";
@@ -36,8 +37,57 @@ export const verifyActor = async (
   }
 };
 
-const limitChanges = (userId: string) =>
+export const limitChanges = (userId: string) =>
   consumeRateLimit("reservation-change", userId, 60, 10 * 60 * 1000);
+
+// Take this gate before any user lock when an owner email may be queued.
+export async function lockReservationMail(tx: Prisma.TransactionClient) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(8108, 1)::text`;
+}
+
+export async function reserveInTransaction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  listId: string,
+  wishId: string,
+  groupEnabled = false,
+) {
+  await verifyActor(tx, userId);
+  await lockWishlist(tx, listId);
+
+  const wish = await tx.wish.findFirst({
+    where: {
+      id: wishId,
+      wishlistId: listId,
+      hidden: false,
+      fulfilledAt: null,
+      wishlist: {
+        ...readableLists(userId),
+        publication: "PUBLISHED",
+        reservationsEnabled: true,
+      },
+      reservations: { none: { endedAt: null } },
+    },
+    select: { id: true },
+  });
+
+  if (!wish) {
+    throw new ReservationError(
+      "This wish can no longer be reserved. It may be unavailable, already reserved, or have reservations disabled.",
+    );
+  }
+
+  const reservation = await tx.reservation.create({
+    data: { userId, wishId: wish.id, groupEnabled },
+    select: { id: true },
+  });
+  const emailId = await queueWishReservedEmail(tx, {
+    ...reservation,
+    wishId: wish.id,
+    userId,
+  });
+  return { id: reservation.id, emailId };
+}
 
 export const reserveWish = async (
   userId: string,
@@ -51,44 +101,10 @@ export const reserveWish = async (
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      // Queueing mail for the owner shares the cross-account deletion gate.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(8108, 1)::text`;
-      await verifyActor(tx, userId);
-      await lockWishlist(tx, listId);
-
-      const wish = await tx.wish.findFirst({
-        where: {
-          id: wishId,
-          wishlistId: listId,
-          hidden: false,
-          fulfilledAt: null,
-          wishlist: {
-            ...readableLists(userId),
-            publication: "PUBLISHED",
-            reservationsEnabled: true,
-          },
-          reservations: { none: { endedAt: null } },
-        },
-        select: { id: true },
-      });
-
-      if (!wish) {
-        throw new ReservationError(
-          "This wish can no longer be reserved. It may be unavailable, already reserved, or have reservations disabled.",
-        );
-      }
-
-      const reservation = await tx.reservation.create({
-        data: { userId, wishId: wish.id, groupEnabled },
-        select: { id: true },
-      });
-      const emailId = await queueWishReservedEmail(tx, {
-        ...reservation,
-        wishId: wish.id,
-        userId,
-      });
-      return { id: reservation.id, emailId };
+      await lockReservationMail(tx);
+      return reserveInTransaction(tx, userId, listId, wishId, groupEnabled);
     });
+
     await publishBackgroundEvents(backgroundEvents.accountEmail, [
       result.emailId,
     ]);
@@ -115,30 +131,45 @@ export const cancelReservation = async (
   [listId, wishId, reservationId].forEach((id) => wishlistIdSchema.parse(id));
   await limitChanges(userId);
 
-  await prisma.$transaction(async (tx) => {
-    await verifyActor(tx, userId);
-    await lockWishlist(tx, listId);
-    const reservation = await tx.reservation.findFirst({
-      where: {
-        id: reservationId,
-        userId,
-        wishId,
-        wish: { wishlistId: listId },
-      },
-      select: { id: true },
-    });
-
-    if (!reservation) {
-      throw new ReservationError(unavailable);
-    }
-
-    // Replaying an old cancellation never affects a later reservation.
-    await tx.reservation.updateMany({
-      where: { id: reservation.id, endedAt: null },
-      data: { endedAt: new Date() },
-    });
-  });
+  await prisma.$transaction((tx) =>
+    cancelInTransaction(tx, userId, listId, wishId, reservationId),
+  );
 };
+
+export async function cancelInTransaction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  listId: string,
+  wishId: string,
+  reservationId: string,
+  individualOnly = false,
+) {
+  await verifyActor(tx, userId);
+  await lockWishlist(tx, listId);
+  const reservation = await tx.reservation.findFirst({
+    where: {
+      id: reservationId,
+      ...(individualOnly ? { groupEnabled: false, endedAt: null } : {}),
+      userId,
+      wishId,
+      wish: {
+        wishlistId: listId,
+        ...(individualOnly ? readableWishes(userId, true) : {}),
+      },
+    },
+    select: { id: true },
+  });
+
+  if (!reservation) {
+    throw new ReservationError(unavailable);
+  }
+
+  // Replaying an old cancellation never affects a later reservation.
+  await tx.reservation.updateMany({
+    where: { id: reservation.id, endedAt: null },
+    data: { endedAt: new Date() },
+  });
+}
 
 export const revokeReservation = async (
   userId: string,

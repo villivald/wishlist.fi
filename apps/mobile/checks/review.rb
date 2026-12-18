@@ -6,14 +6,26 @@ require 'xcodeproj'
 device = ARGV.first
 abort 'Pass the booted iPhone simulator UDID.' unless device&.match?(/\A[0-9a-f-]{36}\z/i)
 ENV['DEVELOPER_DIR'] ||= '/Applications/Xcode.app/Contents/Developer'
-abort 'Open Wishlist Dev on the simulator first.' unless system(
-  'xcrun', 'simctl', 'get_app_container', device, 'fi.wishlist.mobile.dev', 'app', out: File::NULL
+owner = ARGV[1] == 'owner'
+bundle = owner ? 'fi.wishlist.mobile.owner.rehearsal' : 'fi.wishlist.mobile.dev'
+abort "Install #{bundle} on the simulator first." unless system(
+  'xcrun', 'simctl', 'get_app_container', device, bundle, 'app', out: File::NULL
 )
 
 # A disposable host lets XCTest drive the running app without regenerating the native project.
 Dir.mktmpdir('wishlist-review') do |dir|
   Dir.chdir(dir) do
-    FileUtils.cp(File.join(__dir__, 'ReviewTests.swift'), '.')
+    session_test = { 'sessions' => 'testSessions', 'reads' => 'testReads', 'writes' => 'testWrites',
+                     'links' => 'testSharedLinks', 'cross-device' => 'testCrossDevice', 'owner' => 'testOwnerRead' }[ARGV[1]]
+    selection = session_test ? ["-only-testing:ReviewTests/Sessions/#{session_test}"] : []
+    source = session_test ? 'SessionTests.swift' : 'ReviewTests.swift'
+    FileUtils.cp(File.join(__dir__, source), 'ReviewTests.swift')
+    if %w[cross-device links].include?(ARGV[1])
+      check = ENV.fetch('WISHLIST_CHECK_URL')
+      abort 'Expected a loopback test runner' unless check.match?(%r{\Ahttp://127\.0\.0\.1:\d{1,5}/[a-f0-9-]{36}\z})
+      source = File.read(File.join(__dir__, 'CrossDevice.swift'))
+      File.open('ReviewTests.swift', 'a') { |file| file.puts(source.gsub('CHECK_URL', check)) }
+    end
     File.write('DemoHost.swift', "import UIKit\n@main class Host: UIResponder, UIApplicationDelegate {}\n")
     project = Xcodeproj::Project.new('Review.xcodeproj')
     host = project.new_target(:application, 'DemoHost', :ios, '17.0')
@@ -27,6 +39,10 @@ Dir.mktmpdir('wishlist-review') do |dir|
           'TARGETED_DEVICE_FAMILY' => '1'
         )
         config.build_settings['TEST_TARGET_NAME'] = host.name if target == tests
+        config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'OWNER_REHEARSAL' if target == tests && owner
+        if target == tests && ARGV[1] == 'cross-device' && ENV['WISHLIST_SIMULATOR_CHECK'] == 'interrupt'
+          config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'INTERRUPT_RESERVATION'
+        end
       end
       target.add_file_references([project.main_group.new_file("#{target.name}.swift")])
     end
@@ -37,7 +53,7 @@ Dir.mktmpdir('wishlist-review') do |dir|
     scheme.save_as(project.path, 'Review', true)
     passed = system('xcodebuild', '-project', project.path.to_s, '-scheme', 'Review',
                     '-destination', "platform=iOS Simulator,id=#{device}",
-                    '-parallel-testing-enabled', 'NO', '-derivedDataPath', 'Build', 'test')
+                    '-parallel-testing-enabled', 'NO', '-derivedDataPath', 'Build', *selection, 'test')
     exit(passed ? 0 : 1)
   end
 end

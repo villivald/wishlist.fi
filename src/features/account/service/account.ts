@@ -1,4 +1,5 @@
 import { ZodError } from "zod";
+import { retryAppleRevocation } from "@/features/auth/service/apple-grants";
 import { GOOGLE_REAUTH_MS } from "@/features/auth/service/google";
 import {
   AuthError,
@@ -236,7 +237,7 @@ export const deleteAccount = async (
   };
   checkGoogleConfirmation(user);
 
-  const billingIds = await prisma.$transaction(
+  const { billingIds, appleGrant } = await prisma.$transaction(
     async (tx) => {
       // Deletions can transfer to each other. Serialize this rare operation before
       // taking user/list locks; other account and content operations remain concurrent.
@@ -320,13 +321,20 @@ export const deleteAccount = async (
         select: { id: true },
       });
       await detachBilling(tx, userId);
-      await tx.user.delete({ where: { id: userId } });
-      return billing.map((account) => account.id);
+      const { appleGrant } = await tx.user.delete({
+        where: { id: userId },
+        select: { appleGrant: { select: { id: true } } },
+      });
+      return { billingIds: billing.map((account) => account.id), appleGrant };
     },
     { timeout: 15_000 },
   );
   // The durable cancellation request survives account deletion and provider outages.
-  await Promise.all(
-    billingIds.map((id) => syncBillingAccount(id).catch(() => false)),
-  );
+  await Promise.all([
+    ...billingIds.map((id) => syncBillingAccount(id).catch(() => false)),
+    appleGrant &&
+      retryAppleRevocation(appleGrant.id).catch(() =>
+        console.error("Apple revocation pending"),
+      ),
+  ]);
 };
