@@ -24,11 +24,12 @@ import { Picture, type Reader } from "./artwork";
 import type { Content, Destination } from "./load";
 import type { Navigation } from "./navigation";
 
+import type { OwnerMode } from "../auth/api";
 import { ShareRecord } from "./share";
 import type { Change } from "./changes";
 import type { EditorTarget } from "./editor";
 type Props = {
-  ownerRead?: boolean;
+  ownerMode?: OwnerMode;
   origin: string;
   edit?: (target: EditorTarget) => void;
   submit?: (input: Change) => void;
@@ -43,7 +44,7 @@ type Wish = Extract<Content, { kind: "list" }>["collection"]["items"][number];
 type List = Extract<Content, { kind: "list" }>["list"];
 
 export function RecordsScreen({
-  ownerRead = false,
+  ownerMode,
   origin,
   target,
   controller,
@@ -223,7 +224,7 @@ export function RecordsScreen({
         </>
       );
     if (!items.length) {
-      if (ownerRead && data.kind === "lists")
+      if (ownerMode === "read" && data.kind === "lists")
         return body(
           tr(
             "No lists yet. Create your first list on wishlist.fi.",
@@ -249,10 +250,15 @@ export function RecordsScreen({
                 {tr("Your first list", "Ensimmäinen listasi")}
               </Text>
               {body(
-                tr(
-                  "Choose a name and who can see it. Then add your first wish.",
-                  "Valitse nimi ja näkyvyys. Lisää sitten ensimmäinen toiveesi.",
-                ),
+                ownerMode === "create"
+                  ? tr(
+                      "Name your private list, then add a wish.",
+                      "Nimeä yksityinen listasi ja lisää toive.",
+                    )
+                  : tr(
+                      "Choose a name and who can see it. Then add your first wish.",
+                      "Valitse nimi ja näkyvyys. Lisää sitten ensimmäinen toiveesi.",
+                    ),
               )}
             </View>
           </View>
@@ -275,7 +281,7 @@ export function RecordsScreen({
     );
   }
   function reservationAction() {
-    if (ownerRead) return null;
+    if (ownerMode) return null;
     if (!result || typeof result === "string" || result.kind !== "wish")
       return null;
     const { wish } = result;
@@ -411,7 +417,7 @@ export function RecordsScreen({
               {access(list)}
             </View>
             {list.description && body(list.description)}
-            {list.canManage && edit && (
+            {list.canManage && edit && (!ownerMode || list.canAddOwnerWish) && (
               <Button
                 kind="primary"
                 label={t("Add wish")}
@@ -420,7 +426,7 @@ export function RecordsScreen({
                 onPress={() => edit({ kind: "wish", listId: list.id })}
               />
             )}
-            {!ownerRead && (
+            {!ownerMode && (
               <ShareRecord
                 origin={origin}
                 locale={locale}
@@ -490,7 +496,7 @@ export function RecordsScreen({
             {price(wish)}
             {state(wish)}
             {wish.description && body(wish.description)}
-            {!ownerRead && (
+            {!ownerMode && (
               <ShareRecord
                 origin={origin}
                 locale={locale}
@@ -593,9 +599,11 @@ export function RecordsScreen({
         <View style={styles.row}>
           {!nav.back && username && note(`@${username}`)}
           {note(
-            ownerRead
-              ? tr("Read only", "Vain luku")
-              : tr("Test data", "Testitiedot"),
+            ownerMode === "create"
+              ? tr("Private lists only", "Vain yksityiset listat")
+              : ownerMode
+                ? tr("Read only", "Vain luku")
+                : tr("Test data", "Testitiedot"),
           )}
         </View>
         {!result ? (

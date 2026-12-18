@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Locale } from "@/i18n/config";
 import { createText } from "@/i18n/text";
-import type { Session } from "../auth/api";
+import type { Session, OwnerMode } from "../auth/api";
 import { pendingSave } from "../auth/storage";
 import { useAccessibilityPreferences } from "../preferences";
 import {
@@ -29,7 +29,7 @@ import type { Arrival } from "./links";
 import { RecordsScreen } from "./screen";
 
 export function Workspace({
-  ownerRead,
+  ownerMode,
   arrival,
   consumeLink,
   user,
@@ -42,7 +42,7 @@ export function Workspace({
   checking,
   busy,
 }: {
-  ownerRead: boolean;
+  ownerMode?: OwnerMode;
   arrival?: Arrival;
   consumeLink: () => void;
   user: Session["user"];
@@ -58,6 +58,7 @@ export function Workspace({
   const c = palettes[useColorScheme() === "dark" ? "dark" : "light"];
   const t = createText(locale);
   const preferences = useAccessibilityPreferences();
+  const ownerRead = ownerMode === "read";
   const [editor, edit] = useState<EditorTarget>();
   const [state, render] = useState<SaveState>(
     ownerRead ? { status: "ready" } : { status: "checking" },
@@ -96,10 +97,15 @@ export function Workspace({
               "Toivetta ei voi enää varata. Tarkista tilanne omista varauksistasi.",
             )
           : code === "premium_required"
-            ? tr(
-                "Choose Classic and Public or Hidden for a free list.",
-                "Valitse maksuttomalle listalle Klassinen ja näkyvyydeksi Julkinen tai Piilotettu.",
-              )
+            ? ownerMode
+              ? tr(
+                  "Creating a private list requires Premium.",
+                  "Yksityisen listan luominen edellyttää Premiumia.",
+                )
+              : tr(
+                  "Choose Classic and Public or Hidden for a free list.",
+                  "Valitse maksuttomalle listalle Klassinen ja näkyvyydeksi Julkinen tai Piilotettu.",
+                )
             : code === "storage"
               ? tr(
                   "Couldn’t store the save reference. Check available storage.",
@@ -170,6 +176,7 @@ export function Workspace({
       >
         {editor ? (
           <Editor
+            privateOnly={ownerMode === "create"}
             active={!checking && visible && !blocked}
             target={editor}
             controller={controller}
@@ -201,10 +208,10 @@ export function Workspace({
                       username={user.username}
                       target={nav.current}
                       {...{ controller, nav, locale }}
-                      ownerRead={ownerRead}
+                      ownerMode={ownerMode}
                       edit={ownerRead ? undefined : edit}
                       submit={
-                        ownerRead
+                        ownerMode
                           ? undefined
                           : (input) => void changes.submit(input)
                       }

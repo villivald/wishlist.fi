@@ -20,9 +20,9 @@ export class ApiError extends Error {
 }
 
 // New handlers default to the isolated test environment. Only explicitly
-// selected session and reading handlers may run in the owner pilot.
+// selected handlers run in the owner pilot. Creation needs a separate opt-in.
 const createEndpoint =
-  (scope: "test" | "pilot") =>
+  (scope: "test" | "pilot" | "create") =>
   <Args extends unknown[]>(
     handle: (request: Request, ...args: Args) => Promise<Response>,
     query?: "page" | "w",
@@ -32,8 +32,10 @@ const createEndpoint =
       const access = mobileAccess();
       if (
         access.mode === "off" ||
-        (access.mode === "owner-read" &&
-          (scope === "test" || request.headers.get("host") !== "wishlist.fi"))
+        (access.mode !== "test" &&
+          (scope === "test" ||
+            (scope === "create" && access.mode !== "owner-create") ||
+            request.headers.get("host") !== "wishlist.fi"))
       )
         throw new ApiError(404, "not_found");
       const url = new URL(request.url);
@@ -78,6 +80,7 @@ const createEndpoint =
   };
 
 export const endpoint = createEndpoint("test");
+export const creationEndpoint = createEndpoint("create");
 const pilotEndpoint = createEndpoint("pilot");
 export const signInEndpoint = (
   handle: (request: Request) => Promise<Response>,

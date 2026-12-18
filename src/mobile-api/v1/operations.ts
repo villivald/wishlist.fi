@@ -7,9 +7,10 @@ import { manageableLists } from "@/features/wishlist/service/access";
 import { lockWishlist } from "@/features/wishlist/service/lock";
 import type { MobileOperation, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { mobileAccess } from "./access";
 import { changeKind, receipt, retryWindow } from "./changes";
 import { operationKey } from "./contracts";
-import { ApiError, deviceSession, endpoint, json } from "./http";
+import { ApiError, creationEndpoint, deviceSession, json } from "./http";
 
 export async function operationActor(request: Request) {
   const { user, session } = await deviceSession(request);
@@ -88,12 +89,18 @@ async function current(tx: Tx, { userId, sessionId, key }: Actor) {
     where: { userId_key: { userId, key } },
   });
 }
-export const lookup = endpoint(async (request) => {
+export const lookup = creationEndpoint(async (request) => {
   const actor = await operationActor(request);
   return json(
     await prisma.$transaction(async (tx) => {
       const row = await current(tx, actor);
-      if (!row) throw new ApiError(404, "not_found");
+      if (
+        !row ||
+        (mobileAccess().mode === "owner-create" &&
+          row.kind !== "list" &&
+          row.kind !== "wish")
+      )
+        throw new ApiError(404, "not_found");
       return checkResult(tx, row);
     }),
   );

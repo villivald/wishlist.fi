@@ -1,3 +1,7 @@
 import { registerOwner } from "../../src/owner";
 
-registerOwner({ origin: "https://wishlist.fi", testID: "owner-read-device" });
+registerOwner({
+  mode: "read",
+  origin: "https://wishlist.fi",
+  testID: "owner-read-device",
+});

@@ -6,7 +6,7 @@ require 'xcodeproj'
 device = ARGV.first
 abort 'Pass the booted iPhone simulator UDID.' unless device&.match?(/\A[0-9a-f-]{36}\z/i)
 ENV['DEVELOPER_DIR'] ||= '/Applications/Xcode.app/Contents/Developer'
-owner = ARGV[1] == 'owner'
+owner = %w[owner owner-create].include?(ARGV[1])
 bundle = owner ? 'fi.wishlist.mobile.owner.rehearsal' : 'fi.wishlist.mobile.dev'
 abort "Install #{bundle} on the simulator first." unless system(
   'xcrun', 'simctl', 'get_app_container', device, bundle, 'app', out: File::NULL
@@ -16,11 +16,12 @@ abort "Install #{bundle} on the simulator first." unless system(
 Dir.mktmpdir('wishlist-review') do |dir|
   Dir.chdir(dir) do
     session_test = { 'sessions' => 'testSessions', 'reads' => 'testReads', 'writes' => 'testWrites',
-                     'links' => 'testSharedLinks', 'cross-device' => 'testCrossDevice', 'owner' => 'testOwnerRead' }[ARGV[1]]
+                     'links' => 'testSharedLinks', 'cross-device' => 'testCrossDevice', 'owner' => 'testOwnerRead',
+                     'owner-create' => 'testOwnerCreate' }[ARGV[1]]
     selection = session_test ? ["-only-testing:ReviewTests/Sessions/#{session_test}"] : []
     source = session_test ? 'SessionTests.swift' : 'ReviewTests.swift'
     FileUtils.cp(File.join(__dir__, source), 'ReviewTests.swift')
-    if %w[cross-device links].include?(ARGV[1])
+    if %w[cross-device links owner-create].include?(ARGV[1])
       check = ENV.fetch('WISHLIST_CHECK_URL')
       abort 'Expected a loopback test runner' unless check.match?(%r{\Ahttp://127\.0\.0\.1:\d{1,5}/[a-f0-9-]{36}\z})
       source = File.read(File.join(__dir__, 'CrossDevice.swift'))

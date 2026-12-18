@@ -95,6 +95,47 @@ extension Sessions {
     signOut()
   }
 
+  #if OWNER_REHEARSAL
+  func testOwnerCreate() throws {
+    continueAfterFailure = false
+    app.launch()
+    if app.buttons["Kirjaudu"].exists { tap("English") }
+    if !app.buttons["Sign in"].waitForExistence(timeout: 4) { signOut() }
+    wait(app.staticTexts["Rehearsal · Test accounts only"])
+    login("pilot" + String(URL(string: "CHECK_URL")!.lastPathComponent.prefix(6)))
+    wait(app.staticTexts["Private lists only"])
+    tap("create-list")
+    let title = app.textFields["edit-title"]
+    wait(title)
+    wait(app.staticTexts["Private list · Premium"])
+    XCTAssertFalse(app.buttons["Public"].exists)
+    title.tap()
+    enter("Reading nook", into: title)
+    tap("save-list")
+    wait(app.buttons["add-wish"], 20)
+    XCTAssertFalse(app.buttons["Share list"].exists)
+    tap("add-wish")
+    wait(title)
+    title.tap()
+    enter("Desk lamp", into: title)
+    tap("save-wish")
+    wait(app.staticTexts["Desk lamp"], 20)
+    XCTAssertFalse(app.buttons["reserve-wish"].exists)
+    XCTAssertFalse(app.buttons["Share wish"].exists)
+    checkpoint("web-edit")
+    tap("Refresh")
+    wait(app.staticTexts["Green desk lamp"])
+    app.terminate()
+    app.launch()
+    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reading nook'")).firstMatch
+    wait(row)
+    row.tap()
+    wait(app.buttons["add-wish"])
+    wait(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Green desk lamp'")).firstMatch)
+    signOut()
+  }
+  #endif
+
   func testCrossDevice() throws {
     prepare()
     login("cross" + String(URL(string: "CHECK_URL")!.lastPathComponent.prefix(6)))

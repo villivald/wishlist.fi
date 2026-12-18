@@ -11,8 +11,11 @@ import {
 } from "@/features/wishlist/service/lists";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import { readWishCounts } from "@/features/wishlist/service/wish-counts";
+import { prisma } from "@/lib/prisma";
+import { mobileAccess } from "./access";
 import { pageQuery } from "./contracts";
 import { ApiError, json, ownerEndpoint, viewer, viewingEndpoint } from "./http";
+import { canAddOwnerWish } from "./owner-list";
 import { presentReservation } from "./presenters";
 import {
   listDetails,
@@ -81,12 +84,22 @@ export const list = viewingEndpoint(
     const details = await readWishlist(listId, user);
     if (!details) throw missing();
     const counts = await readWishCounts(user, [listId]);
-    return json(
+    const response = json(
       listDetails.parse({
         ...card(details, counts.get(listId)?.availableWishCount ?? 0),
         description: details.description,
       }),
     );
+    // Keep the strict v1 response body compatible with installed read-only builds.
+    if (
+      user &&
+      details.canManage &&
+      listAccess(details) === "PRIVATE" &&
+      mobileAccess().mode !== "owner-read" &&
+      (await canAddOwnerWish(prisma, user, listId))
+    )
+      response.headers.set("X-Wishlist-Owner-Create", "wish");
+    return response;
   },
 );
 

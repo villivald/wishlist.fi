@@ -66,9 +66,25 @@ export type Action =
 
 type Method = "GET" | "POST" | "DELETE";
 
-// Keep this independent from the server's owner check. Only sign-in and
-// sign-out may change server state, and even public records require a token.
-function allowsOwnerRequest(method: Method, path: string, token?: string) {
+export type OwnerMode = "read" | "create";
+
+// Independent of the server check. Keyed saves have a separate, narrow allowlist.
+function allowsOwnerRequest(
+  mode: OwnerMode,
+  method: Method,
+  path: string,
+  token?: string,
+  key?: string,
+) {
+  if (key !== undefined)
+    return (
+      mode === "create" &&
+      !!token &&
+      !!key &&
+      ((method === "GET" && path === "operations/current") ||
+        (method === "POST" &&
+          (path === "lists" || /^lists\/[\w-]+\/wishes$/.test(path))))
+    );
   if (method === "POST") return path === "sessions" && token === undefined;
   if (!token) return false;
   if (path === "session") return true;
@@ -83,11 +99,11 @@ function allowsOwnerRequest(method: Method, path: string, token?: string) {
 export function createApi(
   origin: string,
   transport: typeof fetch,
-  ownerRead = false,
+  ownerMode?: OwnerMode,
 ) {
-  const readOnly = ownerRead || origin === liveWebsite;
-  if (readOnly && origin !== liveWebsite && origin !== testWebsite)
-    throw new Error("Unexpected read-only API origin");
+  const owner = ownerMode ?? (origin === liveWebsite ? "read" : undefined);
+  if (owner && origin !== liveWebsite && origin !== testWebsite)
+    throw new Error("Unexpected owner API origin");
   const base = `${apiOrigin(origin)}/api/v1`;
   async function send(
     path: string,
@@ -97,10 +113,7 @@ export function createApi(
     body?: unknown,
     key?: string,
   ) {
-    if (
-      readOnly &&
-      (key !== undefined || !allowsOwnerRequest(method, path, token))
-    )
+    if (owner && !allowsOwnerRequest(owner, method, path, token, key))
       throw new RequestError("unavailable");
     const response = await transport(`${base}/${path}`, {
       method,
@@ -156,6 +169,14 @@ export function createApi(
       token: string,
       signal: AbortSignal,
     ) {
+      if (
+        owner &&
+        input.kind === "list" &&
+        (input.input.access !== "PRIVATE" ||
+          input.input.reservationsEnabled !== false ||
+          (input.input.theme ?? "classic") !== "classic")
+      )
+        throw new RequestError("unavailable");
       const { path, body } = encodeChange(input);
       const response = await send(
         path,
@@ -181,7 +202,10 @@ export function createApi(
         undefined,
         key,
       );
-      return receipt.parse(await response.json());
+      const result = receipt.parse(await response.json());
+      if (owner && result.kind !== "list" && result.kind !== "wish")
+        throw new RequestError("unavailable");
+      return result;
     },
     async suggest(
       listId: string,
@@ -288,7 +312,7 @@ export function createApi(
       const response = await send("session", "GET", signal, token);
       if (response.status !== 200) throw new RequestError("connection");
       const current = sessionResponse.parse(await response.json());
-      if (readOnly && !current.user.emailVerified)
+      if (owner && !current.user.emailVerified)
         throw new RequestError("session_required");
       return current;
     },
@@ -309,7 +333,7 @@ export function createApi(
       }
       if (response.status !== 201) throw new RequestError("connection");
       const issued = signInResponse.parse(await response.json());
-      if (readOnly && !issued.user.emailVerified)
+      if (owner && !issued.user.emailVerified)
         throw new RequestError("session_required");
       return issued;
     },

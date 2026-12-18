@@ -5,21 +5,22 @@ cd "$(dirname "$0")/../../../.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 mode="${1:-simulator}"
 case "$mode" in
-  simulator)
+  simulator|simulator-create)
     destination="generic/platform=iOS Simulator"
     sdk=iphonesimulator
     signing=(ARCHS=arm64 ONLY_ACTIVE_ARCH=YES)
     ;;
-  device)
+  device|device-create)
     : "${TEAM_ID:?Select the enrolled development team}"
     : "${PHONE_UDID:?Select the registered owner phone}"
     destination="generic/platform=iOS"
     sdk=iphoneos
     signing=(-allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic)
     ;;
-  *) echo 'Use simulator or device.' >&2; exit 1 ;;
+  *) echo 'Use simulator, simulator-create, device or device-create.' >&2; exit 1 ;;
 esac
-out="$PWD/.local/mobile/owner/$mode"
+# Reuse compiled simulator dependencies. Preserve the verified read-only device build.
+out="$PWD/.local/mobile/owner/${mode/simulator-create/simulator}"
 mkdir -p "$out"
 generated=(apps/mobile/ios/{Owner,WishlistOwner.xcodeproj,WishlistOwner.xcworkspace})
 for item in "${generated[@]}"; do

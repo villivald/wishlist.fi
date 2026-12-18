@@ -19,6 +19,7 @@ import {
   Choices,
   Field,
   Label,
+  Panel,
   Row,
   Toggle,
   styles,
@@ -61,12 +62,14 @@ function ParentTitle({
 }
 
 export function Editor({
+  privateOnly,
   target,
   active,
   controller,
   close,
   submit,
 }: {
+  privateOnly: boolean;
   target: EditorTarget;
   active: boolean;
   controller: Controller;
@@ -142,7 +145,15 @@ export function Editor({
       priority,
       hidden,
     };
-    const fields = { title, description, access, reservationsEnabled, theme };
+    const fields = privateOnly
+      ? {
+          title,
+          description,
+          access: "PRIVATE" as const,
+          reservationsEnabled: false,
+          theme: "classic" as const,
+        }
+      : { title, description, access, reservationsEnabled, theme };
     const result = list
       ? createListRequest.safeParse(fields)
       : createWishRequest.safeParse(input);
@@ -241,54 +252,70 @@ export function Editor({
           {target.kind === "list" ? (
             <>
               {notes}
-              <Label kind="bold">{t("List visibility")}</Label>
-              <Choices
-                items={[
-                  ["PUBLIC", t("Public")],
-                  ["PRIVATE", t("Invited people")],
-                  ["HIDDEN", t("Hidden")],
-                ]}
-                selected={access}
-                choose={setAccess}
-              />
-              <Label kind="note">
-                {access === "PUBLIC"
-                  ? tr(
-                      "Anyone can find this list in Browse.",
-                      "Kuka tahansa löytää listan Selaa-näkymästä.",
-                    )
-                  : access === "PRIVATE"
-                    ? tr(
-                        "Premium · Only invited people and guests with a guest link can view it.",
-                        "Premium · Vain kutsutut ja vieraslinkin saaneet näkevät listan.",
-                      )
-                    : tr(
-                        "Only you and list admins can see it.",
-                        "Vain sinä ja listan ylläpitäjät näette listan.",
-                      )}
-              </Label>
-              {access !== "HIDDEN" && (
-                <Toggle
-                  label={t("Reservations enabled")}
-                  value={reservationsEnabled}
-                  onChange={enable}
-                />
+              {privateOnly ? (
+                <Panel>
+                  <Label kind="bold">
+                    {tr("Private list · Premium", "Yksityinen lista · Premium")}
+                  </Label>
+                  <Label>
+                    {tr(
+                      "Only you can see this list. Reservations are off. You can add wishes here for 24 hours while the list stays unshared.",
+                      "Vain sinä näet tämän listan. Varaukset ovat pois käytöstä. Voit lisätä toiveita täällä 24 tunnin ajan, jos et jaa listaa.",
+                    )}
+                  </Label>
+                </Panel>
+              ) : (
+                <>
+                  <Label kind="bold">{t("List visibility")}</Label>
+                  <Choices
+                    items={[
+                      ["PUBLIC", t("Public")],
+                      ["PRIVATE", t("Invited people")],
+                      ["HIDDEN", t("Hidden")],
+                    ]}
+                    selected={access}
+                    choose={setAccess}
+                  />
+                  <Label kind="note">
+                    {access === "PUBLIC"
+                      ? tr(
+                          "Anyone can find this list in Browse.",
+                          "Kuka tahansa löytää listan Selaa-näkymästä.",
+                        )
+                      : access === "PRIVATE"
+                        ? tr(
+                            "Premium · Only invited people and guests with a guest link can view it.",
+                            "Premium · Vain kutsutut ja vieraslinkin saaneet näkevät listan.",
+                          )
+                        : tr(
+                            "Only you and list admins can see it.",
+                            "Vain sinä ja listan ylläpitäjät näette listan.",
+                          )}
+                  </Label>
+                  {access !== "HIDDEN" && (
+                    <Toggle
+                      label={t("Reservations enabled")}
+                      value={reservationsEnabled}
+                      onChange={enable}
+                    />
+                  )}
+                  <Label kind="bold">{t("Choose a theme for your list")}</Label>
+                  <Label kind="note">
+                    {tr(
+                      "Classic is free. Other themes require Premium.",
+                      "Klassinen on maksuton. Muut teemat edellyttävät Premiumia.",
+                    )}
+                  </Label>
+                  <ThemeChoices value={theme} choose={setTheme} />
+                </>
               )}
-              <Label kind="bold">{t("Choose a theme for your list")}</Label>
-              <Label kind="note">
-                {tr(
-                  "Classic is free. Other themes require Premium.",
-                  "Klassinen on maksuton. Muut teemat edellyttävät Premiumia.",
-                )}
-              </Label>
-              <ThemeChoices value={theme} choose={setTheme} />
             </>
           ) : (
             <>
               <PhotoField
                 controller={controller}
                 listId={target.listId}
-                url={active ? externalUrl.trim() : ""}
+                url={active && !privateOnly ? externalUrl.trim() : ""}
                 selected={photo}
                 change={select}
               />

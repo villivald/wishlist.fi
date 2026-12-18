@@ -327,3 +327,83 @@ if (["1", "interrupt"].includes(process.env.WISHLIST_SIMULATOR_CHECK ?? "")) {
     }
   });
 }
+
+if (process.env.WISHLIST_SIMULATOR_CHECK === "owner-create") {
+  test("create a private list and wish in Owner Rehearsal and edit on the web", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(240000);
+    const db = testPrisma();
+    const run = randomUUID();
+    const role = `pilot${run.slice(0, 6)}`;
+    const email = `${role}@example.test`;
+    const id = randomUUID();
+    try {
+      await db.user.create({
+        data: {
+          id,
+          username: `e2e-${role}`,
+          email,
+          emailVerified: true,
+          locale: "en",
+          passwordHash: await hashPassword(password),
+          premiumGrants: {
+            create: {
+              startsAt: new Date(Date.now() - 1000),
+              expiresAt: new Date(Date.now() + 3600000),
+            },
+          },
+        },
+      });
+      await login(page, email);
+      const { simulatorCheck } = await import("./mobile-simulator");
+      await simulatorCheck(
+        run,
+        {
+          "web-edit": async () => {
+            const list = await db.wishlist.findFirstOrThrow({
+              where: { ownerId: id },
+              include: { wishes: true, memberships: true },
+            });
+            expect(list).toMatchObject({
+              title: "Reading nook",
+              publication: "PUBLISHED",
+              visibility: "PRIVATE",
+              reservationsEnabled: false,
+              memberships: [{ userId: id, role: "ADMIN" }],
+              wishes: [{ title: "Desk lamp", authorId: id }],
+            });
+            const path = `/en/lists/${list.id}/wishes/${list.wishes[0].id}`;
+            expect(
+              (await request.get(`/api/v1/lists/${list.id}`)).status(),
+            ).toBe(404);
+            await page.goto(path);
+            await expect(
+              page.getByRole("heading", { name: "Desk lamp", exact: true }),
+            ).toBeVisible();
+            await page
+              .getByRole("link", { name: "Edit wish", exact: true })
+              .click();
+            await page
+              .getByLabel("Title", { exact: true })
+              .fill("Green desk lamp");
+            await button(page, "Save changes").click();
+            await expect(
+              page.getByRole("heading", {
+                name: "Green desk lamp",
+                exact: true,
+              }),
+            ).toBeVisible();
+          },
+        },
+        "owner-create",
+      );
+      expect(await db.mobileOperation.count({ where: { userId: id } })).toBe(2);
+    } finally {
+      await db.wishlist.deleteMany({ where: { ownerId: id } });
+      await db.user.deleteMany({ where: { id } });
+      await db.$disconnect();
+    }
+  });
+}

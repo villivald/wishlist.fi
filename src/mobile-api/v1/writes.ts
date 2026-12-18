@@ -19,19 +19,30 @@ import {
   createWishlistInTransaction,
   WishlistError,
 } from "@/features/wishlist/service/lists";
+import { lockWishlist } from "@/features/wishlist/service/lock";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import { Prisma } from "@/generated/prisma/client";
 import {
   backgroundEvents,
   publishBackgroundEvents,
 } from "@/lib/background-events";
+import { prisma } from "@/lib/prisma";
+import { mobileAccess } from "./access";
 import {
   createdResponse,
   createListRequest,
   reserveRequest,
 } from "./contracts";
-import { ApiError, done, endpoint, json, readJsonBody } from "./http";
+import {
+  ApiError,
+  creationEndpoint,
+  done,
+  endpoint,
+  json,
+  readJsonBody,
+} from "./http";
 import { commit, operationActor } from "./operations";
+import { canAddOwnerWish } from "./owner-list";
 import { readWishBody } from "./uploads";
 
 type Context<Keys extends string> = { params: Promise<Record<Keys, string>> };
@@ -57,13 +68,20 @@ async function save(...args: Parameters<typeof commit>) {
   }
 }
 const created = (id: string) => json(createdResponse.parse({ id }), 201);
-export const addList = endpoint(async (request) => {
+export const addList = creationEndpoint(async (request) => {
   const actor = await operationActor(request);
   const { access, ...fields } = await readJsonBody(
     request,
     createListRequest,
     16384,
   );
+  if (
+    mobileAccess().mode === "owner-create" &&
+    (access !== "PRIVATE" ||
+      fields.reservationsEnabled ||
+      (fields.theme ?? "classic") !== "classic")
+  )
+    throw new ApiError(400, "invalid_request");
   const input = {
     ...fields,
     theme: fields.theme ?? "classic",
@@ -80,11 +98,12 @@ export const addList = endpoint(async (request) => {
   refreshCreatedList(id);
   return created(id);
 });
-export const addWish = endpoint(
+export const addWish = creationEndpoint(
   async (request, { params }: Context<"listId">) => {
     const actor = await operationActor(request);
     const { listId } = await params;
     validateIds(listId);
+    const restricted = mobileAccess().mode === "owner-create";
     const { data, photo } = await readWishBody(request);
     const { id } = await save(actor, {
       kind: "wish",
@@ -95,16 +114,29 @@ export const addWish = endpoint(
         photo && createHash("sha256").update(photo.bytes).digest("hex"),
       ],
       prepare: photo
-        ? () =>
-            stageImage(
+        ? async () => {
+            if (
+              restricted &&
+              !(await canAddOwnerWish(prisma, actor.userId, listId))
+            )
+              throw new ApiError(404, "not_found");
+            return stageImage(
               actor.userId,
               { kind: "list", listId },
               photo.alt,
               photo.bytes,
-            )
+            );
+          }
         : undefined,
-      run: (tx, imageId) =>
-        createWishInTransaction(tx, actor.userId, listId, data, imageId),
+      run: async (tx, imageId) => {
+        if (restricted) {
+          // A website edit can change the audience while a photo uploads.
+          await lockWishlist(tx, listId);
+          if (!(await canAddOwnerWish(tx, actor.userId, listId)))
+            throw new ApiError(404, "not_found");
+        }
+        return createWishInTransaction(tx, actor.userId, listId, data, imageId);
+      },
     });
     refreshWish(listId, id);
     return created(id);

@@ -10,32 +10,38 @@ const production = {
   MOBILE_API_OWNER_ID: "c" + "1".repeat(24),
 };
 
-it("defaults to off and requires an explicit owner and production target", () => {
-  expect(mobileAccess({})).toEqual({ mode: "off" });
-  expect(mobileAccess(production)).toEqual({
-    mode: "owner-read",
-    ownerId: production.MOBILE_API_OWNER_ID,
-  });
-  for (const change of [
-    { VERCEL_ENV: "preview" },
-    { VERCEL_ENV: undefined },
-    { VERCEL_TARGET_ENV: "staging" },
-    { APP_URL: "https://wishlist.fi.example.test" },
-    { APP_URL: "http://wishlist.fi" },
-    { MOBILE_API_MODE: undefined },
-    { MOBILE_API_MODE: "off" },
-    { MOBILE_API_MODE: "test" },
-    { MOBILE_API_MODE: "owner-write" },
-    ...[
-      undefined,
-      "",
-      "*",
-      "test@example.test",
-      production.MOBILE_API_OWNER_ID + ",other",
-    ].map((MOBILE_API_OWNER_ID) => ({ MOBILE_API_OWNER_ID })),
-  ])
-    expect(mobileAccess({ ...production, ...change })).toEqual({ mode: "off" });
-});
+it.each(["owner-read", "owner-create"])(
+  "defaults to off and requires an explicit owner and production target for %s",
+  (mode) => {
+    const configured = { ...production, MOBILE_API_MODE: mode };
+    expect(mobileAccess({})).toEqual({ mode: "off" });
+    expect(mobileAccess(configured)).toEqual({
+      mode,
+      ownerId: production.MOBILE_API_OWNER_ID,
+    });
+    for (const change of [
+      { VERCEL_ENV: "preview" },
+      { VERCEL_ENV: undefined },
+      { VERCEL_TARGET_ENV: "staging" },
+      { APP_URL: "https://wishlist.fi.example.test" },
+      { APP_URL: "http://wishlist.fi" },
+      { MOBILE_API_MODE: undefined },
+      { MOBILE_API_MODE: "off" },
+      { MOBILE_API_MODE: "test" },
+      { MOBILE_API_MODE: "owner-write" },
+      ...[
+        undefined,
+        "",
+        "*",
+        "test@example.test",
+        production.MOBILE_API_OWNER_ID + ",other",
+      ].map((MOBILE_API_OWNER_ID) => ({ MOBILE_API_OWNER_ID })),
+    ])
+      expect(mobileAccess({ ...configured, ...change })).toEqual({
+        mode: "off",
+      });
+  },
+);
 it("restricts the full test API to the isolated local database", () => {
   expect(mobileAccess(testEnvironment)).toEqual({ mode: "test" });
   for (const change of [

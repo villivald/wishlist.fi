@@ -14,8 +14,14 @@ def require(condition, message):
 
 app = Path(sys.argv[1])
 mode = sys.argv[2]
-require(mode in ("simulator", "device"), "Unexpected owner build type")
-simulator = mode == "simulator"
+entries = {
+    "simulator": b"owner-read-simulator",
+    "simulator-create": b"owner-create-simulator",
+    "device": b"owner-read-device",
+    "device-create": b"owner-create-device",
+}
+require(mode in entries, "Unexpected owner build type")
+simulator = mode.startswith("simulator")
 bundle = "fi.wishlist.mobile.owner" + (".rehearsal" if simulator else "")
 info = plistlib.loads((app / "Info.plist").read_bytes())
 require(info["CFBundleIdentifier"] == bundle, "Wrong application")
@@ -25,8 +31,8 @@ require(not any(k.startswith("Sessions") for k in info), "Unexpected test settin
 for field in ("CFBundleURLTypes", "NSLocalNetworkUsageDescription", "NSBonjourServices", "NSAppTransportSecurity", "NSUserActivityTypes"):
     require(field not in info, "Unexpected networking or link configuration")
 js = (app / "main.jsbundle").read_bytes()
-require(b"wishlist.fi" in js and b"owner-read-" + mode.encode() in js, "Missing owner entry point")
-require(b"owner-read-" + (b"device" if simulator else b"simulator") not in js, "Mixed entry points")
+require(b"wishlist.fi" in js and entries[mode] in js, "Missing owner entry point")
+require(all(marker not in js for key, marker in entries.items() if key != mode), "Mixed entry points")
 require(b"Fixture-only-password!" not in js, "Unexpected test credentials")
 native = (app / info["CFBundleExecutable"]).read_bytes()
 require(b"X-Wishlist-Test" not in native, "Unexpected paired test gateway")

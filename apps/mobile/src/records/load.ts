@@ -39,7 +39,11 @@ export async function loadRecords(get: Get, target: Destination) {
   if (kind === "list") {
     const id = wishlistIdSchema.parse(target.listId);
     const [list, collection] = await Promise.all([
-      read(get, `lists/${id}`, listDetails),
+      get(`lists/${id}`).then(async (response) => ({
+        ...listDetails.parse(await response.json()),
+        canAddOwnerWish:
+          response.headers.get("X-Wishlist-Owner-Create") === "wish",
+      })),
       read(get, `lists/${id}/wishes?page=${page}`, wishesPage),
     ]);
     if (list.id !== id || collection.page !== page)

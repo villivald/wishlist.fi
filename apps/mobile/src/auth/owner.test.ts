@@ -25,16 +25,16 @@ it("rejects other origins for an owner build", () => {
     liveWebsite + "/test",
     liveWebsite + ".example.test",
   ]) {
-    expect(() => createApi(origin, vi.fn(), true)).toThrow(
-      "Unexpected read-only API origin",
+    expect(() => createApi(origin, vi.fn(), "read")).toThrow(
+      "Unexpected owner API origin",
     );
   }
 });
 
 describe.each([
-  [testWebsite, true],
-  [liveWebsite, true],
-  [liveWebsite, false],
+  [testWebsite, "read"],
+  [liveWebsite, "read"],
+  [liveWebsite, undefined],
 ] as const)("owner requests to %s (explicit flag %s)", (origin, flag) => {
   it("allows only the session lifecycle and authenticated record and image reads", async () => {
     const transport = vi
@@ -159,3 +159,83 @@ describe.each([
     });
   });
 });
+
+it.each([testWebsite, liveWebsite])(
+  "adds only private saves and lookup in the creation build at %s",
+  async (origin) => {
+    const listKey = randomUUID(),
+      wishKey = randomUUID();
+    const result = { kind: "wish", ...wish, id: wish.wishId };
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ id: wish.listId }, { status: 201 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ id: wish.wishId }, { status: 201 }),
+      )
+      .mockResolvedValueOnce(Response.json(result));
+    const api = createApi(origin, transport, "create");
+    const input = {
+      title: "Reading",
+      description: "",
+      access: "PRIVATE",
+      reservationsEnabled: false,
+    } as const;
+    const book: Change = {
+      kind: "wish",
+      listId: wish.listId,
+      input: { title: "Book" },
+    };
+    await api.change({ kind: "list", input }, listKey, token, signal);
+    await expect(api.change(book, wishKey, token, signal)).resolves.toEqual(
+      result,
+    );
+    await expect(api.lookup(wishKey, token, signal)).resolves.toEqual(result);
+    expect(
+      transport.mock.calls.map(([url, options]) => [
+        options?.method,
+        url,
+        new Headers(options?.headers).get("idempotency-key"),
+        new Headers(options?.headers).get("authorization"),
+      ]),
+    ).toEqual([
+      ["POST", origin + "/api/v1/lists", listKey, "Bearer " + token],
+      [
+        "POST",
+        origin + "/api/v1/lists/list-1/wishes",
+        wishKey,
+        "Bearer " + token,
+      ],
+      [
+        "GET",
+        origin + "/api/v1/operations/current",
+        wishKey,
+        "Bearer " + token,
+      ],
+    ]);
+    transport.mockClear();
+    const blocked: Change[] = [
+      { kind: "list", input: { ...input, access: "PUBLIC" } },
+      { kind: "list", input: { ...input, access: "HIDDEN" } },
+      { kind: "list", input: { ...input, reservationsEnabled: true } },
+      { kind: "list", input: { ...input, theme: "cosmic" } },
+      { kind: "reserve", ...wish },
+      { kind: "cancel", ...wish, reservationId: "reservation" },
+    ];
+    for (const action of [
+      ...blocked.map((change) =>
+        api.change(change, randomUUID(), token, signal),
+      ),
+      api.change(book, wishKey, "", signal),
+      api.lookup(wishKey, "", signal),
+      api.suggest(wish.listId, "https://example.test/book", token, signal),
+      api.submit("registration", {}, signal),
+      api.googleOptions(signal),
+      api.appleOptions(signal),
+      api.records({ kind: "lists", page: 1 }, undefined, signal),
+    ])
+      await expect(action).rejects.toMatchObject({ code: "unavailable" });
+    expect(transport).not.toHaveBeenCalled();
+  },
+);

@@ -74,7 +74,7 @@ async function interruptedReservation() {
 export async function simulatorCheck(
   run: string,
   steps: Record<string, () => Promise<void>>,
-  mode: "cross-device" | "links" = "cross-device",
+  mode: "cross-device" | "links" | "owner-create" = "cross-device",
 ) {
   const queue = Object.entries(steps);
   const device = readFileSync(".local/mobile/step-6-2/device", "utf8").trim();

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { POST as appleExchange } from "@/app/api/v1/apple/exchange/route";
 import { GET as apple } from "@/app/api/v1/apple/route";
@@ -28,6 +28,7 @@ import { POST as login } from "@/app/api/v1/sessions/route";
 import { POST as resend } from "@/app/api/v1/verification/resend/route";
 import { POST as verify } from "@/app/api/v1/verification/route";
 import { authenticate } from "@/features/auth/service/accounts";
+import * as mediaService from "@/features/media/service/media";
 import { hashPassword } from "@/features/password/utils/hash-and-verify";
 import { readMyWishlists } from "@/features/wishlist/service/lists";
 import { createSession, validateSession } from "@/lib/lucia";
@@ -36,6 +37,7 @@ import { signInResponse } from "@/mobile-api/v1/contracts";
 import { generateRandomToken } from "@/utils/crypto";
 import { assertTestDatabase } from "../e2e/environment";
 
+vi.mock("@/i18n/server-navigation", () => ({ revalidatePath: vi.fn() }));
 assertTestDatabase(process.env);
 const password = "Local-fixture-password!";
 const fixture = () => {
@@ -79,7 +81,9 @@ beforeAll(async () => {
 });
 afterEach(() => vi.unstubAllEnvs());
 afterAll(async () => {
-  await prisma.wishlist.deleteMany({ where: { id: listId } });
+  await prisma.wishlist.deleteMany({
+    where: { owner: { email: { in: [owner.email, other.email] } } },
+  });
   await prisma.user.deleteMany({
     where: { email: { in: [owner.email, other.email] } },
   });
@@ -110,7 +114,7 @@ async function ownerLogin() {
   expect(response.status).toBe(201);
   return signInResponse.parse(await response.json()).token;
 }
-async function closedRoutes(token: string) {
+async function closedRoutes(token: string, creation = false) {
   const post = () => request(token, "POST", {});
   for (const result of [
     challenge(request()),
@@ -125,9 +129,9 @@ async function closedRoutes(token: string) {
     register(post()),
     resend(post()),
     verify(post()),
-    lookup(request(token)),
-    addList(post()),
-    addWish(post(), context),
+    ...(creation
+      ? []
+      : [lookup(request(token)), addList(post()), addWish(post(), context)]),
     suggest(post()),
     reserve(post(), context),
     cancel(request(token, "DELETE"), context),
@@ -255,3 +259,220 @@ it("revokes pilot access without clearing browser sessions or another account's 
     otherId,
   );
 });
+
+const privateList = {
+  title: "Private trial",
+  description: "",
+  access: "PRIVATE",
+  reservationsEnabled: false,
+};
+function keyed(token: string, body?: unknown, key: string = randomUUID()) {
+  const req = request(token, body ? "POST" : "GET", body);
+  req.headers.set("idempotency-key", key);
+  return req;
+}
+it("keeps every other action closed and requires a verified owner and Premium for private creation", async () => {
+  pilot();
+  vi.stubEnv("MOBILE_API_MODE", "owner-create");
+  const count = () =>
+    prisma.mobileOperation.count({ where: { userId: ownerId } });
+  const before = await count();
+  expect((await signin(other.email)).status).toBe(401);
+  const token = await ownerLogin();
+  await closedRoutes(token, true);
+  for (const disallowed of ["", visitorToken]) {
+    expect((await addList(keyed(disallowed, privateList))).status).toBe(401);
+    expect((await addWish(keyed(disallowed, {}), context)).status).toBe(401);
+    expect((await lookup(keyed(disallowed))).status).toBe(401);
+  }
+  const alias = keyed(token, privateList);
+  alias.headers.set("host", "alternate.example.test");
+  expect((await addList(alias)).status).toBe(404);
+  for (const change of [
+    { access: "PUBLIC" },
+    { access: "HIDDEN" },
+    { reservationsEnabled: true },
+    { theme: "botanical" },
+  ]) {
+    expect(
+      (await addList(keyed(token, { ...privateList, ...change }))).status,
+    ).toBe(400);
+  }
+  expect((await addList(keyed(token, privateList))).status).toBe(403);
+  expect(await count()).toBe(before);
+});
+
+it("limits new wishes to a fresh, unshared mobile list and keeps both saves recoverable", async () => {
+  pilot();
+  vi.stubEnv("MOBILE_API_MODE", "owner-create");
+  const token = await ownerLogin();
+  const expiresAt = new Date(Date.now() + 3600000);
+  const grant = await prisma.premiumGrant.create({
+    data: { userId: ownerId, startsAt: new Date(Date.now() - 1000), expiresAt },
+  });
+  try {
+    const listKey = randomUUID(),
+      wishKey = randomUUID();
+    const create = () => addList(keyed(token, privateList, listKey));
+    const response = await create();
+    expect(response.status).toBe(201);
+    const { id } = (await response.json()) as { id: string };
+    expect(await (await create()).json()).toEqual({ id });
+    const target = { params: Promise.resolve({ listId: id }) };
+    const hint = async () =>
+      (await list(request(token), target)).headers.get(
+        "X-Wishlist-Owner-Create",
+      );
+    expect(await hint()).toBe("wish");
+    const data = { title: "Lamp", price: "0", currency: "EUR" };
+    const save = (key?: string) => addWish(keyed(token, data, key), target);
+    const first = await save(wishKey);
+    expect(first.status).toBe(201);
+    const result = await first.json();
+    expect(await (await save(wishKey)).json()).toEqual(result);
+    for (const [key, kind] of [
+      [listKey, "list"],
+      [wishKey, "wish"],
+    ] as const) {
+      const receipt = await lookup(keyed(token, undefined, key));
+      expect(await receipt.json()).toMatchObject({ kind, listId: id });
+    }
+    const original = await prisma.wishlist.findUniqueOrThrow({
+      where: { id },
+      include: { wishes: true },
+    });
+    expect(original).toMatchObject({
+      ownerId,
+      visibility: "PRIVATE",
+      publication: "PUBLISHED",
+      reservationsEnabled: false,
+      wishes: [{ authorId: ownerId, priceMinor: 0 }],
+    });
+    vi.stubEnv("MOBILE_API_MODE", "owner-read");
+    expect(await hint()).toBeNull();
+    expect((await save()).status).toBe(404);
+    expect((await lookup(keyed(token, undefined, listKey))).status).toBe(404);
+    vi.stubEnv("MOBILE_API_MODE", "owner-create");
+    const existing = await prisma.wishlist.create({
+      data: {
+        ownerId,
+        title: privateList.title,
+        visibility: "PRIVATE",
+        reservationsEnabled: false,
+        memberships: { create: { userId: ownerId, role: "ADMIN" } },
+      },
+    });
+    expect(
+      (
+        await addWish(keyed(token, data), {
+          params: Promise.resolve({ listId: existing.id }),
+        })
+      ).status,
+    ).toBe(404);
+    const denied = async () => {
+      expect(await hint()).toBeNull();
+      expect((await save()).status).toBe(404);
+    };
+    for (const change of [
+      { visibility: "PUBLIC" },
+      { publication: "DRAFT" },
+      { reservationsEnabled: true },
+      {
+        ownerId: otherId,
+        memberships: { create: { userId: otherId, role: "ADMIN" } },
+      },
+      { memberships: { create: { userId: otherId, role: "MEMBER" } } },
+      {
+        guestLinks: {
+          create: {
+            label: "Guest",
+            tokenHash: randomBytes(32).toString("hex"),
+            expiresAt,
+          },
+        },
+      },
+      {
+        invitations: {
+          create: {
+            inviterId: ownerId,
+            email: other.email,
+            role: "MEMBER",
+            expiresAt,
+            sentAt: new Date(),
+          },
+        },
+      },
+    ] as const) {
+      await prisma.wishlist.update({ where: { id }, data: change });
+      await denied();
+      await prisma.wishlist.update({
+        where: { id },
+        data: {
+          ownerId,
+          visibility: "PRIVATE",
+          publication: "PUBLISHED",
+          reservationsEnabled: false,
+          memberships: { deleteMany: { userId: otherId } },
+          guestLinks: { deleteMany: {} },
+          invitations: { deleteMany: {} },
+        },
+      });
+    }
+    expect(await hint()).toBe("wish");
+    await checkSharingDuringUpload(token, id);
+    await prisma.mobileOperation.update({
+      where: { userId_key: { userId: ownerId, key: listKey } },
+      data: { expiresAt: new Date(0) },
+    });
+    await denied();
+    expect(await prisma.wish.count({ where: { wishlistId: id } })).toBe(1);
+    expect(
+      await prisma.mobileOperation.count({ where: { userId: ownerId } }),
+    ).toBe(2);
+  } finally {
+    await prisma.premiumGrant.delete({ where: { id: grant.id } });
+  }
+});
+
+// Simulate a web change after upload authorization, before attaching the image.
+// No files leave this test process.
+async function checkSharingDuringUpload(token: string, listId: string) {
+  const stage = vi
+    .spyOn(mediaService, "stageImage")
+    .mockImplementation(async () => {
+      await prisma.wishlist.update({
+        where: { id: listId },
+        data: { visibility: "PUBLIC" },
+      });
+      return randomUUID();
+    });
+  const upload = () => {
+    const data = new FormData();
+    data.set("wish", JSON.stringify({ title: "Lamp with photo" }));
+    data.set("alt", "Lamp");
+    data.set("image", new Blob(["fixture"]), "lamp.png");
+    return addWish(
+      new Request("https://localhost/api/v1/test", {
+        method: "POST",
+        headers: {
+          host: "wishlist.fi",
+          authorization: `Bearer ${token}`,
+          "idempotency-key": randomUUID(),
+        },
+        body: data,
+      }),
+      { params: Promise.resolve({ listId }) },
+    );
+  };
+  try {
+    expect((await upload()).status).toBe(404);
+    expect((await upload()).status).toBe(404);
+    expect(stage).toHaveBeenCalledTimes(1);
+  } finally {
+    stage.mockRestore();
+    await prisma.wishlist.update({
+      where: { id: listId },
+      data: { visibility: "PRIVATE" },
+    });
+  }
+}

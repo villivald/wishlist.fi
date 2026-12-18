@@ -8,10 +8,21 @@ import { liveWebsite, testWebsite } from "./records/links";
 // change the server. No router, prototype or incoming links in this build.
 export function registerOwner({
   origin,
+  mode,
   testID,
 }:
-  | { origin: typeof liveWebsite; testID: "owner-read-device" }
-  | { origin: typeof testWebsite; testID: "owner-read-simulator" }) {
+  | { origin: typeof liveWebsite; mode: "read"; testID: "owner-read-device" }
+  | {
+      origin: typeof liveWebsite;
+      mode: "create";
+      testID: "owner-create-device";
+    }
+  | { origin: typeof testWebsite; mode: "read"; testID: "owner-read-simulator" }
+  | {
+      origin: typeof testWebsite;
+      mode: "create";
+      testID: "owner-create-simulator";
+    }) {
   function WishlistOwner() {
     const [loaded, error] = useFonts({
       Fraunces: require("../../../src/assets/fonts/Fraunces-Variable.ttf"),
@@ -21,7 +32,7 @@ export function registerOwner({
     if (!loaded) return null;
     return (
       <SafeAreaProvider testID={testID}>
-        <ConnectedApp origin={origin} ownerRead />
+        <ConnectedApp origin={origin} ownerMode={mode} />
       </SafeAreaProvider>
     );
   }

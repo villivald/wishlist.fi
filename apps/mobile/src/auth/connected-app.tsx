@@ -37,7 +37,7 @@ import {
 import { promptForLink } from "../records/share";
 import { Visitor } from "../records/visitor";
 import { Workspace } from "../records/workspace";
-import { createApi, type Action, type Failure } from "./api";
+import { createApi, type Action, type Failure, type OwnerMode } from "./api";
 import { AppleAction } from "./apple-action";
 import { GoogleAction } from "./google-action";
 import { Challenge } from "./challenge";
@@ -53,12 +53,12 @@ const actions = {
 
 export function ConnectedApp({
   origin,
-  ownerRead = false,
+  ownerMode,
 }: {
   origin: string;
-  ownerRead?: boolean;
+  ownerMode?: OwnerMode;
 }) {
-  if (origin === liveWebsite && !ownerRead)
+  if (origin === liveWebsite && !ownerMode)
     throw new Error("Use the dedicated owner build");
   const [state, setState] = useState<State>({ status: "checking" });
   // Keep the draft mounted, hidden, during a brief session check. Credentials
@@ -69,10 +69,10 @@ export function ConnectedApp({
   const [arrival, setArrival] = useState<
     Arrival & { authenticate?: boolean }
   >();
-  const [api] = useState(() => createApi(origin, expoFetch, ownerRead));
+  const [api] = useState(() => createApi(origin, expoFetch, ownerMode));
   useEffect(
-    () => (ownerRead ? undefined : listenForLinks(setArrival)),
-    [ownerRead],
+    () => (ownerMode ? undefined : listenForLinks(setArrival)),
+    [ownerMode],
   );
   const [controller] = useState(() =>
     deviceSession(api, credentials(origin), (next) => {
@@ -136,7 +136,7 @@ export function ConnectedApp({
   const account = (
     <AccountScreen
       key={state.status}
-      ownerRead={ownerRead}
+      ownerMode={ownerMode}
       dismissLink={arrival && !user?.emailVerified ? dismiss : undefined}
       {...{ origin, state, controller, locale, setLocale, visible }}
     />
@@ -165,7 +165,7 @@ export function ConnectedApp({
             visible,
             checking,
           }}
-          ownerRead={ownerRead}
+          ownerMode={ownerMode}
           arrival={arrival}
           consumeLink={dismiss}
           busy={!!state.busy}
@@ -200,7 +200,7 @@ function useFormDraft() {
 }
 
 function AccountScreen({
-  ownerRead,
+  ownerMode,
   dismissLink,
   origin,
   state,
@@ -211,7 +211,7 @@ function AccountScreen({
 }: {
   origin: string;
   state: State;
-  ownerRead: boolean;
+  ownerMode?: OwnerMode;
   dismissLink?: () => void;
   controller: ReturnType<typeof deviceSession>;
   locale: Locale;
@@ -285,7 +285,7 @@ function AccountScreen({
           ? t("Connecting Google was canceled. You can try again.")
           : t("Google sign-in was canceled. You can try again or use email.");
       case "not_found":
-        return ownerRead
+        return ownerMode
           ? tr(
               "Mobile access is unavailable. You can still use wishlist.fi in Safari.",
               "Mobiilikäyttö ei ole saatavilla. Voit silti käyttää wishlist.fi-sivustoa Safarissa.",
@@ -531,9 +531,14 @@ function AccountScreen({
             )}
           </View>
           <Text style={[styles.text, styles.note, { color: c.muted }]}>
-            {ownerRead
+            {ownerMode
               ? origin === liveWebsite
-                ? tr("wishlist.fi · Read only", "wishlist.fi · Vain luku")
+                ? ownerMode === "read"
+                  ? tr("wishlist.fi · Read only", "wishlist.fi · Vain luku")
+                  : tr(
+                      "wishlist.fi · Private lists",
+                      "wishlist.fi · Yksityiset listat",
+                    )
                 : tr(
                     "Rehearsal · Test accounts only",
                     "Harjoitus · Vain testitileille",
@@ -682,7 +687,7 @@ function AccountScreen({
                         true,
                         busy || waiting(form),
                       )}
-                      {!ownerRead && !session && form !== "recovery" && (
+                      {!ownerMode && !session && form !== "recovery" && (
                         <>
                           <AppleAction
                             controller={controller}
@@ -696,7 +701,7 @@ function AccountScreen({
                           />
                         </>
                       )}
-                      {ownerRead ? null : session ? (
+                      {ownerMode ? null : session ? (
                         button(
                           actionLabel(
                             "verification/resend",
@@ -733,7 +738,7 @@ function AccountScreen({
                   )}
                 </>
               )}
-              {!ownerRead && session?.user.emailVerified && (
+              {!ownerMode && session?.user.emailVerified && (
                 <>
                   {[AppleAction, GoogleAction].map((Provider) => (
                     <Provider
@@ -755,7 +760,7 @@ function AccountScreen({
                   {feedback}
                 </>
               )}
-              {!ownerRead &&
+              {!ownerMode &&
                 website(origin) !== liveWebsite &&
                 !dismissLink &&
                 (session?.user.emailVerified || form === "sessions") &&
