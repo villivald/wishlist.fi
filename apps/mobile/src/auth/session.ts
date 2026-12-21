@@ -1,5 +1,6 @@
+import type { Locale } from "@/i18n/config";
 import type { Change } from "../records/changes";
-import type { Artwork, Destination } from "../records/load";
+import type { Artwork, ReadTarget } from "../records/load";
 import {
   RequestError,
   type Action,
@@ -65,7 +66,21 @@ export function deviceSession(
             return;
           }
           update({ status: "signedOut", notice: code });
-        } else if (state.status === "checking" || code === "storage") {
+        } else if (
+          action === "password" &&
+          code !== "rate_limited" &&
+          code !== "incorrect_password" &&
+          code !== "invalid_request" &&
+          code !== "storage"
+        ) {
+          // A lost response can mean the old session is already revoked.
+          // Hide private screens and check the saved session before continuing.
+          update({ status: "locked", notice: "password_uncertain" });
+        } else if (
+          state.status === "checking" ||
+          code === "storage" ||
+          code === "provider_uncertain"
+        ) {
           update({ status: "locked", notice: code });
         } else {
           update({
@@ -110,14 +125,28 @@ export function deviceSession(
     const authorized =
       path === "verification" ||
       path === "verification/resend" ||
-      path === "password-setup";
-    if (path === "password-setup" && !state.session?.user.emailVerified)
+      path === "password-setup" ||
+      path === "password";
+    if (
+      (path === "password-setup" || path === "password") &&
+      !state.session?.user.emailVerified
+    )
       return pending;
     if (authorized !== Boolean(token)) return pending;
     update({ ...state, busy: true, notice: undefined });
     return run(async (signal) => {
       const result = await api.submit(path, input, signal, token ?? undefined);
       if (signal.aborted) throw new RequestError("connection");
+      if (path === "password") {
+        if (
+          !result?.user.emailVerified ||
+          result.user.id !== state.session?.user.id ||
+          result.token === token
+        )
+          throw new RequestError("connection");
+        await save(result, signal, "password_changed");
+        return;
+      }
       if (!result) {
         update({
           ...state,
@@ -136,6 +165,7 @@ export function deviceSession(
   async function save(
     result: Session & { token: string },
     signal: AbortSignal,
+    notice?: Failure,
   ) {
     const { token: issued, ...session } = result;
     token = issued;
@@ -146,24 +176,19 @@ export function deviceSession(
       throw new RequestError("storage");
     }
     if (signal.aborted) throw new RequestError("storage");
-    update({ status: "signedIn", session });
+    update({ status: "signedIn", session, notice });
+  }
+  async function providerOptions<T>(
+    request: (signal: AbortSignal, credential?: string) => Promise<T>,
+    signal: AbortSignal,
+  ) {
+    return token
+      ? authorizedRequest(signal, (key) => request(signal, key))
+      : request(signal);
   }
   async function googleOptions(clientId: string, signal: AbortSignal) {
     const original = token;
-    const options = await api
-      .googleOptions(signal, original ?? undefined)
-      .catch((error: unknown) => {
-        if (
-          error instanceof RequestError &&
-          error.code === "session_required" &&
-          original &&
-          token === original &&
-          !signal.aborted &&
-          !state.busy
-        )
-          void restore();
-        throw error;
-      });
+    const options = await providerOptions(api.googleOptions, signal);
     if (
       signal.aborted ||
       token !== original ||
@@ -175,7 +200,7 @@ export function deviceSession(
   }
   async function appleOptions(signal: AbortSignal) {
     const original = token;
-    const action = await api.appleOptions(signal, original ?? undefined);
+    const action = await providerOptions(api.appleOptions, signal);
     if (
       signal.aborted ||
       original !== token ||
@@ -184,9 +209,11 @@ export function deviceSession(
       return "none";
     return action;
   }
-  function providerLogin(
+  function providerLogin<Proof>(
     connect: boolean,
-    authorize: (
+    authorize: (signal: AbortSignal, original?: string) => Promise<Proof>,
+    exchange: (
+      proof: Proof,
       signal: AbortSignal,
       original?: string,
     ) => Promise<Session & { token: string }>,
@@ -201,10 +228,35 @@ export function deviceSession(
     )
       return pending;
     const original = token ?? undefined;
+    const userId = state.session?.user.id;
     update({ ...state, busy: true, notice: undefined });
     return run(
       async (signal) => {
-        const result = await authorize(signal, original);
+        const proof = await authorize(signal, original);
+        if (signal.aborted) throw new RequestError("connection");
+        // Only the exchange can rotate the session. A canceled chooser is safe
+        // to retry, but a lost exchange reply must be reconciled first.
+        const result = await exchange(proof, signal, original).catch(
+          (error: unknown) => {
+            if (
+              connect &&
+              (!(error instanceof RequestError) ||
+                error.code === "connection" ||
+                error.code === "server_error")
+            )
+              throw new RequestError("provider_uncertain");
+            throw error;
+          },
+        );
+        if (
+          connect &&
+          (signal.aborted ||
+            token !== original ||
+            !result?.user.emailVerified ||
+            result.user.id !== userId ||
+            result.token === original)
+        )
+          throw new RequestError("provider_uncertain");
         if (signal.aborted) throw new RequestError("connection");
         await save(result, signal);
       },
@@ -221,10 +273,9 @@ export function deviceSession(
       async (signal, original) => {
         const flow = await api.googleStart(input, signal, original);
         if (signal.aborted) throw new RequestError("connection");
-        const proof = await authorizeGoogle(flow, clientId, signal);
-        if (signal.aborted) throw new RequestError("connection");
-        return api.googleExchange(proof, signal, original);
+        return authorizeGoogle(flow, clientId, signal);
       },
+      api.googleExchange,
       600000,
     );
   }
@@ -234,10 +285,9 @@ export function deviceSession(
       async (signal, original) => {
         const flow = await api.appleStart(input, signal, original);
         if (signal.aborted) throw new RequestError("connection");
-        const proof = await authorizeApple(flow, signal);
-        if (signal.aborted) throw new RequestError("connection");
-        return api.appleExchange(proof, signal, original);
+        return authorizeApple(flow, signal);
       },
+      api.appleExchange,
       300000,
     );
   }
@@ -270,6 +320,19 @@ export function deviceSession(
         void restore();
       throw error;
     }
+  }
+  function reflectUsername(username: string) {
+    const { session } = state;
+    if (
+      state.status !== "signedIn" ||
+      !session ||
+      session.user.username === username
+    )
+      return;
+    update({
+      ...state,
+      session: { ...session, user: { ...session.user, username } },
+    });
   }
   function signOut() {
     if (clearing) return pending;
@@ -312,8 +375,55 @@ export function deviceSession(
       authorizedRequest(signal, (token) =>
         api.suggest(listId, url, token, signal),
       ),
-    records: (target: Destination, signal: AbortSignal) =>
-      authorizedRequest(signal, (key) => api.records(target, key, signal)),
+    passwordAction: (signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.passwordAction(key, signal)),
+    async emailLanguage(signal: AbortSignal, choice?: Locale) {
+      const locale = await authorizedRequest(signal, async (key) => {
+        if (!choice) return (await api.read(key, signal)).user.locale;
+        await api.saveEmailLanguage(choice, key, signal);
+        return choice;
+      });
+      const { session } = state;
+      if (signal.aborted || state.status !== "signedIn" || !session)
+        throw new RequestError("connection");
+      if (session.user.locale !== locale)
+        update({
+          ...state,
+          session: { ...session, user: { ...session.user, locale } },
+        });
+      return locale;
+    },
+    postingRules: (accept: boolean, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.postingRules(accept, key, signal)),
+    blocks: (after: string | undefined, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.blocks(after, key, signal)),
+    changeBlock: (
+      input: Parameters<typeof api.changeBlock>[0],
+      signal: AbortSignal,
+    ) =>
+      authorizedRequest(signal, (key) => api.changeBlock(input, key, signal)),
+    report: (input: Parameters<typeof api.report>[0], signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.report(input, key, signal)),
+    async saveProfile(
+      input: Parameters<typeof api.saveProfile>[0],
+      signal: AbortSignal,
+    ) {
+      await authorizedRequest(signal, (key) =>
+        api.saveProfile(input, key, signal),
+      );
+      if (!signal.aborted) reflectUsername(input.username);
+    },
+    async profile(signal: AbortSignal) {
+      const latest = await authorizedRequest(signal, (key) =>
+        api.profile(key, signal),
+      );
+      if (!signal.aborted) reflectUsername(latest.username);
+      return latest;
+    },
+    records: (target: ReadTarget, signal: AbortSignal, locale?: Locale) =>
+      authorizedRequest(signal, (key) =>
+        api.records(target, key, signal, locale),
+      ),
     artwork: (source: Artwork, size: number, signal: AbortSignal) =>
       authorizedRequest(signal, (key) =>
         api.artwork(source, size, key, signal),

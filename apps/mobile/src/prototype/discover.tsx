@@ -1,8 +1,9 @@
+import { PickRows } from "../picks";
 import { Image } from "expo-image";
 import { useState } from "react";
-import { View, Pressable, useWindowDimensions } from "react-native";
+import { View, Pressable } from "react-native";
 import { homeExamples } from "@/components/home/home-examples";
-import { Card, Grid } from "./collections";
+import { Card, Grid } from "../cards";
 import {
   catalog,
   initialFilters,
@@ -66,54 +67,29 @@ export function SaveToggle({ category }: { category: Category }) {
   );
 }
 export function Picks({ compact = false }: { compact?: boolean }) {
-  const { s, tr, go, c } = useDemo();
+  const { s, go } = useDemo();
   const { picks } = useCatalog();
-  const { width, fontScale } = useWindowDimensions();
-  const row = compact && width / fontScale >= 355;
   return (
-    <View style={{ gap: 8 }}>
-      <Label kind={compact ? "bold" : "title"}>
-        {tr("Picked by Wishlist", "Wishlistin valinnat")}
-      </Label>
-      <View style={{ flexDirection: row ? "row" : "column", gap: 8 }}>
-        {picks.map((pick, i) => (
-          <Pressable
-            accessibilityRole="button"
-            key={pick.id}
-            accessibilityLabel={
-              compact ? pick.name : `${pick.name}, ${pick.intro}`
-            }
-            onPress={() => go("publicList", selectItem(s, "lists", pick.id))}
-            style={({ pressed }) => [
-              styles.split,
-              {
-                padding: compact ? 6 : 10,
-                gap: 7,
-                borderRadius: 13,
-                minHeight: 44,
-                backgroundColor: c.tones[i],
-                opacity: pressed ? 0.65 : 1,
-              },
-              row && { flex: 1 },
-            ]}
-          >
-            <Image
-              source={art[pick.art]}
-              accessible={false}
-              style={{
-                width: compact ? 32 : 62,
-                aspectRatio: 1,
-                borderRadius: 9,
-              }}
-            />
-            <View style={styles.copy}>
-              <Label kind={compact ? "bold" : "title"}>{pick.name}</Label>
-              {!compact && <Label kind="note">{pick.intro}</Label>}
-            </View>
-          </Pressable>
-        ))}
-      </View>
-    </View>
+    <PickRows
+      compact={compact}
+      picks={picks.map((pick) => ({
+        id: pick.id,
+        name: pick.name,
+        intro: pick.intro,
+        media: (
+          <Image
+            source={art[pick.art]}
+            accessible={false}
+            style={{
+              width: compact ? 32 : 62,
+              aspectRatio: 1,
+              borderRadius: 9,
+            }}
+          />
+        ),
+        open: () => go("publicList", selectItem(s, "lists", pick.id)),
+      }))}
+    />
   );
 }
 function FilterEditor({ scope }: { scope: Scope }) {

@@ -32,8 +32,9 @@ export function saves(
     clear: () => void;
   },
   newKey: () => string,
-  render: (state: SaveState) => void,
+  initialRender: (state: SaveState) => void,
 ) {
+  let render = initialRender;
   let pending: Handle | null = null;
   let draft: Change | undefined;
   let active: AbortController | undefined;
@@ -154,6 +155,9 @@ export function saves(
     }
   }
   return {
+    setListener(listener: typeof render) {
+      render = listener;
+    },
     restore() {
       try {
         pending = store.load(origin, userId);

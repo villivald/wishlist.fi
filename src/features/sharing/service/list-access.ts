@@ -1,3 +1,4 @@
+import { checkPublication } from "@/features/moderation/service/posting";
 import { requirePremium } from "@/features/premium/service/entitlements";
 import { listAccess } from "@/features/wishlist/list-access";
 import { endListReservations } from "@/features/wishlist/service/reservation-review";
@@ -21,6 +22,11 @@ export const setListAccess = async (
       );
     if (data.access === "PRIVATE" && list.visibility !== "PRIVATE")
       await requirePremium(list.ownerId!, tx);
+    if (
+      (data.access === "PUBLIC" && listAccess(list) !== "PUBLIC") ||
+      (data.access === "PRIVATE" && list.publication === "DRAFT")
+    )
+      await checkPublication(tx, userId, listId, data.access);
     const endedReservations =
       data.access === "HIDDEN"
         ? await endListReservations(tx, listId, data.confirmedReservationIds)

@@ -8,6 +8,12 @@ import {
 } from "@/features/auth/service/security";
 import { detachBilling } from "@/features/billing/service/accounts";
 import { syncBillingAccount } from "@/features/billing/service/sync";
+import { attachStagedImage, detachImage } from "@/features/media/service/media";
+import {
+  checkImages,
+  checkPosting,
+  imageFields,
+} from "@/features/moderation/service/posting";
 import { verifyPasswordHash } from "@/features/password/utils/hash-and-verify";
 import { requirePremium } from "@/features/premium/service/entitlements";
 import { lockWishlist } from "@/features/wishlist/service/lock";
@@ -59,20 +65,81 @@ export const updateProfile = async (
   userId: string,
   sessionId: string,
   input: unknown,
+  expected?: {
+    username: string;
+    name: string | null;
+    description: string | null;
+    settings?: {
+      previousImageId: string | null;
+      previousShowPremiumBadge: boolean;
+      // undefined keeps the existing image, null removes it. Only a
+      // server-staged upload may supply a replacement ID.
+      replacement?: string | null;
+    };
+  },
 ) => {
   const data = profileSchema.parse(input);
   await consumeRateLimit("profile-change", userId, 30, 60 * 60 * 1000);
 
   try {
-    await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
       await lockUser(tx, userId);
       await currentAccount(tx, userId, sessionId);
       const current = await tx.user.findUniqueOrThrow({
         where: { id: userId },
-        select: { showPremiumBadge: true },
+        select: {
+          showPremiumBadge: true,
+          image: { select: { id: true, ...imageFields } },
+          username: true,
+          name: true,
+          description: true,
+        },
       });
+      // Compare under the same lock as the update. A previous attempt may
+      // have committed even if the device never received its response.
+      const settings = expected?.settings;
+      if (expected) {
+        const imageId = current.image?.id ?? null;
+        if (
+          current.username === data.username &&
+          current.name === (data.name || null) &&
+          current.description === (data.description || null) &&
+          (data.showPremiumBadge === undefined ||
+            current.showPremiumBadge === data.showPremiumBadge) &&
+          (!settings ||
+            imageId ===
+              (settings.replacement === undefined
+                ? settings.previousImageId
+                : settings.replacement))
+        )
+          return "unchanged" as const;
+        if (
+          current.username !== expected.username ||
+          current.name !== expected.name ||
+          current.description !== expected.description ||
+          (settings &&
+            (current.showPremiumBadge !== settings.previousShowPremiumBadge ||
+              imageId !== settings.previousImageId))
+        )
+          return "stale" as const;
+      }
+      await checkPosting(tx, userId, {
+        ...data,
+        username: data.username ?? current.username,
+      });
+      if (settings?.replacement === undefined && current.image)
+        await checkImages(tx, [current.image]);
       if (data.showPremiumBadge && !current.showPremiumBadge)
         await requirePremium(userId, tx);
+      if (settings?.replacement === null)
+        await detachImage(tx, userId, { kind: "avatar" });
+      else if (settings?.replacement)
+        await attachStagedImage(
+          tx,
+          userId,
+          { kind: "avatar" },
+          settings.replacement,
+        );
       await tx.user.update({
         where: { id: userId },
         data: {

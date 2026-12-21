@@ -353,14 +353,21 @@ export const finishGoogleSignIn = async (
           !hasRecentGoogleConfirmation(flow.passwordConfirmedAt ?? null)
         )
           throw new GoogleAuthError();
-        if (!linked)
-          await tx.authIdentity.create({
-            data: {
-              provider: "google",
-              subject: identity.subject,
-              userId: user.id,
-            },
-          });
+        // Another device can finish linking while the chooser is open.
+        if (
+          linked ||
+          (await tx.authIdentity.count({
+            where: { userId: user.id, provider: "google" },
+          }))
+        )
+          throw new GoogleAuthError();
+        await tx.authIdentity.create({
+          data: {
+            provider: "google",
+            subject: identity.subject,
+            userId: user.id,
+          },
+        });
       }
     } else if (linked) {
       await lockUser(tx, linked.userId);
@@ -432,10 +439,17 @@ export const finishGoogleSignIn = async (
         where: { id: session.id },
         data: { googleReauthenticatedAt: new Date() },
       });
-    if (flow.sessionId)
-      await tx.session.deleteMany({
-        where: { id: flow.sessionId, channel },
+    if (flow.sessionId) {
+      const replaced = await tx.session.deleteMany({
+        where: {
+          id: flow.sessionId,
+          channel,
+          userId: user.id,
+          expiresAt: { gt: new Date() },
+        },
       });
+      if (replaced.count !== 1) throw new GoogleAuthError();
+    }
     return {
       user,
       session,

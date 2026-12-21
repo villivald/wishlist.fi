@@ -8,6 +8,7 @@ import {
 import { ActionForm } from "@/components/form/action-form";
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
+import { PostingRules } from "@/features/moderation/components/posting-rules";
 import { submitWishTransfer } from "@/features/wish/actions/manage-wish";
 import picker from "@/features/wish/components/destinations.module.css";
 import {
@@ -52,7 +53,7 @@ export default async function TransferWishPage({
     getText(),
   ]);
   const wish = await readWish(listId, wishId, user.id, moving);
-  if (!wish) notFound();
+  if (!wish || (!moving && !wish.canInteract)) notFound();
 
   const blocked = moving && wish.isReserved;
   const destinations = blocked
@@ -64,6 +65,7 @@ export default async function TransferWishPage({
   return (
     <section className={styles.editor}>
       <h1>{label}</h1>
+      <PostingRules userId={user.id} />
       <p className={styles.description}>
         {moving
           ? t("Move “{title}” from {list} to another list you manage.", {

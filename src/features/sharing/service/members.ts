@@ -1,4 +1,6 @@
 import { consumeRateLimit } from "@/features/auth/service/security";
+import { contactableBy } from "@/features/moderation/service/contact";
+import { checkPublication } from "@/features/moderation/service/posting";
 import { requirePremium } from "@/features/premium/service/entitlements";
 import { prisma } from "@/lib/prisma";
 import { lockSharing, requireAdmin, SharingError } from "./access";
@@ -17,6 +19,12 @@ export const setVisibility = async (
     if (visibility === "PRIVATE" && list.visibility !== "PRIVATE") {
       await requirePremium(list.ownerId!, tx);
     }
+    if (
+      visibility === "PUBLIC" &&
+      list.visibility === "PRIVATE" &&
+      list.publication === "PUBLISHED"
+    )
+      await checkPublication(tx, userId, listId, visibility);
     // Database lifecycle triggers end reservations only for people losing access.
     await tx.wishlist.update({ where: { id: listId }, data: { visibility } });
   });
@@ -117,12 +125,33 @@ export const transferOwnership = async (
         wishlistId: listId,
         role: "ADMIN",
         userId: { not: userId },
-        user: { emailVerified: true },
+        user: { emailVerified: true, ...contactableBy(userId) },
       },
     });
     if (!member) {
       throw new SharingError("Choose another current admin as the new owner.");
     }
+    // A previous admin's pending invitations now represent the new owner.
+    const unavailable = await tx.user.findMany({
+      where: { NOT: contactableBy(member.userId) },
+      select: { id: true, email: true },
+    });
+    if (unavailable.length)
+      await tx.invitation.updateMany({
+        where: {
+          wishlistId: listId,
+          revokedAt: null,
+          acceptedAt: null,
+          OR: [
+            { recipientId: { in: unavailable.map((person) => person.id) } },
+            {
+              recipientId: null,
+              email: { in: unavailable.map((person) => person.email) },
+            },
+          ],
+        },
+        data: { revokedAt: new Date() },
+      });
     await tx.wishlist.update({
       where: { id: listId },
       data: { ownerId: member.userId },

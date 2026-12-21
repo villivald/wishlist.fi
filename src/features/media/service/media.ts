@@ -1,6 +1,13 @@
 import { cache } from "react";
 import { consumeRateLimit, lockUser } from "@/features/auth/service/security";
-import { publicOwners } from "@/features/discovery/service/access";
+import { visibleOwners } from "@/features/discovery/service/access";
+import {
+  checkImages,
+  checkText,
+  imageFields,
+  imageHash,
+  requireAcceptance,
+} from "@/features/moderation/service/posting";
 import { readableWishes } from "@/features/wish/service/access";
 import { readableLists } from "@/features/wishlist/service/access";
 import { lockManagedWishlist } from "@/features/wishlist/service/lists";
@@ -68,6 +75,8 @@ export const stageImage = async (
 ) => {
   const target = await authorizeImageChange(userId, input);
   const alt = imageDescriptionSchema.parse(altInput);
+  await requireAcceptance(prisma, userId);
+  checkText(alt);
   await consumeRateLimit("image-upload", userId, 30, 60 * 60 * 1000);
 
   const { data, ...dimensions } = await prepareImage(
@@ -80,6 +89,7 @@ export const stageImage = async (
     target.kind === "avatar",
   );
   const pending = await storePreparedImage({
+    uploadHash: imageHash(bytes),
     data,
     variants,
     alt,
@@ -98,7 +108,14 @@ export const attachStagedImage = async (
   // Recheck after storage I/O: membership or the target may have changed.
   await lockTarget(tx, target, userId);
   const fields = targetFields(target, userId);
-
+  await requireAcceptance(tx, userId);
+  const staged = await tx.media.findFirst({
+    where: { id: imageId, state: "PENDING" },
+    select: imageFields,
+  });
+  if (!staged) throw new MediaError("The upload expired. Please try again.");
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(8108, 2)::text`;
+  await checkImages(tx, [staged]);
   await tx.media.updateMany({
     where: fields,
     data: {
@@ -169,7 +186,7 @@ export const readableImage = (id: string, userId: string | null) =>
       id,
       state: "READY",
       OR: [
-        { user: publicOwners },
+        { user: visibleOwners(userId) },
         { wishlist: readableLists(userId) },
         { wish: readableWishes(userId, true) },
         ...(userId ? [{ userId, user: { emailVerified: true } }] : []),

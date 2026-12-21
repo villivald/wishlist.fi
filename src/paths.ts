@@ -37,6 +37,7 @@ export const passwordForgotPath = "/password-forgot";
 
 export const passwordResetPath = "/password-reset/";
 
+export const blockedAccountsPath = "/account/blocked";
 export const accountProfilePath = "/account/profile";
 
 export const accountPasswordPath = "/account/password";

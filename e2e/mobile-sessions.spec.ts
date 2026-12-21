@@ -96,26 +96,35 @@ async function exchangeIdentity(
 test("iOS exchanges a signed Google identity only for the expected client and nonce", async ({
   request,
 }) => {
-  await resetFixtures();
-  for (const variant of ["wrong-client", "wrong-nonce", "valid"] as const) {
-    const response = await exchangeIdentity(
-      request,
-      { subject: "ios-fixture", email: "e2e-google-ios@gmail.com" },
-      variant,
-    );
+  const db = testPrisma();
+  const subject = randomUUID();
+  const email = `${subject}@gmail.com`;
+  try {
+    for (const variant of ["wrong-client", "wrong-nonce", "valid"] as const) {
+      const response = await exchangeIdentity(
+        request,
+        { subject, email },
+        variant,
+      );
 
-    if (variant !== "valid") {
-      expect(response.status()).toBe(400);
-      continue;
+      if (variant !== "valid") {
+        expect(response.status()).toBe(400);
+        continue;
+      }
+      expect(response.status()).toBe(201);
+      const { token, user } = signInResponse.parse(await response.json());
+      expect(user.emailVerified).toBe(true);
+      const session = await request.get("/api/v1/session", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(session.status()).toBe(200);
+      expect((await session.json()).user).toEqual(user);
     }
-    expect(response.status()).toBe(201);
-    const { token, user } = signInResponse.parse(await response.json());
-    expect(user.emailVerified).toBe(true);
-    const session = await request.get("/api/v1/session", {
-      headers: { Authorization: `Bearer ${token}` },
+  } finally {
+    await db.user.deleteMany({
+      where: { email, identities: { some: { provider: "google", subject } } },
     });
-    expect(session.status()).toBe(200);
-    expect((await session.json()).user).toEqual(user);
+    await db.$disconnect();
   }
 });
 
@@ -136,6 +145,83 @@ async function testEmail(email: string, subject: string) {
   ).json()) as { Text: string };
   return Text;
 }
+
+test("mobile recovery stays neutral and a browser reset revokes sessions only once", async ({
+  page,
+  request,
+}) => {
+  const prisma = testPrisma();
+  const username = randomUUID();
+  const email = `${username}@example.test`;
+  const device = generateRandomToken();
+  const { id } = await prisma.user.create({
+    data: {
+      username,
+      email,
+      emailVerified: true,
+      sessions: {
+        create: {
+          id: hashToken(device),
+          channel: "MOBILE",
+          expiresAt: new Date(Date.now() + 600000),
+        },
+      },
+    },
+  });
+  const status = async (token: string) =>
+    (
+      await request.get("/api/v1/session", {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).status();
+  const reset = async (path: string, password: string) => {
+    await page.goto(path);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByLabel("Confirm password", { exact: true }).fill(password);
+    await page
+      .getByRole("button", { name: "Reset password", exact: true })
+      .click();
+  };
+  try {
+    for (const address of [`missing-${username}@example.test`, email, email]) {
+      const result = await request.post("/api/v1/recovery", {
+        data: { email: address, challenge: "" },
+      });
+      expect(result.status()).toBe(204);
+      expect(await result.text()).toBe("");
+    }
+    const text = await testEmail(email, "Reset your Wishlist password");
+    const path = text.match(/\/en\/password-reset\/[a-z2-7]{32}/)?.[0];
+    if (!path || !text.includes(testOrigin + path))
+      throw new Error("Missing local reset link");
+    const password = "Only-local-recovery!";
+    const invalid = `/en/password-reset/${generateRandomToken()}`;
+    await reset(invalid, password);
+    const error = page.getByRole("main").getByRole("alert");
+    await expect(error).toContainText("This reset link is invalid or expired");
+    expect(await status(device)).toBe(200);
+    await reset(path, password);
+    await expect(page).toHaveURL(/\/sign-in\?reset=success$/);
+    expect(await status(device)).toBe(401);
+    const login = await request.post("/api/v1/sessions", {
+      data: { email, password },
+    });
+    expect(login.status()).toBe(201);
+    const fresh = signInResponse.parse(await login.json());
+    expect(fresh.user.id).toBe(id);
+    await reset(path, "A-different-test-password!");
+    await expect(error).toContainText("This reset link is invalid or expired");
+    expect(await status(fresh.token)).toBe(200);
+    expect(
+      (
+        await request.post("/api/v1/sessions", { data: { email, password } })
+      ).status(),
+    ).toBe(201);
+  } finally {
+    await prisma.user.deleteMany({ where: { id, email } });
+    await prisma.$disconnect();
+  }
+});
 
 test("external Google mailbox verification and password setup preserve identity and revoke old sessions", async ({
   request,

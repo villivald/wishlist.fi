@@ -11,6 +11,7 @@ import { LocalTime } from "@/components/local-time";
 import { Pagination } from "@/components/pagination";
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
+import { PostingRules } from "@/features/moderation/components/posting-rules";
 import { cancelInvitation } from "@/features/sharing/actions/manage-sharing";
 import { InvitationForm } from "@/features/sharing/components/invitation-form";
 import { ListAccessControl } from "@/features/sharing/components/list-access-control";
@@ -125,6 +126,7 @@ export default async function SharingPage({
             <CopyLink path={listPath(listId)} title={list.title} />
           )}
         </div>
+        <PostingRules userId={user.id} />
         <ListAccessControl
           listId={listId}
           publication={list.publication}

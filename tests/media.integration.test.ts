@@ -6,13 +6,16 @@ import { DELETE, POST } from "@/app/api/media/route";
 import { backfillImageVariants } from "@/features/media/service/backfill";
 import { cleanupMedia } from "@/features/media/service/cleanup";
 import {
+  attachStagedImage,
   readableImage,
   removeImage,
   replaceImage,
+  stageImage,
 } from "@/features/media/service/media";
 import { mediaStorage } from "@/features/media/service/storage";
 import { prepareImage } from "@/features/media/service/validation";
 import { imageStoragePaths } from "@/features/media/variants";
+import { imageHash } from "@/features/moderation/service/posting";
 import {
   createWish,
   deleteWish,
@@ -112,6 +115,45 @@ afterAll(async () => {
 });
 
 describe("private media", () => {
+  it("rejects restricted uploads and rechecks staged photos before replacing the current photo", async () => {
+    const user = "e2e-owner";
+    const current = await replaceImage(
+      user,
+      wishTarget(),
+      "Current",
+      await largeImage(),
+    );
+    const id = await stageImage(user, wishTarget(), "New", bytes);
+    const hash = imageHash(bytes);
+    const row = await prisma.media.findUniqueOrThrow({ where: { id } });
+    expect(row.uploadHash).toBe(hash);
+    expect(row.storedHash).toBe(
+      imageHash((await prepareImage(bytes, false)).data),
+    );
+    expect(current).not.toHaveProperty("uploadHash");
+    expect(current).not.toHaveProperty("storedHash");
+    await prisma.restrictedImage.create({ data: { hash } });
+    try {
+      const write = vi.spyOn(mediaStorage, "put");
+      await expect(
+        prisma.$transaction((tx) =>
+          attachStagedImage(tx, user, wishTarget(), id),
+        ),
+      ).rejects.toMatchObject({ code: "image_rejected" });
+      await expect(
+        replaceImage(user, listTarget(), "Duplicate", bytes),
+      ).rejects.toMatchObject({ code: "image_rejected" });
+      await expect(
+        replaceImage(user, wishTarget(), "I will kill you", bytes),
+      ).rejects.toMatchObject({ code: "text_rejected" });
+      expect(write).not.toHaveBeenCalled();
+      expect(
+        await prisma.media.findUnique({ where: { wishId } }),
+      ).toMatchObject({ id: current.id });
+    } finally {
+      await prisma.restrictedImage.delete({ where: { hash } });
+    }
+  });
   it("serves generated sizes with the same reservation and visibility rules", async () => {
     await setWishlistPublication("e2e-owner", listId, "PUBLISHED");
     const image = await replaceImage(

@@ -16,6 +16,8 @@ import {
 import { FavoriteButton } from "@/features/favorites/components/favorite-button";
 import { readFavoriteIds } from "@/features/favorites/service/favorites";
 import { MediaImage } from "@/features/media/components/media-image";
+import { PostingRules } from "@/features/moderation/components/posting-rules";
+import { ReportMenu } from "@/features/moderation/components/report-menu";
 import { ListTheme } from "@/features/premium/components/list-theme";
 import premiumStyles from "@/features/premium/components/personalization.module.css";
 import { SharingCardDownload } from "@/features/premium/components/sharing-card-download";
@@ -110,6 +112,9 @@ export default async function ListPage({
               ? t("View my reservations")
               : t("Back to browse")}
       </BackLink>
+      {list.canManage && user && !published && (
+        <PostingRules userId={user.id} />
+      )}
 
       {list.canManage && (created === "1" || saved === "1") && (
         <SuccessMessage queryKeys={["created", "saved"]}>
@@ -151,6 +156,14 @@ export default async function ListPage({
             <div className={headerStyles.tools}>
               <div className={headerStyles.quick}>
                 {user?.emailVerified && (
+                  <ReportMenu
+                    kind="list"
+                    targetId={list.id}
+                    title={title}
+                    imageId={list.image?.id}
+                  />
+                )}
+                {list.canInteract && user?.emailVerified && (
                   <FavoriteButton
                     kind="list"
                     targetId={list.id}
@@ -245,6 +258,7 @@ export default async function ListPage({
         userId={user?.emailVerified ? user.id : null}
         canManage={list.canManage}
         section={section}
+        canInteract={list.canInteract}
         reservationsEnabled={published && list.reservationsEnabled}
         searchParams={query}
       />

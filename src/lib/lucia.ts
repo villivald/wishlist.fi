@@ -1,3 +1,4 @@
+import { AuthError } from "@/features/auth/service/security";
 import type { Prisma, SessionChannel } from "@/generated/prisma/client";
 import { hashToken } from "@/utils/crypto";
 import { prisma } from "./prisma";
@@ -5,13 +6,22 @@ import { prisma } from "./prisma";
 // Fixed lifetime keeps database and browser expiry aligned without writes during rendering.
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
+export class SuspendedAccount extends AuthError {}
+
 export const createSession = async (
   token: string,
   userId: string,
   db: Prisma.TransactionClient = prisma,
   channel: SessionChannel = "WEB",
-) =>
-  db.session.create({
+) => {
+  // All sign-in methods pass here under the account lock or in a new account transaction.
+  const account = await db.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { suspendedByReport: true },
+  });
+  if (account.suspendedByReport)
+    throw new SuspendedAccount("Please sign in again");
+  return db.session.create({
     data: {
       channel,
       id: hashToken(token),
@@ -19,13 +29,14 @@ export const createSession = async (
       expiresAt: new Date(Date.now() + SESSION_LIFETIME_MS),
     },
   });
+};
 
 export const validateSession = async (
   token: string,
   channel: SessionChannel = "WEB",
 ) => {
   const result = await prisma.session.findUnique({
-    where: { id: hashToken(token), channel },
+    where: { id: hashToken(token), channel, user: { suspendedByReport: null } },
     include: {
       user: {
         select: {

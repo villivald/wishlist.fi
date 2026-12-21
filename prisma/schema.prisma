@@ -22,6 +22,12 @@ model User {
   appleGrant              AppleGrant?
   image                   Media?
   mobileOperations        MobileOperation[]
+  submittedReports        ContentReport[]
+  blocks                  AccountBlock[]           @relation("BlockSender")
+  blockedBy               AccountBlock[]           @relation("BlockRecipient")
+  suspendedByReport       String?                  @unique
+  postingRulesVersion     Int?
+  postingRulesAcceptedAt  DateTime?
   sessions                Session[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
@@ -41,6 +47,42 @@ model User {
   favoriteWishes          FavoriteWish[]
   favoritePeople          FavoritePerson[]         @relation("FavoriteOwner")
   favoritedBy             FavoritePerson[]         @relation("FavoritePerson")
+}
+
+// Private operator queue. Keep a reference rather than copying the reported content.
+model AccountBlock {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  blockerId  String
+  blockedId  String
+  sourceHash String   @db.Char(64)
+  blocker    User     @relation("BlockSender", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked    User     @relation("BlockRecipient", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId, blockerId])
+  @@index([blockerId, id])
+}
+
+model ContentReport {
+  id            String    @id @default(cuid())
+  createdAt     DateTime  @default(now())
+  reporterId    String?
+  reporter      User?     @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+  kind          String    @db.VarChar(16)
+  targetId      String    @db.VarChar(128)
+  reason        String    @db.VarChar(24)
+  note          String    @db.VarChar(500)
+  targetVersion String?   @db.Char(64)
+  urgent        Boolean   @default(false)
+  resolvedAt    DateTime?
+  decision      String?   @db.VarChar(24)
+  reviewerId    String?
+  releasedAt    DateTime?
+  releasedBy    String?
+
+  @@index([reporterId, kind, targetId])
+  @@index([resolvedAt, createdAt])
 }
 
 // Transactional account and group messages, retained for deduplication and removed with the account.
@@ -400,7 +442,14 @@ enum Currency {
 }
 
 // Detached rows are the durable cleanup queue, including interrupted uploads.
+model RestrictedImage {
+  hash      String   @id @db.Char(64)
+  createdAt DateTime @default(now())
+}
+
 model Media {
+  uploadHash     String?       @db.Char(64)
+  storedHash     String?       @db.Char(64)
   id             String        @id @default(cuid())
   pathname       String        @unique
   provider       MediaProvider

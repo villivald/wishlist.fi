@@ -1,163 +1,201 @@
-import { SymbolView } from "expo-symbols";
-import { useState } from "react";
-import { Pressable, Text, useColorScheme, View } from "react-native";
+import { memo, useReducer, useState, type ReactNode } from "react";
+import { Animated, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { createText } from "@/i18n/text";
-import type { Locale } from "@/i18n/config";
-import { palettes, styles } from "../prototype/ui";
+import { ScreenStack, ScreenStackItem } from "react-native-screens";
+import type { Category } from "@/mobile-api/v1/records";
+import { tabs, type Tab } from "../prototype/model";
+import { DestinationBar, palettes, useControls } from "../prototype/ui";
+import type { CollectionTarget } from "./load";
+import type { TabRead } from "./tab-read";
 import type { RecordTarget } from "./links";
-import type { Destination } from "./load";
+import {
+  navigate,
+  start,
+  type Page,
+  type PublicTarget,
+  type AccountSection,
+} from "./history";
 
-const tabs = [
-  { kind: "lists", title: "My lists", icon: "list.bullet" },
-  { kind: "reservations", title: "Reservations", icon: "gift" },
-] as const;
-type Tab = (typeof tabs)[number]["kind"];
-type Page = Destination | { kind: "account" };
-const start: Page[] = [{ kind: "lists", page: 1 }];
-
-// Only keep route IDs and page numbers across a trip to the browser. The
-// previous screen's records are discarded and fetched again on return.
-export function useNavigation(first?: RecordTarget) {
-  const [history, setHistory] = useState(() =>
-    first ? [...start, first] : start,
-  );
-  const [arrivalRevision, nextArrival] = useState(0);
-  const current = history[history.length - 1];
-  function open(target: Destination) {
-    setHistory((stack) => {
-      const prior = stack[stack.length - 2];
-      if (
-        target.kind === "list" &&
-        prior?.kind === "list" &&
-        prior.listId === target.listId
-      )
-        return stack.slice(0, -1);
-      return [...stack, target];
-    });
-  }
-  function paginate(page: number) {
-    setHistory((stack) => {
-      const last = stack[stack.length - 1];
-      if (last.kind === "wish" || last.kind === "account") return stack;
-      return [...stack.slice(0, -1), { ...last, page }];
-    });
-  }
+export function useNavigation(first?: PublicTarget | "visitor") {
+  const [{ selected, stacks }, dispatch] = useReducer(navigate, first, start);
+  const stack = stacks[selected];
+  const current = stack[stack.length - 1];
+  const [origins] = useState(() => new WeakMap<Page, string>());
+  const [offsets] = useState(() => new WeakMap<Page, number>());
   return {
+    stack,
     current,
-    arrivalRevision,
-    firstRecord: history.length === 2,
-    arrive: (target: RecordTarget) => {
-      setHistory([...start, target]);
-      nextArrival((n) => n + 1);
-    },
-    selected: history[0].kind,
-    reset: () => setHistory(start),
-    select: (kind: Tab) => setHistory([{ kind, page: 1 }]),
-    account: () => setHistory([{ kind: "account" }]),
-    show: (target: Destination) =>
-      setHistory((stack) => {
-        const last = stack[stack.length - 1];
-        if (
-          last.kind === "wish" &&
-          target.kind === "wish" &&
-          last.wishId === target.wishId
-        )
-          return [...stack.slice(0, -1), target];
-        return [...stack, target];
-      }),
+    selected,
+    destination: (tab: Tab) =>
+      tab === selected ? stacks[tab][0] : stacks[tab].at(-1),
+    offsets,
+    origins,
+    arrive: (target: RecordTarget) => dispatch({ type: "arrive", target }),
+    reset: () => dispatch({ type: "reset" }),
+    select: (tab: Tab, root = false) => dispatch({ type: "select", tab, root }),
+    account: () => dispatch({ type: "open", target: { kind: "account" } }),
+    settings: (section: AccountSection) =>
+      dispatch({ type: "open", target: { kind: "account", section } }),
+    shared: (value: boolean) => dispatch({ type: "shared", value }),
+    home: () => dispatch({ type: "open", target: { kind: "home" } }),
+    show: (target: RecordTarget) => dispatch({ type: "saved", target }),
     back:
-      history.length > 1
-        ? () =>
-            setHistory((stack) =>
-              stack.length > 1 ? stack.slice(0, -1) : stack,
-            )
+      stack.length > 1
+        ? () => dispatch({ type: "back", from: current })
         : undefined,
-    open,
-    paginate,
+    open: (target: Page) => dispatch({ type: "open", target }),
+    paginate: (page: number, view?: Category) =>
+      dispatch({ type: "page", page, view }),
+    search: (target: CollectionTarget) => dispatch({ type: "search", target }),
+    choose: (view: Category) => dispatch({ type: "view", view }),
   };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
+
 export function Tabs({
   nav,
-  locale,
+  read,
   disabled,
+  owner,
+  opaque,
+  reduceMotion,
 }: {
   nav: Navigation;
-  locale: Locale;
   disabled: boolean;
+  read: TabRead;
+  owner: boolean;
+  opaque: boolean;
+  reduceMotion: boolean;
 }) {
-  const c = palettes[useColorScheme() === "dark" ? "dark" : "light"];
-  const t = createText(locale);
+  const { c } = useControls();
+  function prepare(tab: Tab, confirm = false) {
+    const page = nav.destination(tab);
+    if (
+      !page ||
+      page === nav.current ||
+      ("q" in page && (page.q?.length ?? 0) > 120) ||
+      page.kind === "account" ||
+      page.kind === "home" ||
+      page.kind === "review"
+    ) {
+      read.cancel();
+    } else if (confirm) read.confirm(page);
+    else read.begin(page);
+  }
+  const destinations: readonly Tab[] = owner ? ["mine", "reservations"] : tabs;
+  const [tabPosition] = useState(
+    () => new Animated.Value(destinations.indexOf(nav.selected)),
+  );
   return (
     <SafeAreaView
       edges={["left", "right", "bottom"]}
-      style={{
-        backgroundColor: c.surface,
-        borderTopWidth: 1,
-        borderColor: c.border,
-      }}
+      style={{ backgroundColor: c.paper }}
     >
-      <View
-        style={{
-          flexDirection: "row",
-          paddingHorizontal: 6,
-          paddingVertical: 5,
+      <DestinationBar
+        active
+        selected={nav.selected}
+        onTabPressIn={prepare}
+        tab={(tab) => {
+          prepare(tab, true);
+          nav.select(tab);
         }}
-      >
-        {tabs.map(({ kind, title, icon }) => {
-          const selected = kind === nav.selected;
-          return (
-            <Pressable
-              key={kind}
-              accessibilityRole="tab"
-              accessibilityLabel={t(title)}
-              accessibilityState={{ selected, disabled }}
-              disabled={disabled}
-              onPress={() => nav.select(kind)}
-              style={({ pressed }) => ({
-                flex: 1,
-                minHeight: 54,
-                paddingVertical: 5,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 3,
-                borderRadius: 16,
-                backgroundColor: selected
-                  ? c === palettes.dark
-                    ? "#665700"
-                    : "#ffdb36"
-                  : pressed
-                    ? c.tray
-                    : "transparent",
-              })}
-            >
-              <SymbolView
-                name={icon}
-                size={21}
-                tintColor={selected ? c.ink : c.muted}
-              />
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                maxFontSizeMultiplier={1.4}
-                style={[
-                  styles.text,
-                  selected && styles.bold,
-                  {
-                    maxWidth: "96%",
-                    textAlign: "center",
-                    fontSize: 14,
-                    color: selected ? c.ink : c.muted,
-                  },
-                ]}
-              >
-                {t(title)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+        destinations={destinations}
+        {...{ disabled, tabPosition, opaque, reduceMotion }}
+      />
     </SafeAreaView>
+  );
+}
+
+// During a push, iOS still shows part of the outgoing screen. Keep that
+// mounted view only while visible, with touches and accessibility disabled
+// by its parent. Discard it on disappearance, tab change or suspension.
+const ScreenContent = memo(
+  function ScreenContent({
+    children,
+  }: {
+    children: ReactNode;
+    departing: boolean;
+  }) {
+    return children;
+  },
+  (_, next) => next.departing,
+);
+export function NavigationStack({
+  nav,
+  accountRoot,
+  children,
+  reduceMotion,
+  disabled,
+  editor,
+  cancel,
+}: {
+  nav: Navigation;
+  accountRoot?: ReactNode;
+  children: ReactNode;
+  reduceMotion: boolean;
+  disabled: boolean;
+  editor?: ReactNode;
+  cancel?: () => void;
+}) {
+  const { c } = useControls();
+  const [presented, setPresented] = useState<number>();
+  const options = {
+    statusBarStyle:
+      c.paper === palettes.dark.paper ? ("light" as const) : ("dark" as const),
+    activityState: 2 as const,
+    style: StyleSheet.absoluteFill,
+    contentStyle: { backgroundColor: c.paper },
+    headerConfig: { hidden: true },
+    stackAnimation: reduceMotion ? ("none" as const) : ("default" as const),
+  };
+  // Saving replaces the editor at the same depth. Reuse its native screen
+  // so iOS never pops a controller underneath the newly saved detail.
+  const pages = editor ? [...nav.stack, "editor" as const] : nav.stack;
+  return (
+    <ScreenStack style={{ flex: 1 }}>
+      {pages.map((page, index) => {
+        const active = index === pages.length - 1;
+        const editing = page === "editor";
+        // An edge swipe exposes the Account menu before iOS sends onDismissed.
+        // Keep it live beneath settings, including scroll position and locale.
+        const menu = index === pages.length - 2 ? accountRoot : undefined;
+        const departing =
+          !menu &&
+          !disabled &&
+          !reduceMotion &&
+          !!children &&
+          index === pages.length - 2 &&
+          index === presented;
+        const id = `screen-${index}`;
+        return (
+          <ScreenStackItem
+            key={id}
+            screenId={id}
+            {...options}
+            onAppear={() => setPresented(index)}
+            onDisappear={() =>
+              setPresented((current) =>
+                current === index ? undefined : current,
+              )
+            }
+            gestureEnabled={active && index > 0 && !disabled}
+            preventNativeDismiss={editing}
+            onNativeDismissCancelled={editing ? cancel : undefined}
+            onDismissed={active && !editing ? nav.back : undefined}
+          >
+            <View
+              style={{ flex: 1 }}
+              collapsable={false}
+              pointerEvents={active ? "auto" : "none"}
+              accessibilityElementsHidden={!active}
+            >
+              <ScreenContent departing={departing}>
+                {active ? (editing ? editor : children) : menu}
+              </ScreenContent>
+            </View>
+          </ScreenStackItem>
+        );
+      })}
+    </ScreenStack>
   );
 }

@@ -7,10 +7,15 @@ import { POST as addWish } from "@/app/api/v1/lists/[listId]/wishes/route";
 import { POST as addList } from "@/app/api/v1/lists/route";
 import { POST as suggest } from "@/app/api/v1/media/suggestion/route";
 import { GET as lookup } from "@/app/api/v1/operations/current/route";
+import {
+  GET as getRules,
+  POST as accept,
+} from "@/app/api/v1/posting-rules/route";
 import { suggestRemoteImage } from "@/features/media/service/remote-image";
 import { RemoteResourceError } from "@/features/media/service/remote-resource";
 import { mediaStorage } from "@/features/media/service/storage";
 import { imageStoragePaths } from "@/features/media/variants";
+import { acceptRules } from "@/features/moderation/service/posting";
 import { createSession } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
 import { generateRandomToken } from "@/utils/crypto";
@@ -33,6 +38,8 @@ beforeAll(async () => {
       id,
       username: id,
       email: id + "@example.test",
+      postingRulesVersion: 1,
+      postingRulesAcceptedAt: new Date(),
       emailVerified: id !== unverified.id,
     })),
   });
@@ -89,6 +96,69 @@ async function created(response: Response) {
   expect(result).toEqual({ id: expect.any(String) });
   return result.id as string;
 }
+it("requires explicit versioned consent and shares it only with the same account", async () => {
+  const person = actor();
+  await prisma.user.create({
+    data: {
+      id: person.id,
+      email: person.id + "@example.test",
+      username: person.id,
+      emailVerified: true,
+    },
+  });
+  try {
+    const session = await createSession(
+      person.token,
+      person.id,
+      prisma,
+      "MOBILE",
+    );
+    const status = async () =>
+      (await getRules(req(undefined, undefined, person, "GET"))).json();
+    const ok = { version: 1, accept: true };
+    const agree = () => accept(req(ok, undefined, person));
+    const stamp = async () =>
+      (await prisma.user.findUniqueOrThrow({ where: { id: person.id } }))
+        .postingRulesAcceptedAt;
+    expect(await status()).toEqual({ version: 1, accepted: false });
+    expect(await acceptRules(person.id, session.id, "WEB", ok)).toBe(false);
+    expect(await acceptRules(reader.id, session.id, "MOBILE", ok)).toBe(false);
+    expect((await accept(req(ok, undefined, unverified))).status).toBe(403);
+    for (const body of [
+      { ...ok, accept: false },
+      { ...ok, version: 0 },
+      { ...ok, userId: reader.id },
+    ]) {
+      expect((await accept(req(body, undefined, person))).status).toBe(400);
+    }
+    expect(await stamp()).toBeNull();
+    const denied = await addList(req(list, undefined, person));
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({
+      error: { code: "rules_required" },
+    });
+    expect((await agree()).status).toBe(204);
+    const first = await stamp();
+    expect(first).toBeInstanceOf(Date);
+    expect((await agree()).status).toBe(204);
+    expect(await stamp()).toEqual(first);
+    expect(await status()).toEqual({ version: 1, accepted: true });
+    const rejected = await addList(
+      req({ ...list, title: "Tapan sinut" }, undefined, person),
+    );
+    expect(rejected.status).toBe(422);
+    expect(await rejected.json()).toMatchObject({
+      error: { code: "text_rejected" },
+    });
+    expect(await prisma.wishlist.count({ where: { ownerId: person.id } })).toBe(
+      0,
+    );
+    await created(await addList(req(list, undefined, person)));
+  } finally {
+    await prisma.wishlist.deleteMany({ where: { ownerId: person.id } });
+    await prisma.user.delete({ where: { id: person.id } });
+  }
+});
 it("requires a verified account, a random key and explicit audience and respects Premium", async () => {
   expect((await addList(req(list, ""))).status).toBe(400);
   expect((await addList(req(list, undefined, unverified))).status).toBe(403);
@@ -181,6 +251,41 @@ it("binds a photo and alt text to the save and rejects competing attachments", a
   data.append("alt", "Duplicate");
   expect((await save()).status).toBe(400);
 });
+it("lets a blocked device release a commitment but rejects a new reservation", async () => {
+  const listId = await created(await addList(req(list)));
+  const wishId = await created(
+    await addWish(req({ title: "Gift" }), ctx({ listId })),
+  );
+  const target = { listId, wishId };
+  const book = () => reserve(req({}, randomUUID(), reader), ctx(target));
+  const { id: reservationId } = await prisma.reservation.create({
+    data: { wishId, userId: reader.id },
+  });
+  const block = await prisma.accountBlock.create({
+    data: {
+      blockerId: owner.id,
+      blockedId: reader.id,
+      sourceHash: "b".repeat(64),
+    },
+  });
+  try {
+    expect(
+      (
+        await cancel(
+          req(undefined, randomUUID(), reader, "DELETE"),
+          ctx({ ...target, reservationId }),
+        )
+      ).status,
+    ).toBe(204);
+    expect((await book()).status).toBe(409);
+    expect(
+      await prisma.reservation.count({ where: { wishId, endedAt: null } }),
+    ).toBe(0);
+  } finally {
+    await prisma.accountBlock.delete({ where: { id: block.id } });
+  }
+});
+
 it("reserves once with one owner email and never cancels a replacement or group", async () => {
   const listId = await created(await addList(req(list)));
   const wishId = await created(

@@ -1,6 +1,12 @@
 import { consumeRateLimit } from "@/features/auth/service/security";
 import { publicOwners } from "@/features/discovery/service/access";
 import {
+  addressStopped,
+  contactableBy,
+  contactStopped,
+} from "@/features/moderation/service/contact";
+import { checkPublication } from "@/features/moderation/service/posting";
+import {
   readPremiumAccess,
   requirePremium,
 } from "@/features/premium/service/entitlements";
@@ -61,6 +67,7 @@ export const inviteMember = async (
         throw new SharingError(
           "List access changed. Refresh this page and review it before continuing.",
         );
+      await checkPublication(tx, userId, listId, "PRIVATE");
       // Invitation validation and creation share this transaction; failures roll back access too.
       await tx.wishlist.update({
         where: { id: listId },
@@ -72,6 +79,7 @@ export const inviteMember = async (
         ? await tx.user.findFirst({
             where: {
               ...publicOwners,
+              ...contactableBy(userId, list.ownerId!),
               id: data.recipientId,
               NOT: { id: userId },
               favoritedBy: { some: { userId } },
@@ -85,6 +93,10 @@ export const inviteMember = async (
       );
     }
     const email = "email" in data ? data.email : favorite!.email;
+    if (!favorite && (await addressStopped(tx, email, userId, list.ownerId!)))
+      throw new SharingError(
+        "Unable to create this invitation. Check the recipient and list settings.",
+      );
     const member = await tx.membership.findFirst({
       where: { wishlistId: listId, user: { email } },
       select: { id: true },
@@ -164,13 +176,17 @@ export const revokeInvitation = async (
   });
 };
 
-export const readInvitation = async (id: string, userId: string) => {
-  const user = await prisma.user.findFirst({
+export const visibleInvitation = async (
+  tx: Prisma.TransactionClient,
+  id: string,
+  userId: string,
+) => {
+  const user = await tx.user.findFirst({
     where: { id: userId, emailVerified: true },
     select: { email: true },
   });
   if (!user) return null;
-  const invitation = await prisma.invitation.findFirst({
+  const invitation = await tx.invitation.findFirst({
     where: {
       id,
       email: user.email,
@@ -186,8 +202,17 @@ export const readInvitation = async (id: string, userId: string) => {
       wishlist: { select: { ownerId: true, publication: true } },
     },
   });
-  if (!invitation) return null;
-  const inviter = await prisma.membership.findFirst({
+  if (
+    !invitation ||
+    (await contactStopped(
+      tx,
+      userId,
+      invitation.inviterId,
+      invitation.wishlist.ownerId!,
+    ))
+  )
+    return null;
+  const inviter = await tx.membership.findFirst({
     where: {
       wishlistId: invitation.wishlistId,
       userId: invitation.inviterId,
@@ -197,6 +222,13 @@ export const readInvitation = async (id: string, userId: string) => {
     select: { user: { select: { username: true } } },
   });
   if (!inviter) return null;
+  return { invitation, inviter };
+};
+
+export const readInvitation = async (id: string, userId: string) => {
+  const visible = await visibleInvitation(prisma, id, userId);
+  if (!visible) return null;
+  const { invitation, inviter } = visible;
   const access = await readPremiumAccess(invitation.wishlist.ownerId!);
   return {
     id: invitation.id,
@@ -234,7 +266,11 @@ export const acceptInvitation = async (
         ...activeInvitation(),
       },
     });
-    if (!invitation) throw new SharingError(unavailable);
+    if (
+      !invitation ||
+      (await contactStopped(tx, userId, invitation.inviterId, list.ownerId!))
+    )
+      throw new SharingError(unavailable);
     const inviter = await tx.membership.findFirst({
       where: {
         wishlistId: list.id,

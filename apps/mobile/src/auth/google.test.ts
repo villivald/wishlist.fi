@@ -54,6 +54,9 @@ describe("iOS Google authorization", () => {
     `${callback}&state=${state}`,
     `${callback}#fragment`,
     `${callback}&error=server_error`,
+    `${callback}&error=access_denied`,
+    `${redirect}?state=${state}&error=access_denied&error=access_denied`,
+    `${redirect}?state=${state}&code=`,
   ])("rejects ambiguous or unrelated callbacks (%#)", async (invalid) => {
     await expect(
       authorizeGoogle(flow, clientId, signal, async () => invalid),
@@ -67,6 +70,13 @@ describe("iOS Google authorization", () => {
       ).rejects.toMatchObject({ code: "google_canceled" });
     },
   );
+  it("reports a browser failure separately from user cancellation", async () => {
+    await expect(
+      authorizeGoogle(flow, clientId, signal, async () => {
+        throw new Error("Cannot present authentication sheet");
+      }),
+    ).rejects.toMatchObject({ code: "google_failed" });
+  });
   it("ignores a late callback after leaving the app", async () => {
     const controller = new AbortController();
     await expect(

@@ -10,6 +10,7 @@ import {
 } from "@/features/auth/service/google";
 import { limitSourceRequest } from "@/features/auth/service/request-limit";
 import { RateLimitError } from "@/features/auth/service/security";
+import { SuspendedAccount } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/utils/crypto";
 import { issue } from "./auth";
@@ -129,6 +130,8 @@ export const exchange = endpoint(async (request) => {
       await requestVerificationEmail(result.user).catch(() => false);
     return issue(result.token);
   } catch (error) {
+    if (error instanceof SuspendedAccount)
+      throw new ApiError(409, "google_failed");
     if (error instanceof GoogleAuthError)
       throw new ApiError(
         409,

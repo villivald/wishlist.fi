@@ -1,11 +1,28 @@
+import {
+  postingStatus,
+  postingVersion,
+} from "@/features/moderation/posting-rules";
+import {
+  blockChange,
+  blockedPage,
+  type BlockChange,
+} from "@/features/moderation/blocks";
+import { reportInput, type ReportInput } from "@/features/moderation/report";
+import type { Locale } from "@/i18n/config";
+import { profileSettings } from "@/mobile-api/v1/records";
 import { MAX_IMAGE_BYTES } from "@/features/media/types";
 import { receipt, suggestionRequest } from "@/mobile-api/v1/changes";
-import { encodeChange, saved, type Change } from "../records/changes";
+import {
+  encodeChange,
+  saved,
+  type Change,
+  type Photo,
+} from "../records/changes";
 import { liveWebsite, testWebsite } from "../records/links";
 import {
   loadRecords,
   loadArtwork,
-  type Destination,
+  type ReadTarget,
   type Artwork,
 } from "../records/load";
 import type { z } from "zod";
@@ -17,6 +34,11 @@ import {
   errorResponse,
   createdResponse,
   operationKey,
+  profileSettingsRequest,
+  passwordOptions,
+  passwordChangeRequest,
+  emailLanguageRequest,
+  type ProfileUpdate,
   googleOptions,
   googleStartRequest,
   googleStartResponse,
@@ -33,6 +55,9 @@ export type Failure =
   | "storage"
   | "local_only"
   | "sent"
+  | "password_changed"
+  | "password_uncertain"
+  | "provider_uncertain"
   | "password-setup"
   | "recovery";
 export class RequestError extends Error {
@@ -61,6 +86,7 @@ export type Action =
   | "registration"
   | "verification"
   | "verification/resend"
+  | "password"
   | "password-setup"
   | "recovery";
 
@@ -127,6 +153,14 @@ export function createApi(
             : path.startsWith("media/")
               ? "image/webp"
               : "application/json",
+        ...(!owner &&
+          method === "GET" &&
+          (path === "profile" ||
+            path.startsWith("people?") ||
+            path.startsWith("collections?")) && { "X-Wishlist-Profile": "2" }),
+        ...(!owner &&
+          token &&
+          path.startsWith("people?") && { "X-Wishlist-Reports": "1" }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(key ? { "Idempotency-Key": operationKey.parse(key) } : {}),
         ...(body && !(body instanceof FormData)
@@ -233,11 +267,94 @@ export function createApi(
         throw new RequestError("too_large");
       return image;
     },
+    async postingRules(accept: boolean, token: string, signal: AbortSignal) {
+      const response = await send(
+        "posting-rules",
+        accept ? "POST" : "GET",
+        signal,
+        token,
+        accept ? { version: postingVersion, accept: true } : undefined,
+      );
+      if (accept) {
+        if (response.status !== 204) throw new RequestError("connection");
+        return true;
+      }
+      return postingStatus.parse(await response.json()).accepted;
+    },
+    async blocks(
+      after: string | undefined,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        after ? "blocks?after=" + encodeURIComponent(after) : "blocks",
+        "GET",
+        signal,
+        token,
+      );
+      return blockedPage.parse(await response.json());
+    },
+    async changeBlock(input: BlockChange, token: string, signal: AbortSignal) {
+      const response = await send(
+        "blocks",
+        "POST",
+        signal,
+        token,
+        blockChange.parse(input),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
+    },
+    async report(input: ReportInput, token: string, signal: AbortSignal) {
+      const response = await send(
+        "reports",
+        "POST",
+        signal,
+        token,
+        reportInput.parse(input),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
+    },
+    async saveEmailLanguage(
+      locale: Locale,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        "preferences",
+        "POST",
+        signal,
+        token,
+        emailLanguageRequest.parse({ locale }),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
+    },
+    async saveProfile(
+      input: ProfileUpdate & { photo?: Photo },
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const { photo, ...fields } = input;
+      const data = profileSettingsRequest.parse(fields);
+      let body: ProfileUpdate | FormData = data;
+      if (photo) {
+        body = new FormData();
+        body.append("profile", JSON.stringify(data));
+        body.append("image", photo.file, "avatar");
+        body.append("alt", photo.alt.trim());
+      }
+      const response = await send("profile", "POST", signal, token, body);
+      if (response.status !== 204) throw new RequestError("connection");
+    },
+    async profile(token: string, signal: AbortSignal) {
+      const response = await send("profile", "GET", signal, token);
+      return profileSettings.parse(await response.json());
+    },
     records: (
-      target: Destination,
+      target: ReadTarget,
       token: string | undefined,
       signal: AbortSignal,
-    ) => loadRecords(get(token, signal), target),
+      locale?: Locale,
+    ) => loadRecords(get(token, signal), target, owner ? undefined : locale),
     artwork: (
       source: Artwork,
       size: number,
@@ -245,7 +362,7 @@ export function createApi(
       signal: AbortSignal,
     ) => loadArtwork(get(token, signal), source, size),
     async appleOptions(signal: AbortSignal, token?: string) {
-      const response = await send("apple", "GET", signal, token);
+      const response = await get(token, signal)("apple");
       return appleOptions.parse(await response.json()).action;
     },
     async appleStart(
@@ -275,11 +392,11 @@ export function createApi(
         token,
         appleExchangeRequest.parse(input),
       );
-      if (response.status !== 201) throw new RequestError("apple_failed");
+      if (response.status !== 201) throw new RequestError("connection");
       return signInResponse.parse(await response.json());
     },
     async googleOptions(signal: AbortSignal, token?: string) {
-      const response = await send("google", "GET", signal, token);
+      const response = await get(token, signal)("google");
       return googleOptions.parse(await response.json());
     },
     async googleStart(
@@ -305,7 +422,7 @@ export function createApi(
         token,
         input,
       );
-      if (response.status !== 201) throw new RequestError("google_failed");
+      if (response.status !== 201) throw new RequestError("connection");
       return signInResponse.parse(await response.json());
     },
     async read(token: string, signal: AbortSignal) {
@@ -316,13 +433,23 @@ export function createApi(
         throw new RequestError("session_required");
       return current;
     },
+    async passwordAction(token: string, signal: AbortSignal) {
+      const response = await get(token, signal)("password");
+      return passwordOptions.parse(await response.json()).action;
+    },
     async submit(
       path: Action,
       body: unknown,
       signal: AbortSignal,
       token?: string,
     ) {
-      const response = await send(path, "POST", signal, token, body);
+      const response = await send(
+        path,
+        "POST",
+        signal,
+        token,
+        path === "password" ? passwordChangeRequest.parse(body) : body,
+      );
       if (
         path === "verification/resend" ||
         path === "recovery" ||

@@ -24,6 +24,10 @@ export const newPasswordSchema = z
     path: ["confirmPassword"],
   });
 
+export const changePasswordSchema = newPasswordSchema.safeExtend({
+  currentPassword: z.string().min(1).max(128),
+});
+
 export const usernameSchema = z
   .string()
   .trim()

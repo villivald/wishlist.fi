@@ -1,20 +1,52 @@
-import { useEffect, useState } from "react";
-import { RequestError } from "../auth/api";
+import type { Locale } from "@/i18n/config";
+import { useEffect, useState, useRef } from "react";
 import type { Reader } from "./artwork";
-import type { Content, Destination } from "./load";
-export function useRecords(controller: Reader, target: Destination) {
-  const [result, setResult] = useState<Content | "missing" | "offline">();
+import type { TabRead } from "./tab-read";
+import { ownRowsDuringSwitch, type Content, type ReadTarget } from "./load";
+export function useRecords(
+  controller: Reader,
+  target: ReadTarget,
+  locale?: Locale,
+  tabRead?: TabRead,
+) {
+  const [response, receive] = useState<{
+    target: ReadTarget;
+    value?: Content | "missing" | "offline";
+  }>(() => ({ target, value: tabRead?.initial(target) }));
+  const result = response.target === target ? response.value : undefined;
+  const previous = useRef(target);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    const task = new AbortController();
+    const last = previous.current;
+    previous.current = target;
+    const collection = target.kind === "browse" || target.kind === "favorites";
+    if (collection && (target.q?.length ?? 0) > 120) return;
+    const typing =
+      collection &&
+      target.q &&
+      (last.kind === "browse" || last.kind === "favorites") &&
+      last.q !== target.q;
+    const setResult = (value: Content | "missing" | "offline") =>
+      receive({ target, value });
+    const first = tabRead?.take(target);
+    const task = first?.task ?? new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    async function load() {
+    async function load(request?: Promise<Content>, changed = false) {
       timer = setTimeout(() => {
         task.abort();
         setResult("offline");
       }, 20000);
       try {
-        const data = await controller.records(target, task.signal);
+        const data = await (request ??
+          controller.records(target, task.signal, locale));
+        if (
+          changed &&
+          tabRead &&
+          collection &&
+          (last.kind === "browse" || last.kind === "favorites") &&
+          last.view !== target.view
+        )
+          tabRead.preparePhotos(data, task.signal);
         if (task.signal.aborted) return;
         clearTimeout(timer);
         setResult(data);
@@ -23,22 +55,45 @@ export function useRecords(controller: Reader, target: Destination) {
         clearTimeout(timer);
         if (!task.signal.aborted)
           setResult(
-            error instanceof RequestError && error.code === "not_found"
+            // A live reload may replace the error class while the signed-in
+            // session still holds the previous API client.
+            typeof error === "object" &&
+              error !== null &&
+              "code" in error &&
+              error.code === "not_found"
               ? "missing"
               : "offline",
           );
       }
     }
-    void load();
+    if (typing || target.kind === "preview") timer = setTimeout(load, 300);
+    else void load(first?.response, !first && last !== target);
     return () => {
       clearTimeout(timer);
       task.abort();
     };
-  }, [controller, target, revision]);
+  }, [controller, target, revision, locale, tabRead]);
   return {
     result,
+    pendingOwnRows:
+      typeof response.value === "object" && response.value.kind === "lists"
+        ? ownRowsDuringSwitch(
+            target,
+            response.target,
+            response.value.collection.items,
+          )
+        : undefined,
+    // Badge totals are independent of filtering. Keep them stable only
+    // while this same Favorites screen is editing its query.
+    counts:
+      target.kind === "favorites" &&
+      response.target.kind === "favorites" &&
+      typeof response.value === "object" &&
+      response.value.kind === "collection"
+        ? response.value.collection.counts
+        : undefined,
     refresh: () => {
-      setResult(undefined);
+      receive({ target });
       setRevision((n) => n + 1);
     },
   };

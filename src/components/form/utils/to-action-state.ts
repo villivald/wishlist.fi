@@ -1,4 +1,5 @@
 import { flattenError, ZodError } from "zod";
+import { PostingError } from "@/features/moderation/posting-rules";
 import { type MessageCode, messageCode } from "@/i18n/message-codes";
 
 export type ActionState<T = unknown> = {
@@ -51,6 +52,8 @@ export const fromErrorToActionState = (
   error: unknown,
   formData?: FormData,
 ): ActionState => {
+  if (error instanceof PostingError)
+    return toActionState("ERROR", error.message, formData);
   if (error instanceof ZodError) {
     const errors = flattenError(error, (issue) =>
       messageCode(issue.message)

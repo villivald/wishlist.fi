@@ -73,6 +73,8 @@ export const resetFixtures = async () => {
           id: `e2e-${role}`,
           username: `e2e-${role}`,
           email: account.email,
+          postingRulesVersion: 1,
+          postingRulesAcceptedAt: new Date(),
           emailVerified: true,
           passwordHash,
         })),

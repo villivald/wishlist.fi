@@ -17,6 +17,7 @@ import { phoneHostname } from "./mobile-test-host";
 const env = {
   ...process.env,
   ...testEnvironment,
+  WISHLIST_MODERATOR_ID: process.env.WISHLIST_TEST_MODERATOR_ID ?? "",
   GOOGLE_IOS_CLIENT_ID: process.env.WISHLIST_TEST_GOOGLE_IOS_CLIENT_ID ?? "",
   APP_URL: "https://127.0.0.1:3018",
 };
@@ -36,6 +37,11 @@ if (phoneHostname) {
   env.APP_URL = `https://${phoneHostname}:3019`;
 }
 assertTestDatabase(env);
+if (process.argv.includes("--admin")) {
+  if (env.WISHLIST_MODERATOR_ID) throw new Error("Choose one local reviewer.");
+  const { prepareLocalAdmin } = await import("./mobile-admin");
+  env.WISHLIST_MODERATOR_ID = await prepareLocalAdmin();
+}
 if (process.env.WISHLIST_TEST_APPLE === "1") {
   const folder = resolve(".local/mobile/apple-sessions");
   const keys = readdirSync(folder).filter((file) =>
@@ -77,6 +83,9 @@ const result = spawnSync(
     "--experimental-https-key",
     `${directory}/key.pem`,
     "--experimental-https-cert",
+    `${directory}/cert.pem`,
+    // Trust the loopback certificate for Next server-action redirects in this process only.
+    "--experimental-https-ca",
     `${directory}/cert.pem`,
   ],
   { env, stdio: "inherit" },

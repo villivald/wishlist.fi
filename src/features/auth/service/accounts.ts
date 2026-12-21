@@ -1,3 +1,4 @@
+import { checkText } from "@/features/moderation/service/posting";
 import { queueAccountEmail } from "@/features/notifications/service/queue";
 import {
   hashPassword,
@@ -62,6 +63,7 @@ export const register = async (
   },
   channel: SessionChannel = "WEB",
 ) => {
+  checkText(input.username);
   const passwordHash = await hashPassword(input.password);
   const token = generateRandomToken();
 
@@ -192,14 +194,17 @@ export const resetPassword = async (rawToken: string, password: string) => {
   });
 };
 
+export class IncorrectPassword extends AuthError {}
+
 export const changePassword = async (
   userId: string,
   currentPassword: string,
   password: string,
+  device?: { mobileSessionId: string },
 ) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   if (!(await verifyPasswordHash(user.passwordHash, currentPassword))) {
-    throw new AuthError("Incorrect current password");
+    throw new IncorrectPassword("Incorrect current password");
   }
 
   const passwordHash = await hashPassword(password);
@@ -212,12 +217,26 @@ export const changePassword = async (
     if (current.passwordHash !== user.passwordHash) {
       throw new AuthError("Your password changed. Please sign in again.");
     }
+    if (device) {
+      // Claim the initiating session in the same transaction as the change.
+      // Sign-out, expiry or a competing change must prevent replacement.
+      const claimed = await tx.session.deleteMany({
+        where: {
+          id: device.mobileSessionId,
+          userId,
+          channel: "MOBILE",
+          expiresAt: { gt: new Date() },
+        },
+      });
+      if (!current.emailVerified || claimed.count !== 1)
+        throw new AuthError("Please sign in again");
+    }
 
     await tx.user.update({ where: { id: userId }, data: { passwordHash } });
     await tx.session.deleteMany({ where: { userId } });
     await tx.passwordResetToken.deleteMany({ where: { userId } });
 
-    return createSession(token, userId, tx);
+    return createSession(token, userId, tx, device ? "MOBILE" : "WEB");
   });
 
   return { token, session };

@@ -1,3 +1,4 @@
+import { publicLists, visibleLists } from "@/features/discovery/service/access";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const manageableLists = (userId: string): Prisma.WishlistWhereInput => ({
@@ -7,12 +8,13 @@ export const manageableLists = (userId: string): Prisma.WishlistWhereInput => ({
   },
 });
 
-export const readableLists = (
+const listAccess = (
   userId: string | null,
+  publicAccess: Prisma.WishlistWhereInput,
 ): Prisma.WishlistWhereInput => ({
   archivedAt: null,
   OR: [
-    { publication: "PUBLISHED", visibility: "PUBLIC" },
+    publicAccess,
     ...(userId
       ? [
           manageableLists(userId),
@@ -24,3 +26,26 @@ export const readableLists = (
       : []),
   ],
 });
+
+export const readableLists = (userId: string | null) =>
+  listAccess(userId, visibleLists(userId));
+
+// Only for the exact wish of an active reservation. A block does not end
+// participation, but losing private membership or publication still matters.
+export const commitmentLists = (userId: string) =>
+  listAccess(userId, publicLists);
+
+export const ownerContact = (viewerId: string | null) => ({
+  _count: {
+    select: {
+      blockedBy: { where: { blockerId: viewerId ?? "" } },
+      blocks: { where: { blockedId: viewerId ?? "" } },
+    },
+  },
+});
+
+export function canInteractWithOwner(
+  owner: { _count: { blockedBy: number; blocks: number } } | null,
+) {
+  return !owner?._count.blockedBy && !owner?._count.blocks;
+}

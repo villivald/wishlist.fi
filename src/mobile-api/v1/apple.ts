@@ -7,6 +7,7 @@ import {
   startAppleRequest,
 } from "@/features/auth/service/apple-sessions";
 import { limitSourceRequest } from "@/features/auth/service/request-limit";
+import { SuspendedAccount } from "@/lib/lucia";
 import { issue } from "./auth";
 import {
   appleExchangeRequest,
@@ -77,7 +78,7 @@ export const exchange = endpoint(async (request) => {
     if (!token) throw new ApiError(409, "apple_link_required");
     return issue(token);
   } catch (error) {
-    if (error instanceof AppleAuthError)
+    if (error instanceof AppleAuthError || error instanceof SuspendedAccount)
       throw new ApiError(400, "apple_failed");
     throw error;
   }

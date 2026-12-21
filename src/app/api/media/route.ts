@@ -9,6 +9,7 @@ import {
 } from "@/features/media/service/media";
 import { readImageBody } from "@/features/media/service/validation";
 import { MediaError } from "@/features/media/types";
+import { PostingError } from "@/features/moderation/service/posting";
 import { WishlistError } from "@/features/wishlist/service/lists";
 import { revalidatePath } from "@/i18n/server-navigation";
 import { browsePath, reservationsPath } from "@/paths";
@@ -62,7 +63,11 @@ const changeImage = async (request: Request) => {
       return reply(error.message, 429);
     }
 
-    if (error instanceof WishlistError || error instanceof MediaError) {
+    if (
+      error instanceof PostingError ||
+      error instanceof WishlistError ||
+      error instanceof MediaError
+    ) {
       return reply(error.message, 400);
     }
 

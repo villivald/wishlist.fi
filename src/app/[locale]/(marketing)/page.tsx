@@ -31,11 +31,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function HomePage() {
-  const [t, { user }, picks] = await Promise.all([
-    getText(),
-    getAuth(),
-    readHomepagePicks(),
-  ]);
+  const [t, { user }] = await Promise.all([getText(), getAuth()]);
+  const picks = await readHomepagePicks(user?.id);
 
   const artwork = homeHeroArtworks[randomInt(homeHeroArtworks.length)];
   const createAction = user

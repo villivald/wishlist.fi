@@ -3,10 +3,11 @@ import {
   fromErrorToActionState,
   toActionState,
 } from "@/components/form/utils/to-action-state";
+import { PostingError } from "@/features/moderation/posting-rules";
 import { AuthError } from "./security";
 
 export const authActionError = (error: unknown, data?: FormData) => {
-  if (error instanceof ZodError) {
+  if (error instanceof ZodError || error instanceof PostingError) {
     return fromErrorToActionState(error, data);
   }
 

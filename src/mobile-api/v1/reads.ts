@@ -1,7 +1,13 @@
+import { publicLists } from "@/features/discovery/service/access";
+import {
+  getCuratedWishlistCopy,
+  isCuratedWishlist,
+} from "@/features/discovery/service/curated-lists";
 import { readableImage } from "@/features/media/service/media";
 import { readImageVariant } from "@/features/media/service/variants";
-import type { MediaImage } from "@/features/media/types";
+import { imageSelection, type MediaImage } from "@/features/media/types";
 import { requestedImageWidth } from "@/features/media/variants";
+import { readPremiumAccess } from "@/features/premium/service/entitlements";
 import { readMyReservations } from "@/features/reservation/service/reservations";
 import { readCurrentWishes, readWish } from "@/features/wish/service/wishes";
 import { listAccess } from "@/features/wishlist/list-access";
@@ -11,15 +17,28 @@ import {
 } from "@/features/wishlist/service/lists";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import { readWishCounts } from "@/features/wishlist/service/wish-counts";
+import { isLocale } from "@/i18n/config";
 import { prisma } from "@/lib/prisma";
 import { mobileAccess } from "./access";
 import { pageQuery } from "./contracts";
-import { ApiError, json, ownerEndpoint, viewer, viewingEndpoint } from "./http";
+import {
+  ApiError,
+  deviceSession,
+  endpoint,
+  includesProfileSettings,
+  json,
+  ownerEndpoint,
+  viewer,
+  viewingEndpoint,
+} from "./http";
 import { canAddOwnerWish } from "./owner-list";
 import { presentReservation } from "./presenters";
 import {
+  libraryPage,
   listDetails,
   listsPage,
+  ownProfile,
+  profileSettings,
   reservationsPage,
   wishDetails,
   wishesPage,
@@ -43,14 +62,20 @@ function verified(user: { emailVerified: boolean; id: string }) {
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
   return user.id;
 }
-function image(media: MediaImage | null) {
+export function image(media: MediaImage | null) {
   if (!media) return null;
   const { id, alt, width, height, variantWidths } = media;
   return { id, alt, width, height, variantWidths };
 }
+// Earlier clients only understand list and wish sizes. They can still
+// read the original avatar (at most 512 px) through the same media gate.
+export function portrait(media: MediaImage | null, variants = false) {
+  const photo = image(media);
+  return photo && !variants ? { ...photo, variantWidths: [] } : photo;
+}
 type List = NonNullable<Awaited<ReturnType<typeof readWishlist>>>;
 function card(
-  list: Omit<List, "title"> & { title: string | null },
+  list: Omit<List, "title" | "canInteract"> & { title: string | null },
   availableWishCount: number,
 ) {
   return {
@@ -78,8 +103,100 @@ export const lists = ownerEndpoint(async ({ user }, request) => {
   return json(listsPage.parse({ ...paging, items }));
 }, "page");
 
+// Isolate the expanded test views from the installed Owner API contract.
+export const library = endpoint(async (request) => {
+  const { user } = await deviceSession(request);
+  const { lists, ...paging } = await readMyWishlists(
+    verified(user),
+    page(request),
+    true,
+  );
+  const items = lists.map((list) =>
+    list.title === null
+      ? { hidden: true }
+      : { ...card(list, list.availableWishCount), isOwner: list.isOwner },
+  );
+  return json(libraryPage.parse({ ...paging, items }));
+}, "page");
+
+export const profile = endpoint(async (request) => {
+  const { user } = await deviceSession(request);
+  const details = await prisma.user.findFirst({
+    where: { id: verified(user), emailVerified: true },
+    select: {
+      username: true,
+      name: true,
+      description: true,
+      email: true,
+      showPremiumBadge: true,
+      image: imageSelection,
+    },
+  });
+  if (!details) throw missing();
+  const { showPremiumBadge, ...profile } = details;
+  if (!includesProfileSettings(request))
+    return json(
+      ownProfile.parse({ ...profile, image: portrait(details.image) }),
+    );
+  const access = await readPremiumAccess(user.id);
+  return json(
+    profileSettings.parse({
+      ...profile,
+      image: image(profile.image),
+      showPremiumBadge,
+      premiumActive: access.plan === "PREMIUM",
+    }),
+  );
+});
+
+// Only local clients opt into the additional fields. Installed clients
+// validate strict objects and keep their original response shapes.
+function discoveryRequest(request: Request) {
+  const params = new URL(request.url).searchParams;
+  if (!params.size) return;
+  const lang = params.get("lang");
+  const from = params.get("from");
+  if (
+    mobileAccess().mode !== "test" ||
+    !isLocale(lang) ||
+    (from !== null && from !== "browse" && from !== "pick")
+  )
+    throw new ApiError(400, "invalid_request");
+  return { lang, from };
+}
+async function attribution(
+  list: List,
+  { lang, from }: NonNullable<ReturnType<typeof discoveryRequest>>,
+) {
+  const curated = isCuratedWishlist(list);
+  if (
+    (from && (!list.canInteract || listAccess(list) !== "PUBLIC")) ||
+    (from === "pick" && !curated)
+  )
+    throw missing();
+  const copy = getCuratedWishlistCopy(list, lang);
+  const owner =
+    list.canInteract && list.owner && !curated && listAccess(list) === "PUBLIC"
+      ? await prisma.user.findFirst({
+          where: {
+            emailVerified: true,
+            username: list.owner.username,
+            ownedLists: { some: { id: list.id, ...publicLists } },
+          },
+          select: { username: true, name: true, image: imageSelection },
+        })
+      : null;
+  return {
+    title: copy?.title ?? list.title,
+    description: copy?.description ?? list.description,
+    curated,
+    owner: owner && { ...owner, image: image(owner.image) },
+  };
+}
+const discoveryKeys = ["lang", "from"];
 export const list = viewingEndpoint(
-  async (user, _request, { params }: Context<"listId">) => {
+  async (user, request, { params }: Context<"listId">) => {
+    const discovery = discoveryRequest(request);
     const listId = id((await params).listId);
     const details = await readWishlist(listId, user);
     if (!details) throw missing();
@@ -88,6 +205,7 @@ export const list = viewingEndpoint(
       listDetails.parse({
         ...card(details, counts.get(listId)?.availableWishCount ?? 0),
         description: details.description,
+        ...(discovery && (await attribution(details, discovery))),
       }),
     );
     // Keep the strict v1 response body compatible with installed read-only builds.
@@ -101,10 +219,11 @@ export const list = viewingEndpoint(
       response.headers.set("X-Wishlist-Owner-Create", "wish");
     return response;
   },
+  discoveryKeys,
 );
 
 type Wish = NonNullable<Awaited<ReturnType<typeof readWish>>>;
-function summary(
+export function summary(
   wish: Pick<
     Wish,
     "id" | "title" | "priority" | "currency" | "priceMinor" | "image"
@@ -149,19 +268,38 @@ export const wishes = viewingEndpoint(
 );
 
 export const wish = viewingEndpoint(
-  async (user, _request, { params }: Context<"listId" | "wishId">) => {
+  async (user, request, { params }: Context<"listId" | "wishId">) => {
+    const discovery = discoveryRequest(request);
     const { listId, wishId } = await params;
     const details = await readWish(id(listId), id(wishId), user);
     if (!details) throw missing();
-    return json(
+    let credit;
+    if (discovery) {
+      if (
+        discovery.from &&
+        (details.isReserved || details.hidden || details.fulfilledAt)
+      )
+        throw missing();
+      const parent = await readWishlist(listId, user);
+      if (parent) credit = await attribution(parent, discovery);
+      else if (details.canOpenList || discovery.from) throw missing();
+    }
+    const response = json(
       wishDetails.parse({
         ...presentWish(details),
-        wishlist: details.wishlist,
+        wishlist: credit
+          ? { id: listId, title: credit.title }
+          : details.wishlist,
+        ...(credit && { curated: credit.curated, owner: credit.owner }),
         description: details.description,
         externalUrl: details.externalUrl,
       }),
     );
+    if (!details.canOpenList)
+      response.headers.set("X-Wishlist-Access", "wish-only");
+    return response;
   },
+  discoveryKeys,
 );
 
 export const reservations = ownerEndpoint(async ({ user }, request) => {

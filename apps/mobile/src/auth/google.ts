@@ -57,7 +57,11 @@ export async function authorizeGoogle(
     )
   )
     throw new RequestError("google_failed");
-  const result = await open(flow.url, redirect, signal);
+  const result = await open(flow.url, redirect, signal).catch(() => {
+    throw new RequestError(
+      signal.aborted ? "google_canceled" : "google_failed",
+    );
+  });
   if (!result || signal.aborted) throw new RequestError("google_canceled");
   if (!result.startsWith(`${redirect}?`) || result.includes("#"))
     throw new RequestError("google_failed");
@@ -66,13 +70,17 @@ export async function authorizeGoogle(
     throw new RequestError("google_failed");
   if (query.has("error") || query.getAll("code").length !== 1)
     throw new RequestError(
-      query.get("error") === "access_denied"
+      query.getAll("error").length === 1 &&
+        !query.has("code") &&
+        query.get("error") === "access_denied"
         ? "google_canceled"
         : "google_failed",
     );
-  return googleExchangeRequest.parse({
+  const proof = googleExchangeRequest.safeParse({
     state: flow.state,
     verifier: flow.verifier,
     code: query.get("code"),
   });
+  if (!proof.success) throw new RequestError("google_failed");
+  return proof.data;
 }

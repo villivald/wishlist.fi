@@ -1,6 +1,13 @@
 import { lockUser } from "@/features/auth/service/security";
+import { visibleOwner } from "@/features/discovery/service/access";
 import { stageImageCopies } from "@/features/media/service/copy-image";
 import { attachStagedImage } from "@/features/media/service/media";
+import {
+  checkImages,
+  checkPosting,
+  imageFields,
+  requireAcceptance,
+} from "@/features/moderation/service/posting";
 import { listAccess } from "@/features/wishlist/list-access";
 import { manageableLists } from "@/features/wishlist/service/access";
 import { lockWishlist } from "@/features/wishlist/service/lock";
@@ -98,7 +105,12 @@ export const transferWishes = async (
     wishlistId: sourceListId,
     ...(operation === "move"
       ? { wishlist: manageableLists(userId) }
-      : readableWishes(userId, true)),
+      : {
+          AND: [
+            readableWishes(userId, true),
+            { wishlist: visibleOwner(userId) },
+          ],
+        }),
   };
   const verifyDestinations = async (db: Prisma.TransactionClient) => {
     const lists = await db.wishlist.findMany({
@@ -139,6 +151,7 @@ export const transferWishes = async (
     ]);
     if (!source) throw new WishError(unavailableSource);
     if (source.image?.state === "READY") {
+      await requireAcceptance(prisma, userId);
       originalImageId = source.image.id;
       // Storage writes run outside the transaction. Detached images expire on failure.
       const missing = targets.filter((target) => !existing.has(target.id));
@@ -165,7 +178,10 @@ export const transferWishes = async (
         priority: true,
         hidden: true,
         fulfilledAt: true,
-        image: { where: { state: "READY" }, select: { id: true } },
+        image: {
+          where: { state: "READY" },
+          select: { id: true, ...imageFields },
+        },
         reservations: {
           where: { endedAt: null },
           select: { id: true },
@@ -176,6 +192,8 @@ export const transferWishes = async (
     if (!source) throw new WishError(unavailableSource);
     await verifyDestinations(tx);
     const { image, reservations, ...details } = source;
+    await checkPosting(tx, userId, details);
+    if (image) await checkImages(tx, [image]);
 
     if (operation === "move") {
       if (reservations.length) throw new WishError(reservedMoveMessage);

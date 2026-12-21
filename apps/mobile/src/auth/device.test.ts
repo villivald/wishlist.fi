@@ -56,6 +56,14 @@ function setup() {
     lookup: vi.fn(),
     suggest: vi.fn(),
     artwork: vi.fn(),
+    report: vi.fn(),
+    postingRules: vi.fn(),
+    blocks: vi.fn(),
+    changeBlock: vi.fn(),
+    profile: vi.fn(),
+    saveProfile: vi.fn(),
+    saveEmailLanguage: vi.fn(),
+    passwordAction: vi.fn(),
     appleOptions: vi.fn(),
     appleStart: vi.fn(),
     appleExchange: vi.fn(),
@@ -72,6 +80,116 @@ function setup() {
   return { api, store, device, current: () => state };
 }
 describe("iPhone device sessions", () => {
+  it("sends only the email locale and requires a confirmed response", async () => {
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const api = createApi(origin, transport);
+    const { signal } = new AbortController();
+    await api.saveEmailLanguage("fi", token, signal);
+    expect(transport).toHaveBeenCalledWith(
+      `${origin}/api/v1/preferences`,
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: `Bearer ${token}` }),
+        body: JSON.stringify({ locale: "fi" }),
+      }),
+    );
+    await expect(
+      api.saveEmailLanguage("en", token, signal),
+    ).rejects.toMatchObject({ code: "connection" });
+  });
+  it("only updates mail language after confirmation and reconciles a lost response by reading", async () => {
+    const { api, device, current, store } = setup();
+    const { signal } = new AbortController();
+    await expect(device.emailLanguage(signal, "en")).rejects.toMatchObject({
+      code: "session_required",
+    });
+    expect(api.saveEmailLanguage).not.toHaveBeenCalled();
+    await device.restore();
+    await expect(device.emailLanguage(signal, "en")).resolves.toBe("en");
+    expect(api.saveEmailLanguage).toHaveBeenCalledWith("en", token, signal);
+    expect(current().session?.user.locale).toBe("en");
+    api.saveEmailLanguage.mockRejectedValueOnce(new RequestError("connection"));
+    await expect(device.emailLanguage(signal, "fi")).rejects.toMatchObject({
+      code: "connection",
+    });
+    expect(current().session?.user.locale).toBe("en");
+    await expect(device.emailLanguage(signal)).resolves.toBe("fi");
+    expect(current().session?.user).toEqual(session.user);
+    expect(api.saveEmailLanguage).toHaveBeenCalledTimes(2);
+    expect(store.save).not.toHaveBeenCalled();
+    const cancelled = new AbortController();
+    api.saveEmailLanguage.mockImplementationOnce(() => cancelled.abort());
+    await expect(
+      device.emailLanguage(cancelled.signal, "en"),
+    ).rejects.toMatchObject({ code: "connection" });
+    expect(current().session?.user.locale).toBe("fi");
+  });
+  it("discards a late email language confirmation after changing accounts", async () => {
+    const { api, device, current, store } = setup();
+    await device.restore();
+    const pending = Promise.withResolvers<void>();
+    api.saveEmailLanguage.mockReturnValueOnce(pending.promise);
+    const result = device.emailLanguage(new AbortController().signal, "en");
+    await device.signOut();
+    const second = {
+      ...session,
+      user: { ...session.user, id: "another-user", username: "Emil" },
+    };
+    store.load.mockResolvedValueOnce("b".repeat(32));
+    api.read.mockResolvedValueOnce(second);
+    await device.restore();
+    pending.resolve();
+    await expect(result).rejects.toMatchObject({ code: "connection" });
+    expect(current().session).toEqual(second);
+  });
+  it("only updates the active session after a confirmed profile save", async () => {
+    const { api, device, current, store } = setup();
+    const update = {
+      username: "newname",
+      name: "",
+      description: "",
+      previousName: null,
+      previousDescription: null,
+      previousImageId: null,
+      previousShowPremiumBadge: false,
+      showPremiumBadge: false,
+      photoAction: "keep" as const,
+      previousUsername: "Aino",
+    };
+    const controller = new AbortController();
+    await expect(
+      device.saveProfile(update, controller.signal),
+    ).rejects.toMatchObject({ code: "session_required" });
+    expect(api.saveProfile).not.toHaveBeenCalled();
+    await device.restore();
+    api.saveProfile.mockRejectedValueOnce(new RequestError("stale_version"));
+    await expect(
+      device.saveProfile(update, controller.signal),
+    ).rejects.toMatchObject({ code: "stale_version" });
+    expect(current().session?.user.username).toBe("Aino");
+    await device.saveProfile(update, controller.signal);
+    expect(api.saveProfile).toHaveBeenLastCalledWith(
+      update,
+      token,
+      controller.signal,
+    );
+    expect(current().session?.user).toEqual({
+      ...session.user,
+      username: "newname",
+    });
+    expect(store.save).not.toHaveBeenCalled();
+    api.saveProfile.mockImplementationOnce(() => controller.abort());
+    await expect(
+      device.saveProfile({ ...update, username: "ignored" }, controller.signal),
+    ).rejects.toMatchObject({ code: "connection" });
+    expect(current().session?.user.username).toBe("newname");
+    api.profile.mockResolvedValueOnce({ username: "confirmed" });
+    await device.profile(new AbortController().signal);
+    expect(current().session?.user.username).toBe("confirmed");
+  });
   it("only persists the Wishlist session after a completed Apple exchange", async () => {
     const { device, current, store, api } = setup();
     store.load.mockResolvedValueOnce(null);
@@ -104,6 +222,89 @@ describe("iPhone device sessions", () => {
     );
     expect(store.save).toHaveBeenCalledExactlyOnceWith(token);
     expect(current()).toEqual({ status: "signedIn", session });
+  });
+  const connection = {
+    intent: "connect",
+    locale: "fi",
+    password: "example",
+  } as const;
+  const replacement = "b".repeat(32);
+  it("rotates the session only after a same-account Apple connection", async () => {
+    const { device, api, current, store } = setup();
+    await device.restore();
+    prompt.mockResolvedValueOnce({ identityToken: "proof" });
+    api.appleExchange.mockResolvedValueOnce({ ...session, token: replacement });
+    await device.apple(connection);
+    expect(api.appleExchange).toHaveBeenCalledWith(
+      { identityToken: "proof" },
+      expect.any(AbortSignal),
+      token,
+    );
+    expect(store.save).toHaveBeenCalledExactlyOnceWith(replacement);
+    expect(current()).toEqual({ status: "signedIn", session });
+    await device.appleOptions(new AbortController().signal);
+    expect(api.appleOptions).toHaveBeenCalledWith(
+      expect.any(AbortSignal),
+      replacement,
+    );
+  });
+  it.each([
+    { ...session, token },
+    {
+      ...session,
+      token: replacement,
+      user: { ...session.user, id: "another" },
+    },
+    {
+      ...session,
+      token: replacement,
+      user: { ...session.user, emailVerified: false },
+    },
+  ])(
+    "rejects a mismatched Apple replacement and checks the saved session (%#)",
+    async (result) => {
+      const { device, api, current, store } = setup();
+      await device.restore();
+      prompt.mockResolvedValueOnce({});
+      api.appleExchange.mockResolvedValueOnce(result);
+      await device.apple(connection);
+      expect(current()).toEqual({
+        status: "locked",
+        notice: "provider_uncertain",
+      });
+      expect(store.save).not.toHaveBeenCalled();
+      await device.restore();
+      expect(current()).toEqual({ status: "signedIn", session });
+      expect(api.appleExchange).toHaveBeenCalledOnce();
+    },
+  );
+  it("keeps a rejected password out of the Apple prompt and leaves the session alone", async () => {
+    const { device, api, current, store } = setup();
+    await device.restore();
+    api.appleStart.mockRejectedValueOnce(
+      new RequestError("incorrect_password"),
+    );
+    await device.apple(connection);
+    expect(current()).toMatchObject({
+      status: "signedIn",
+      session,
+      notice: "incorrect_password",
+    });
+    expect(prompt).not.toHaveBeenCalled();
+    expect(api.appleExchange).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
+  });
+  it("rechecks an expired session while loading Apple settings", async () => {
+    const { device, api, current, store } = setup();
+    await device.restore();
+    const expired = new RequestError("session_required");
+    api.read.mockRejectedValueOnce(expired);
+    api.appleOptions.mockRejectedValueOnce(expired);
+    await expect(
+      device.appleOptions(new AbortController().signal),
+    ).rejects.toBe(expired);
+    await vi.waitFor(() => expect(current().status).toBe("signedOut"));
+    expect(store.clear).toHaveBeenCalledOnce();
   });
   it("ignores an Apple prompt that returns after sign-out", async () => {
     const { device, current, store, api } = setup();
@@ -227,6 +428,81 @@ describe("iPhone device sessions", () => {
     await device.submit("verification", {});
     expect(api.submit).toHaveBeenCalledTimes(2);
   });
+  it("replaces the saved credential only after a confirmed password change", async () => {
+    const { device, api, current, store } = setup();
+    await device.submit("password", {});
+    api.read.mockResolvedValueOnce({
+      ...session,
+      user: { ...session.user, emailVerified: false },
+    });
+    await device.restore();
+    await device.submit("password", {});
+    expect(api.submit).not.toHaveBeenCalled();
+    await device.restore();
+    api.submit.mockRejectedValueOnce(new RequestError("incorrect_password"));
+    await device.submit("password", {});
+    expect(current()).toMatchObject({
+      status: "signedIn",
+      notice: "incorrect_password",
+      session,
+    });
+    expect(store.save).not.toHaveBeenCalled();
+    const replacement = "b".repeat(32);
+    api.submit.mockResolvedValueOnce({ ...session, token: replacement });
+    await Promise.all([
+      device.submit("password", {}),
+      device.submit("password", {}),
+    ]);
+    expect(api.submit).toHaveBeenCalledTimes(2);
+    expect(store.save).toHaveBeenCalledExactlyOnceWith(replacement);
+    expect(current()).toEqual({
+      status: "signedIn",
+      notice: "password_changed",
+      session,
+    });
+    await device.signOut();
+    expect(api.revoke).toHaveBeenCalledWith(
+      replacement,
+      expect.any(AbortSignal),
+    );
+  });
+  it("checks a lost password response without resending or exposing the private workspace", async () => {
+    const { device, api, current, store } = setup();
+    await device.restore();
+    api.submit.mockRejectedValueOnce(new RequestError("connection"));
+    await device.submit("password", {});
+    expect(current()).toEqual({
+      status: "locked",
+      notice: "password_uncertain",
+    });
+    await device.submit("password", {});
+    api.read.mockRejectedValueOnce(new RequestError("session_required"));
+    await device.restore();
+    expect(current()).toEqual({
+      status: "signedOut",
+      notice: "session_required",
+    });
+    expect(api.submit).toHaveBeenCalledOnce();
+    expect(store.clear).toHaveBeenCalledOnce();
+    expect(store.save).not.toHaveBeenCalled();
+  });
+  it("refuses a password reply for a different account or an unchanged token", async () => {
+    for (const result of [
+      { ...session, token },
+      {
+        ...session,
+        user: { ...session.user, id: "other" },
+        token: "b".repeat(32),
+      },
+    ]) {
+      const { device, api, current, store } = setup();
+      await device.restore();
+      api.submit.mockResolvedValueOnce(result);
+      await device.submit("password", {});
+      expect(current().status).toBe("locked");
+      expect(store.save).not.toHaveBeenCalled();
+    }
+  });
   it("requests password setup only for a verified session and prevents immediate resends", async () => {
     const { device, api, store, current } = setup();
     store.load.mockResolvedValueOnce(null);
@@ -342,6 +618,56 @@ describe("Google sign-in on iPhone", () => {
     );
     expect(store.save).toHaveBeenCalledWith(token);
     expect(current()).toEqual({ status: "signedIn", session });
+  });
+  it("holds an external Google sign-in at verification before loading private records", async () => {
+    const { device, api, current, store } = setup();
+    store.load.mockResolvedValueOnce(null);
+    await device.restore();
+    api.googleStart.mockResolvedValueOnce(flow);
+    browser.openAuthSessionAsync.mockResolvedValueOnce({
+      type: "success",
+      url: `${redirect}?state=${state}&code=abc`,
+    });
+    const unverified = {
+      ...session,
+      user: { ...session.user, emailVerified: false },
+    };
+    api.googleExchange.mockResolvedValueOnce({ ...unverified, token });
+    await device.google(clientId, input);
+    expect(current().session).toEqual(unverified);
+    const read = () =>
+      device.records({ kind: "lists", page: 1 }, new AbortController().signal);
+    await expect(read()).rejects.toMatchObject({ code: "session_required" });
+    expect(api.records).not.toHaveBeenCalled();
+    await device.submit("verification", { code: "ABCDEFGH" });
+    expect(current().session).toEqual(session);
+    await read();
+    expect(api.records).toHaveBeenCalledOnce();
+  });
+  it("checks a lost Google exchange without replaying it or showing private data", async () => {
+    const { device, api, current, store } = setup();
+    await device.restore();
+    api.googleStart.mockResolvedValue(flow);
+    browser.openAuthSessionAsync.mockResolvedValueOnce({
+      type: "success",
+      url: `${redirect}?state=${state}&code=abc`,
+    });
+    api.googleExchange.mockRejectedValueOnce(new TypeError("disconnected"));
+    await device.google(clientId, {
+      intent: "connect",
+      locale: "en",
+      password: "example",
+    });
+    expect(current()).toEqual({
+      status: "locked",
+      notice: "provider_uncertain",
+    });
+    expect(store.save).not.toHaveBeenCalled();
+    api.read.mockRejectedValueOnce(new RequestError("session_required"));
+    await device.restore();
+    expect(current().status).toBe("signedOut");
+    expect(api.googleExchange).toHaveBeenCalledOnce();
+    expect(store.clear).toHaveBeenCalledOnce();
   });
   it("keeps the existing session if linking is canceled", async () => {
     const { api, device, store, current } = setup();
@@ -464,6 +790,20 @@ describe("signed-in record reads", () => {
     expect(await api.records(wish, token, signal)).toEqual({
       kind: "wish",
       wish: record,
+    });
+    const reserved = {
+      ...record,
+      reservation: { state: "mine", reservationId: "booking" },
+    };
+    transport.mockResolvedValueOnce(
+      Response.json(reserved, {
+        headers: { "X-Wishlist-Access": "wish-only" },
+      }),
+    );
+    expect(await api.records(wish, token, signal)).toEqual({
+      kind: "wish",
+      wish: reserved,
+      wishOnly: true,
     });
   });
 });

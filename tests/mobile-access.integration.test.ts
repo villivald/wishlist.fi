@@ -3,10 +3,13 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { POST as appleExchange } from "@/app/api/v1/apple/exchange/route";
 import { GET as apple } from "@/app/api/v1/apple/route";
 import { POST as appleStart } from "@/app/api/v1/apple/start/route";
+import { GET as blocks, POST as changeBlock } from "@/app/api/v1/blocks/route";
 import { GET as challenge } from "@/app/api/v1/challenge/route";
+import { GET as collections } from "@/app/api/v1/collections/route";
 import { POST as exchange } from "@/app/api/v1/google/exchange/route";
 import { GET as google } from "@/app/api/v1/google/route";
 import { POST as start } from "@/app/api/v1/google/start/route";
+import { GET as library } from "@/app/api/v1/library/route";
 import { GET as list } from "@/app/api/v1/lists/[listId]/route";
 import { DELETE as cancel } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/[reservationId]/route";
 import { POST as reserve } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/route";
@@ -19,9 +22,25 @@ import { GET as lists, POST as addList } from "@/app/api/v1/lists/route";
 import { GET as media } from "@/app/api/v1/media/[id]/route";
 import { POST as suggest } from "@/app/api/v1/media/suggestion/route";
 import { GET as lookup } from "@/app/api/v1/operations/current/route";
+import {
+  GET as passwordStatus,
+  POST as replacePassword,
+} from "@/app/api/v1/password/route";
 import { POST as setup } from "@/app/api/v1/password-setup/route";
+import { GET as person } from "@/app/api/v1/people/route";
+import { GET as picks } from "@/app/api/v1/picks/route";
+import {
+  GET as getRules,
+  POST as acceptRules,
+} from "@/app/api/v1/posting-rules/route";
+import { POST as saveEmailLanguage } from "@/app/api/v1/preferences/route";
+import {
+  GET as profile,
+  POST as saveProfile,
+} from "@/app/api/v1/profile/route";
 import { POST as recovery } from "@/app/api/v1/recovery/route";
 import { POST as register } from "@/app/api/v1/registration/route";
+import { POST as report } from "@/app/api/v1/reports/route";
 import { GET as reservations } from "@/app/api/v1/reservations/route";
 import { DELETE as logout, GET as session } from "@/app/api/v1/session/route";
 import { POST as login } from "@/app/api/v1/sessions/route";
@@ -62,7 +81,13 @@ beforeAll(async () => {
   const passwordHash = await hashPassword(password);
   const create = (account: ReturnType<typeof fixture>) =>
     prisma.user.create({
-      data: { ...account, passwordHash, emailVerified: true },
+      data: {
+        postingRulesVersion: 1,
+        postingRulesAcceptedAt: new Date(),
+        ...account,
+        passwordHash,
+        emailVerified: true,
+      },
     });
   ownerId = (await create(owner)).id;
   otherId = (await create(other)).id;
@@ -116,7 +141,35 @@ async function ownerLogin() {
 }
 async function closedRoutes(token: string, creation = false) {
   const post = () => request(token, "POST", {});
+  const extended = () =>
+    new Request("https://localhost/api/v1/test?lang=fi", {
+      headers: request(token).headers,
+    });
+  for (const response of [
+    await list(extended(), context),
+    await wish(extended(), context),
+  ])
+    expect(response.status).toBe(process.env.MOBILE_API_MODE ? 400 : 404);
   for (const result of [
+    picks(request(token)),
+    person(request(token)),
+    collections(request(token)),
+    collections(
+      new Request("https://localhost/api/v1/collections?source=browse", {
+        headers: { host: "wishlist.fi" },
+      }),
+    ),
+    library(request(token)),
+    profile(request(token)),
+    saveProfile(post()),
+    report(post()),
+    blocks(request(token)),
+    changeBlock(post()),
+    getRules(request(token)),
+    acceptRules(post()),
+    saveEmailLanguage(post()),
+    passwordStatus(request(token)),
+    replacePassword(post()),
     challenge(request()),
     apple(request(token)),
     appleStart(post()),

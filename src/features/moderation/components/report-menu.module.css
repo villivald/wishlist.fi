@@ -1,0 +1,70 @@
+.trigger {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--input);
+  border-radius: 50%;
+  color: var(--foreground);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.trigger:hover {
+  background: var(--muted);
+}
+
+.dialog {
+  width: min(30rem, calc(100% - 1rem));
+  max-height: calc(100dvh - 1rem);
+  margin: auto;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  overscroll-behavior: contain;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.choices {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.choices legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.choices label,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+}
+
+.choices input {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

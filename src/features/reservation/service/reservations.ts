@@ -1,7 +1,13 @@
 import { consumeRateLimit, lockUser } from "@/features/auth/service/security";
+import { visibleOwner } from "@/features/discovery/service/access";
 import { imageSelection } from "@/features/media/types";
 import { readableWishes } from "@/features/wish/service/access";
-import { readableLists } from "@/features/wishlist/service/access";
+import {
+  canInteractWithOwner,
+  commitmentLists,
+  ownerContact,
+  readableLists,
+} from "@/features/wishlist/service/access";
 import { lockManagedWishlist } from "@/features/wishlist/service/lists";
 import { lockWishlist } from "@/features/wishlist/service/lock";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
@@ -63,6 +69,7 @@ export async function reserveInTransaction(
       fulfilledAt: null,
       wishlist: {
         ...readableLists(userId),
+        AND: visibleOwner(userId),
         publication: "PUBLISHED",
         reservationsEnabled: true,
       },
@@ -209,7 +216,7 @@ export const readMyReservations = async (userId: string, requestedPage = 1) => {
     wish: {
       hidden: false,
       fulfilledAt: null,
-      wishlist: { ...readableLists(userId), publication: "PUBLISHED" },
+      wishlist: { ...commitmentLists(userId), publication: "PUBLISHED" },
     },
   } satisfies Prisma.ReservationWhereInput;
   const results = await prisma.reservation.findMany({
@@ -225,7 +232,14 @@ export const readMyReservations = async (userId: string, requestedPage = 1) => {
           currency: true,
           priority: true,
           image: imageSelection,
-          wishlist: { select: { id: true, title: true } },
+          wishlist: {
+            select: {
+              id: true,
+              title: true,
+              owner: { select: ownerContact(userId) },
+              memberships: { where: { userId }, select: { id: true } },
+            },
+          },
         },
       },
     },
@@ -235,7 +249,23 @@ export const readMyReservations = async (userId: string, requestedPage = 1) => {
   });
 
   return {
-    reservations: results.slice(0, pageSize),
+    reservations: results.slice(0, pageSize).map(
+      ({
+        wish: {
+          wishlist: { owner, memberships, ...wishlist },
+          ...wish
+        },
+        ...reservation
+      }) => {
+        const canInteract = canInteractWithOwner(owner);
+        return {
+          ...reservation,
+          wish: { ...wish, wishlist },
+          canInteract,
+          canOpenList: canInteract || memberships.length > 0,
+        };
+      },
+    ),
     page,
     totalPages: await readPageCount(page, results.length, maxPage, (take) =>
       prisma.reservation.count({ where, take }),

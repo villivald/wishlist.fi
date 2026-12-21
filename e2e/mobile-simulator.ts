@@ -74,7 +74,25 @@ async function interruptedReservation() {
 export async function simulatorCheck(
   run: string,
   steps: Record<string, () => Promise<void>>,
-  mode: "cross-device" | "links" | "owner-create" = "cross-device",
+  mode:
+    | "cross-device"
+    | "discovery"
+    | "preferences"
+    | "account"
+    | "identities"
+    | "password"
+    | "password-setup"
+    | "profile"
+    | "avatar"
+    | "categories"
+    | "reports"
+    | "blocks"
+    | "posting"
+    | "category-switches"
+    | "search"
+    | "verification"
+    | "links"
+    | "owner-create" = "cross-device",
 ) {
   const queue = Object.entries(steps);
   const device = readFileSync(".local/mobile/step-6-2/device", "utf8").trim();
@@ -115,7 +133,7 @@ export async function simulatorCheck(
         GEM_HOME: gemHome,
         WISHLIST_CHECK_URL: `http://127.0.0.1:${address.port}/${run}`,
       },
-      timeout: 200000,
+      timeout: mode === "categories" ? 540000 : 200000,
       maxBuffer: 16000000,
     };
     await promisify(execFile)(
@@ -126,7 +144,9 @@ export async function simulatorCheck(
       if (failure) throw failure;
       const details = String(error.stdout)
         .split("\n")
-        .filter((line) => /error:|Test Case|Waiting .* to exist/.test(line))
+        .filter((line) =>
+          /error:|Audit issue|Test Case|Waiting .* to exist/.test(line),
+        )
         .slice(-8)
         .join("\n");
       throw new Error(`Simulator check failed. ${details}`);

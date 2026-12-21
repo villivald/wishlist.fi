@@ -7,9 +7,11 @@ import { Image } from "expo-image";
 import { SymbolView, type SFSymbol } from "expo-symbols";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentRef,
@@ -125,7 +127,7 @@ export function useDemo() {
 }
 export const ControlsContext = createContext<Pick<
   Demo,
-  "c" | "t" | "bold" | "contrast"
+  "c" | "t" | "bold" | "contrast" | "reduceMotion"
 > | null>(null);
 export function useControls() {
   const shared = useContext(ControlsContext);
@@ -154,6 +156,11 @@ export function useDelay() {
   }
   return { waiting, run };
 }
+export function useHeadingSize() {
+  const { fontScale } = useWindowDimensions();
+  return Math.min(34, 18 + 16 / fontScale);
+}
+
 export function Label({
   children,
   spokenLabel,
@@ -168,7 +175,7 @@ export function Label({
   center?: boolean;
 }) {
   const { c, t, bold } = useControls();
-  const { fontScale } = useWindowDimensions();
+  const headingSize = useHeadingSize();
   const heading = kind === "heading";
   return (
     <Text
@@ -186,7 +193,7 @@ export function Label({
           color:
             kind === "note" ? c.muted : kind === "error" ? c.danger : c.ink,
         },
-        heading && { fontSize: Math.min(34, 18 + 16 / fontScale) },
+        heading && { fontSize: headingSize },
         center && { textAlign: "center" },
       ]}
     >
@@ -234,7 +241,7 @@ export function Icon({
 }
 // Retain only the originating control’s name when its screen unmounts.
 type Control = ComponentRef<typeof Pressable>;
-const FocusContext = createContext<{
+export const FocusContext = createContext<{
   origin?: string;
   target: React.RefObject<Control | null>;
   remember: (id: string) => void;
@@ -451,8 +458,12 @@ export function Toggle({
   label,
   value,
   onChange,
+  disabled = false,
+  testID,
 }: {
   label: string;
+  disabled?: boolean;
+  testID?: string;
   value: boolean;
   onChange: (value: boolean) => void;
 }) {
@@ -463,7 +474,9 @@ export function Toggle({
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
+      testID={testID}
+      disabled={disabled}
+      accessibilityState={{ checked: value, disabled }}
       accessibilityLanguage={t.locale}
       accessibilityLabel={label}
       onPress={() => onChange(!value)}
@@ -474,6 +487,7 @@ export function Toggle({
         <Switch
           value={value}
           accessible={false}
+          disabled={disabled}
           trackColor={{ false: off, true: "#287e54" }}
           ios_backgroundColor={off}
           thumbColor="#ffffff"
@@ -500,7 +514,9 @@ export function useFormFields() {
       },
     };
   }
-  function report(name: string, message: string) {
+  // Keep the focus callback stable so an unrelated render doesn't repeat
+  // a validation announcement or move focus back to a corrected field.
+  const report = useCallback((name: string, message: string) => {
     requestAnimationFrame(() => {
       const field = fields.current.get(name);
       field?.focus();
@@ -518,7 +534,7 @@ export function useFormFields() {
         queue: true,
       });
     });
-  }
+  }, []);
   return { bind, report, scrollRef };
 }
 
@@ -568,17 +584,22 @@ export function Field({
 export function Choices<T extends string>({
   items,
   counts,
+  spokenLabel,
   selected,
   choose,
+  disabled = false,
 }: {
-  counts?: Partial<Record<T, number>>;
+  disabled?: boolean;
+  spokenLabel?: (item: T, label: string) => string;
+  // null reserves badge space while Favorites is loading.
+  counts?: Partial<Record<T, number>> | null;
   items: readonly (readonly [T, string])[];
-  selected: T;
+  selected: T | undefined;
   choose: (item: T) => void;
 }) {
   const { c, t } = useControls();
   const { width, fontScale } = useWindowDimensions();
-  const stack = width / fontScale < (counts ? 365 : 330);
+  const stack = width / fontScale < (counts !== undefined ? 365 : 330);
   return (
     <View
       style={[
@@ -589,13 +610,14 @@ export function Choices<T extends string>({
       {items.map(([id, text]) => (
         <Pressable
           key={id}
-          accessibilityLabel={text}
+          accessibilityLabel={spokenLabel?.(id, text) ?? text}
           accessibilityValue={
             counts ? { text: String(counts[id] ?? 0) } : undefined
           }
           accessibilityLanguage={id === "fi" || id === "en" ? id : t.locale}
           accessibilityRole="button"
-          accessibilityState={{ selected: id === selected }}
+          accessibilityState={{ selected: id === selected, disabled }}
+          disabled={disabled}
           onPress={() => choose(id)}
           style={({ pressed }) => [
             styles.choice,
@@ -620,9 +642,11 @@ export function Choices<T extends string>({
           >
             {text}
           </Text>
-          {counts && (
+          {counts !== undefined && (
             <View
+              accessibilityElementsHidden
               style={{
+                opacity: counts === null ? 0 : 1,
                 backgroundColor: id === selected ? yellow : c.surface,
                 borderRadius: 12,
                 paddingHorizontal: 5,
@@ -640,7 +664,11 @@ export function Choices<T extends string>({
                   },
                 ]}
               >
-                {(counts[id] ?? 0) > 99 ? "99+" : (counts[id] ?? 0)}
+                {counts === null
+                  ? null
+                  : (counts[id] ?? 0) > 99
+                    ? "99+"
+                    : (counts[id] ?? 0)}
               </Text>
             </View>
           )}
@@ -650,8 +678,32 @@ export function Choices<T extends string>({
   );
 }
 function TabBar() {
-  const { s, c, tab, t, active, opaque, contrast, reduceMotion, tabPosition } =
-    useDemo();
+  const { s, tab, active, opaque, reduceMotion, tabPosition } = useDemo();
+  return (
+    <DestinationBar
+      selected={s.tab}
+      {...{ tab, active, opaque, reduceMotion, tabPosition }}
+    />
+  );
+}
+
+export function DestinationBar({
+  selected,
+  tab,
+  active,
+  opaque,
+  reduceMotion,
+  tabPosition,
+  disabled = false,
+  destinations = tabs,
+  onTabPressIn,
+}: Pick<Demo, "tab" | "active" | "opaque" | "reduceMotion" | "tabPosition"> & {
+  selected: Tab;
+  disabled?: boolean;
+  destinations?: readonly Tab[];
+  onTabPressIn?: (tab: Tab) => void;
+}) {
+  const { c, t, contrast } = useControls();
   const { width } = useWindowDimensions();
   const [barWidth, measure] = useState(width);
   const glass =
@@ -659,7 +711,12 @@ function TabBar() {
     !contrast &&
     isGlassEffectAPIAvailable() &&
     isLiquidGlassAvailable();
-  const index = tabs.indexOf(s.tab);
+  const index = destinations.indexOf(selected);
+  const step = barWidth / destinations.length;
+  const translateX = useMemo(
+    () => Animated.multiply(tabPosition, step),
+    [tabPosition, step],
+  );
   // One shared position survives tab remounts. Inactive stack screens never drive it.
   useLayoutEffect(() => {
     if (!active) return;
@@ -698,16 +755,9 @@ function TabBar() {
           position: "absolute",
           top: 5,
           left: 0,
-          width: "25%",
+          width: `${100 / destinations.length}%`,
           alignItems: "center",
-          transform: [
-            {
-              translateX: Animated.multiply(
-                tabPosition,
-                barWidth / tabs.length,
-              ),
-            },
-          ],
+          transform: [{ translateX }],
         }}
       >
         {glass ? (
@@ -725,8 +775,9 @@ function TabBar() {
           />
         )}
       </Animated.View>
-      {tabs.map((key, i) => {
-        const active = s.tab === key;
+      {destinations.map((key) => {
+        const i = tabs.indexOf(key);
+        const active = selected === key;
         return (
           <Pressable
             key={key}
@@ -734,8 +785,10 @@ function TabBar() {
             accessibilityLanguage={t.locale}
             accessibilityShowsLargeContentViewer
             accessibilityLargeContentTitle={labels[i]}
-            accessibilityState={{ selected: active }}
+            disabled={disabled}
+            accessibilityState={{ selected: active, disabled }}
             accessibilityLabel={labels[i]}
+            onPressIn={() => onTabPressIn?.(key)}
             onPress={() => tab(key)}
             style={styles.tab}
           >
@@ -743,6 +796,8 @@ function TabBar() {
               <Icon name={symbols[i]} color={active ? c.ink : c.muted} />
             </View>
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
               maxFontSizeMultiplier={1.35}
               style={{
                 fontSize: 11,

@@ -1,5 +1,7 @@
 import {
   authenticate,
+  changePassword,
+  IncorrectPassword,
   register,
   verifyEmail,
 } from "@/features/auth/service/accounts";
@@ -23,6 +25,9 @@ import { invalidateSession, validateSession } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
 import { acceptsDeviceUser } from "./access";
 import {
+  emailLanguageRequest,
+  passwordChangeRequest,
+  passwordOptions,
   passwordSetupRequest,
   recoveryRequest,
   registrationRequest,
@@ -67,6 +72,30 @@ export const signIn = signInEndpoint(async (request) => {
 export const currentSession = ownerEndpoint(async (device) =>
   json(presentSession(device)),
 );
+// Only an explicit account preference changes the language of future mail.
+export const saveEmailLanguage = endpoint(async (request) => {
+  const { user, session } = await deviceSession(request);
+  if (!user.emailVerified) throw new ApiError(403, "verification_required");
+  const { locale } = await readJsonBody(request, emailLanguageRequest, 256);
+  await limitAuthRequest("email-language", user.id, 30);
+  const updated = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      emailVerified: true,
+      sessions: {
+        some: {
+          id: session.id,
+          channel: "MOBILE",
+          expiresAt: { gt: new Date() },
+        },
+      },
+    },
+    data: { locale },
+  });
+  if (updated.count !== 1) throw new ApiError(401, "session_required");
+  return done();
+});
+
 export const signOut = ownerEndpoint(async ({ session }) => {
   await invalidateSession(session.id, "MOBILE");
   return done();
@@ -137,22 +166,53 @@ export const resend = endpoint(async (request) => {
   return done();
 });
 
+async function passwordAction(userId: string) {
+  const account = await readAccountSecurity(userId);
+  if (account.hasPassword) return "change";
+  if (
+    account.googleConnected ||
+    (await prisma.authIdentity.count({
+      where: { userId, provider: "apple", pendingVerification: false },
+    }))
+  )
+    return "setup";
+  return "none";
+}
+
+export const passwordStatus = endpoint(async (request) => {
+  const { user } = await deviceSession(request);
+  if (!user.emailVerified) throw new ApiError(403, "verification_required");
+  return json(passwordOptions.parse({ action: await passwordAction(user.id) }));
+});
+
+export const replacePassword = endpoint(async (request) => {
+  const { user, session } = await deviceSession(request);
+  if (!user.emailVerified) throw new ApiError(403, "verification_required");
+  const input = await readJsonBody(request, passwordChangeRequest);
+  await limitAuthRequest("password-change", user.id, 5);
+  try {
+    const { token } = await changePassword(
+      user.id,
+      input.currentPassword,
+      input.password,
+      {
+        mobileSessionId: session.id,
+      },
+    );
+    return issue(token);
+  } catch (error) {
+    if (error instanceof IncorrectPassword)
+      throw new ApiError(400, "incorrect_password");
+    if (error instanceof AuthError) throw new ApiError(401, "session_required");
+    throw error;
+  }
+});
+
 export const passwordSetup = endpoint(async (request) => {
   const { user } = await deviceSession(request);
   await readJsonBody(request, passwordSetupRequest);
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
-  const account = await readAccountSecurity(user.id);
-  if (
-    account.hasPassword ||
-    (!account.googleConnected &&
-      !(await prisma.authIdentity.count({
-        where: {
-          userId: user.id,
-          provider: "apple",
-          pendingVerification: false,
-        },
-      })))
-  )
+  if ((await passwordAction(user.id)) !== "setup")
     throw new ApiError(409, "unavailable");
   await requestAccountPasswordSetup(user, "throw");
   return done();

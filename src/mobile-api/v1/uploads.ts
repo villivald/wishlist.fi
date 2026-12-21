@@ -17,14 +17,8 @@ import {
   readJsonBody,
 } from "./http";
 
-export async function readWishBody(request: Request) {
+export async function readImageForm(request: Request, key: "wish" | "profile") {
   const type = request.headers.get("content-type") ?? "";
-  if (!/^multipart\/form-data;/i.test(type)) {
-    return {
-      data: await readJsonBody(request, createWishRequest, 32768),
-      photo: null,
-    };
-  }
   const bytes = await readBytes(request, MAX_IMAGE_BYTES + 40960);
   const form = await new Response(new Uint8Array(bytes), {
     headers: { "Content-Type": type },
@@ -33,7 +27,7 @@ export async function readWishBody(request: Request) {
     .catch(() => {
       throw new ApiError(400, "invalid_request");
     });
-  const fields = form.get("wish"),
+  const fields = form.get(key),
     file = form.get("image"),
     alt = form.get("alt");
   if (
@@ -48,12 +42,24 @@ export async function readWishBody(request: Request) {
     throw new ApiError(400, "invalid_request");
   if (file.size > MAX_IMAGE_BYTES || Buffer.byteLength(fields) > 32768)
     throw new ApiError(413, "too_large");
+  return { fields, file, alt: alt.trim() };
+}
+
+export async function readWishBody(request: Request) {
+  const type = request.headers.get("content-type") ?? "";
+  if (!/^multipart\/form-data;/i.test(type)) {
+    return {
+      data: await readJsonBody(request, createWishRequest, 32768),
+      photo: null,
+    };
+  }
+  const { fields, file, alt } = await readImageForm(request, "wish");
   const data = parseFlatJson(fields, createWishRequest);
   return {
     data,
     photo: {
       bytes: Buffer.from(await file.arrayBuffer()),
-      alt: alt.trim() || data.title,
+      alt: alt || data.title,
     },
   };
 }

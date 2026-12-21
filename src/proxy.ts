@@ -9,6 +9,14 @@ import { validateSession } from "@/lib/lucia";
 const localize = createMiddleware(routing);
 
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/moderation/")) {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("X-Frame-Options", "DENY");
+    response.headers.set("Referrer-Policy", "same-origin");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    return response;
+  }
   const path = withoutLocale(request.nextUrl.pathname);
   const locale = request.nextUrl.pathname.split("/")[1];
   if (path === "/lists/shared" && isLocale(locale)) {

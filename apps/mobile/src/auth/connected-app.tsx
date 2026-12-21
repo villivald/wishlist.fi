@@ -2,22 +2,31 @@ import { fetch as expoFetch } from "expo/fetch";
 import { Image } from "expo-image";
 import { useLocales } from "expo-localization";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState, useRef, type ComponentRef } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  type ComponentRef,
+} from "react";
 import {
   AccessibilityInfo,
+  Alert,
   ActivityIndicator,
   AppState,
+  Appearance,
   Keyboard,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
+  Settings,
   Text,
   TextInput,
   useColorScheme,
   View,
   type TextInputProps,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { resolveLocale, type Locale } from "@/i18n/config";
 import { createText } from "@/i18n/text";
 import {
@@ -26,8 +35,20 @@ import {
   signInRequest,
   recoveryRequest,
 } from "@/mobile-api/v1/contracts";
-import { logos, palettes, styles } from "../prototype/ui";
-import { useNavigation } from "../records/navigation";
+import {
+  Avatar,
+  Button,
+  Choices,
+  Email,
+  Label,
+  Panel,
+  logos,
+  palettes,
+  styles,
+  useControls,
+  useHeadingSize,
+} from "../prototype/ui";
+
 import {
   listenForLinks,
   website,
@@ -35,14 +56,19 @@ import {
   type Arrival,
 } from "../records/links";
 import { promptForLink } from "../records/share";
-import { Visitor } from "../records/visitor";
+import { Visitor, type Entry } from "../records/visitor";
+import type { Navigation } from "../records/navigation";
+import type { AccountSettings } from "./account-profile";
 import { Workspace } from "../records/workspace";
 import { createApi, type Action, type Failure, type OwnerMode } from "./api";
-import { AppleAction } from "./apple-action";
-import { GoogleAction } from "./google-action";
+import { ProviderActions } from "./provider-actions";
 import { Challenge } from "./challenge";
 import { deviceSession, type State } from "./session";
 import { credentials } from "./storage";
+import { devicePreferences, type DeviceAppearance } from "./device-preferences";
+import { PasswordAction } from "./password";
+import { BlockedAccounts } from "./blocked-accounts";
+import { EmailLanguage } from "./email-language";
 
 type Form = "sessions" | "registration" | "recovery" | "verification";
 const actions = {
@@ -65,10 +91,30 @@ export function ConnectedApp({
   // and permission to show data still come only from the session controller.
   const [workspaceUser, setWorkspaceUser] =
     useState<NonNullable<State["session"]>["user"]>();
-  const nav = useNavigation();
-  const [arrival, setArrival] = useState<
-    Arrival & { authenticate?: boolean }
-  >();
+  const language = useLocales()[0]?.languageCode;
+  const [preferences] = useState(() =>
+    ownerMode ? undefined : devicePreferences(Settings),
+  );
+  const [initial] = useState(
+    () =>
+      preferences?.load(language) ?? {
+        locale: resolveLocale(language),
+        appearance: "auto" as const,
+      },
+  );
+  const [appearance, setAppearance] = useState<DeviceAppearance>(
+    initial.appearance,
+  );
+  const [locale, setLocale] = useState<Locale>(initial.locale);
+  useLayoutEffect(() => {
+    Appearance.setColorScheme(appearance);
+  }, [appearance]);
+  function chooseLanguage(value: Locale) {
+    preferences?.language(value);
+    setLocale(value);
+  }
+  const [arrival, setArrival] = useState<Arrival>();
+  const [entry, setEntry] = useState<Entry>();
   const [api] = useState(() => createApi(origin, expoFetch, ownerMode));
   useEffect(
     () => (ownerMode ? undefined : listenForLinks(setArrival)),
@@ -76,19 +122,20 @@ export function ConnectedApp({
   );
   const [controller] = useState(() =>
     deviceSession(api, credentials(origin), (next) => {
-      if (next.status === "signingOut") setArrival(undefined);
+      if (next.status === "signingOut" || next.status === "locked") {
+        setArrival(undefined);
+        setEntry(undefined);
+      }
       if (
-        next.status === "signedOut" ||
-        next.status === "signingOut" ||
-        next.status === "locked"
-      )
-        nav.reset();
+        !ownerMode &&
+        next.status === "signedOut" &&
+        (next.notice === "session_required" || next.notice === "local_only")
+      ) {
+        setEntry({ mode: "sessions" });
+      }
       if (next.status !== "checking") setWorkspaceUser(next.session?.user);
       setState(next);
     }),
-  );
-  const [locale, setLocale] = useState<Locale>(
-    resolveLocale(useLocales()[0]?.languageCode ?? "en"),
   );
   const [visible, setVisible] = useState(true);
   useEffect(() => {
@@ -115,62 +162,94 @@ export function ConnectedApp({
   const user = workspaceUser;
   const checking = state.status === "checking";
   const dismiss = () => setArrival(undefined);
-  if (
-    state.status === "signedOut" &&
-    arrival &&
-    !arrival.authenticate &&
-    !state.busy
-  ) {
+  function cancelEntry() {
+    setEntry(undefined);
+    controller.resetNotice();
+  }
+  const account = (
+    nav?: Navigation,
+    forget?: () => void,
+    settings?: AccountSettings,
+  ) => (
+    <AccountScreen
+      key={state.status}
+      nav={nav}
+      appearance={appearance}
+      chooseAppearance={(value) => {
+        preferences?.appearance(value);
+        setAppearance(value);
+      }}
+      ownerMode={ownerMode}
+      dismissLink={forget}
+      settings={settings}
+      initialMode={!nav ? entry?.mode : undefined}
+      cancelEntry={entry && !nav && !checking ? cancelEntry : undefined}
+      setLocale={chooseLanguage}
+      {...{ origin, state, controller, locale, visible }}
+    />
+  );
+  if (!user?.emailVerified) {
+    if (
+      ownerMode ||
+      state.status === "locked" ||
+      state.status === "signingOut" ||
+      (checking && !user)
+    )
+      return account();
     return (
       <Visitor
-        key={JSON.stringify(arrival)}
-        {...{ api, origin, arrival, visible }}
-        close={dismiss}
-        signIn={(target) => {
-          setLocale(arrival.locale);
-          setArrival({ ...arrival, target, authenticate: true });
+        {...{
+          api,
+          origin,
+          locale,
+          arrival,
+          entry,
+          account,
+          cancel: cancelEntry,
+        }}
+        unverified={!!user}
+        busy={!!state.busy || checking}
+        visible={visible && !checking}
+        start={setEntry}
+        signOut={() => void controller.signOut()}
+        consumeLink={() => {
+          setEntry(undefined);
+          dismiss();
         }}
       />
     );
   }
-  const account = (
-    <AccountScreen
-      key={state.status}
-      ownerMode={ownerMode}
-      dismissLink={arrival && !user?.emailVerified ? dismiss : undefined}
-      {...{ origin, state, controller, locale, setLocale, visible }}
-    />
-  );
-  if (!user?.emailVerified) return account;
   return (
     <>
-      {checking && account}
       <View
+        pointerEvents={visible && !checking ? "auto" : "none"}
         style={{
           flex: 1,
-          display: checking ? "none" : "flex",
-          opacity: visible ? 1 : 0,
+          opacity: visible && !checking ? 1 : 0,
         }}
         accessibilityElementsHidden={!visible || checking}
       >
         <Workspace
-          key={JSON.stringify([user.id, locale])}
+          key={user.id}
+          first={entry?.target}
           {...{
             user,
             origin,
-            nav,
             locale,
             controller,
-            account,
             visible,
             checking,
           }}
+          account={(nav, settings) => account(nav, undefined, settings)}
           ownerMode={ownerMode}
           arrival={arrival}
           consumeLink={dismiss}
-          busy={!!state.busy}
+          sessionState={state}
         />
       </View>
+      {checking && (
+        <View style={{ position: "absolute", inset: 0 }}>{account()}</View>
+      )}
     </>
   );
 }
@@ -199,9 +278,70 @@ function useFormDraft() {
   return { initial, clearSecrets, update, read: () => draft.current };
 }
 
+function ProfilePanel({
+  card: { profile, portrait, retry },
+  username,
+  busy,
+  editProfile,
+}: Pick<AccountSettings, "card" | "editProfile"> & {
+  username: string;
+  busy: boolean;
+}) {
+  const name = profile?.name || profile?.username || username;
+  const { t } = useControls();
+  return (
+    <Panel tone={1}>
+      {profile?.image && portrait ? (
+        <Image
+          source={portrait}
+          style={{ width: 68, height: 68, borderRadius: 34 }}
+          accessible
+          accessibilityLabel={profile.image.alt}
+          cachePolicy="none"
+        />
+      ) : (
+        <Avatar size={68} name={name} />
+      )}
+      <Label kind="title">
+        {profile?.name || `@${profile?.username ?? username}`}
+      </Label>
+      {!!profile?.name && <Label kind="note">@{profile.username}</Label>}
+      {!!profile?.description && <Label>{profile.description}</Label>}
+      {profile && <Email address={profile.email} />}
+      {editProfile && (
+        <Button
+          icon="pencil"
+          testID="edit-profile"
+          disabled={busy || !profile}
+          label={t("Edit profile")}
+          onPress={() => {
+            if (profile) editProfile(profile);
+          }}
+        />
+      )}
+      {profile === null && (
+        <>
+          <Label kind="error">
+            {t.locale === "fi"
+              ? "Profiilin lataus epäonnistui."
+              : "Couldn’t load your profile."}
+          </Label>
+          <Button label={t("Try again")} onPress={retry} />
+        </>
+      )}
+    </Panel>
+  );
+}
+
 function AccountScreen({
+  nav,
+  settings,
+  appearance,
+  chooseAppearance,
   ownerMode,
   dismissLink,
+  initialMode,
+  cancelEntry,
   origin,
   state,
   controller,
@@ -211,22 +351,36 @@ function AccountScreen({
 }: {
   origin: string;
   state: State;
+  nav?: Navigation;
+  settings?: AccountSettings;
+  appearance: DeviceAppearance;
+  chooseAppearance: (value: DeviceAppearance) => void;
   ownerMode?: OwnerMode;
   dismissLink?: () => void;
+  initialMode?: Entry["mode"];
+  cancelEntry?: () => void;
   controller: ReturnType<typeof deviceSession>;
   locale: Locale;
   setLocale: (locale: Locale) => void;
   visible: boolean;
 }) {
+  const { editProfile, editPassword } = settings ?? {};
+  const insets = useSafeAreaInsets();
+  const headingSize = useHeadingSize();
+  const back = nav?.back;
+  const leave = back ?? cancelEntry;
+  const section =
+    nav?.current.kind === "account" ? nav.current.section : undefined;
   const theme = useColorScheme() === "dark" ? "dark" : "light";
   const c = palettes[theme];
   const t = createText(locale);
   const tr = (en: string, fi: string) => (locale === "fi" ? fi : en);
-  const [mode, setMode] = useState<Form>("sessions");
+  const [mode, setMode] = useState<Form>(initialMode ?? "sessions");
   const { initial, clearSecrets, update, read } = useFormDraft();
   const [inputs] = useState(
     () => new Map<string, ComponentRef<typeof TextInput>>(),
   );
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [validation, setValidation] = useState("");
   const [challenge, setChallenge] = useState<keyof typeof actions>();
   const [elapsed, setElapsed] = useState<number>();
@@ -255,11 +409,21 @@ function AccountScreen({
       case undefined:
         return "";
       case "apple_canceled":
+        if (session)
+          return tr(
+            "Connecting Apple was canceled. You can try again.",
+            "Apple-tilin yhdistäminen peruttiin. Voit yrittää uudelleen.",
+          );
         return tr(
           "Apple sign-in was canceled. You can try again.",
           "Apple-kirjautuminen peruttiin. Voit yrittää uudelleen.",
         );
       case "apple_failed":
+        if (session)
+          return tr(
+            "Couldn’t connect Apple. Check your account settings and try again.",
+            "Apple-tilin yhdistäminen epäonnistui. Tarkista tiliasetuksesi ja yritä uudelleen.",
+          );
         return tr(
           "Apple sign-in failed. Try again or use email.",
           "Apple-kirjautuminen epäonnistui. Yritä uudelleen tai käytä sähköpostia.",
@@ -270,6 +434,7 @@ function AccountScreen({
           "Kirjaudu ensin nykyiselle Wishlist-tilillesi. Yhdistä sitten Apple-tili tiliasetuksissa Wishlist-salasanallasi.",
         );
       case "google_failed":
+        if (session) return t("Could not connect Google. Please try again.");
         return tr(
           "Google sign-in failed. Try again or use email.",
           "Google-kirjautuminen epäonnistui. Yritä uudelleen tai käytä sähköpostia.",
@@ -277,6 +442,18 @@ function AccountScreen({
       case "google_link_required":
         return t(
           "If you already have a Wishlist account, sign in with email first, then connect Google in account settings.",
+        );
+      case "password_changed":
+        return t("Password changed. Your other sessions have been signed out.");
+      case "provider_uncertain":
+        return tr(
+          "We couldn’t confirm the connection. Check your sign-in, then review Profile and settings.",
+          "Yhdistämistä ei voitu vahvistaa. Tarkista kirjautuminen ja avaa sitten Profiili ja asetukset.",
+        );
+      case "password_uncertain":
+        return tr(
+          "We couldn’t confirm the password change. Check your sign-in. If your session ended, try the new password.",
+          "Salasanan vaihtoa ei voitu vahvistaa. Tarkista kirjautuminen. Jos istuntosi päättyi, kokeile uutta salasanaa.",
         );
       case "incorrect_password":
         return t("Incorrect current password");
@@ -296,6 +473,10 @@ function AccountScreen({
       case "invalid_code":
         return t(
           "This code is invalid or expired. Request a new code and try again.",
+        );
+      case "text_rejected":
+        return t(
+          "Check the wording and remove threats, harassment, private details or spam.",
         );
       case "registration_failed":
         return t(
@@ -338,9 +519,11 @@ function AccountScreen({
     }
   };
   const message = validation || notice(state.notice);
+  const foreground = !nav || nav.current === nav.stack.at(-1);
   useEffect(() => {
-    if (message) AccessibilityInfo.announceForAccessibility(message);
-  }, [message]);
+    if (foreground && message)
+      AccessibilityInfo.announceForAccessibility(message);
+  }, [foreground, message]);
   useEffect(() => {
     const delay = (state.retryAt ?? 0) - Date.now();
     if (state.retryAt) {
@@ -415,6 +598,7 @@ function AccountScreen({
   ) => (
     <Pressable
       accessibilityRole="button"
+      accessibilityLanguage={locale}
       disabled={disabled}
       accessibilityState={{ disabled }}
       onPress={press}
@@ -454,6 +638,7 @@ function AccountScreen({
           else inputs.delete(key);
         }}
         accessibilityLabel={label}
+        accessibilityLanguage={locale}
         editable={!busy}
         defaultValue={initial[key]}
         autoCorrect={false}
@@ -475,6 +660,7 @@ function AccountScreen({
   const feedback = message ? (
     <Text
       accessibilityRole="alert"
+      accessibilityLanguage={locale}
       style={[
         styles.text,
         styles.body,
@@ -491,63 +677,121 @@ function AccountScreen({
       {message}
     </Text>
   ) : null;
-  const logout = button(t("Sign out"), () => void controller.signOut());
+  const preferenceTitle = tr("Language and appearance", "Kieli ja ulkoasu");
+  const logout = back ? (
+    <Button
+      kind="plain"
+      icon="rectangle.portrait.and.arrow.right"
+      label={t("Sign out")}
+      onPress={() =>
+        Alert.alert(
+          t("Sign out"),
+          tr(
+            "Sign out on this iPhone?",
+            "Kirjaudutaanko ulos tällä iPhonella?",
+          ),
+          [
+            { text: t("Cancel"), style: "cancel" },
+            {
+              text: t("Sign out"),
+              style: "destructive",
+              onPress: () => void controller.signOut(),
+            },
+          ],
+        )
+      }
+      disabled={busy}
+    />
+  ) : (
+    button(t("Sign out"), () => void controller.signOut())
+  );
   const loading = state.status === "checking" || state.status === "signingOut";
   return (
-    <SafeAreaView
-      edges={session?.user.emailVerified ? ["left", "right", "top"] : undefined}
-      style={{ flex: 1, backgroundColor: c.paper }}
+    <View
+      onAccessibilityEscape={!busy && visible ? leave : undefined}
+      style={{
+        flex: 1,
+        backgroundColor: c.paper,
+        paddingTop: insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+        paddingBottom: session?.user.emailVerified ? 0 : insets.bottom,
+      }}
     >
       <StatusBar style={theme === "dark" ? "light" : "dark"} />
+      {leave && (
+        <View style={styles.header}>
+          <Button
+            navigation
+            compact
+            kind="plain"
+            icon="chevron.left"
+            label={tr("Back", "Takaisin")}
+            disabled={busy}
+            onPress={leave}
+          />
+        </View>
+      )}
       <KeyboardAvoidingView
         behavior="padding"
         style={{ flex: 1, opacity: visible ? 1 : 0 }}
         accessibilityElementsHidden={!visible}
       >
         <ScrollView
+          ref={scroll}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets={false}
-          contentContainerStyle={{
-            padding: 22,
-            gap: 18,
-            width: "100%",
-            maxWidth: 510,
-            alignSelf: "center",
-          }}
+          contentContainerStyle={
+            back
+              ? styles.content
+              : {
+                  padding: 22,
+                  gap: 18,
+                  width: "100%",
+                  maxWidth: 510,
+                  alignSelf: "center",
+                }
+          }
         >
-          <View style={[styles.row, { justifyContent: "flex-start", gap: 18 }]}>
-            <Image
-              source={logos[theme]}
-              style={{ width: 158, height: 32 }}
-              contentFit="contain"
-              accessible
-              accessibilityLabel="Wishlist"
-            />
-            {button(
-              tr("Suomi", "English"),
-              () => setLocale(locale === "fi" ? "en" : "fi"),
-              false,
-              busy,
-            )}
-          </View>
-          <Text style={[styles.text, styles.note, { color: c.muted }]}>
-            {ownerMode
-              ? origin === liveWebsite
-                ? ownerMode === "read"
-                  ? tr("wishlist.fi · Read only", "wishlist.fi · Vain luku")
+          {!back && (
+            <View
+              style={[styles.row, { justifyContent: "flex-start", gap: 18 }]}
+            >
+              <Image
+                source={logos[theme]}
+                style={{ width: 158, height: 32 }}
+                contentFit="contain"
+                accessible
+                accessibilityLabel="Wishlist"
+              />
+              {button(
+                tr("Suomi", "English"),
+                () => setLocale(locale === "fi" ? "en" : "fi"),
+                false,
+                busy,
+              )}
+            </View>
+          )}
+          {(!back || ownerMode) && (
+            <Text style={[styles.text, styles.note, { color: c.muted }]}>
+              {ownerMode
+                ? origin === liveWebsite
+                  ? ownerMode === "read"
+                    ? tr("wishlist.fi · Read only", "wishlist.fi · Vain luku")
+                    : tr(
+                        "wishlist.fi · Private lists",
+                        "wishlist.fi · Yksityiset listat",
+                      )
                   : tr(
-                      "wishlist.fi · Private lists",
-                      "wishlist.fi · Yksityiset listat",
+                      "Rehearsal · Test accounts only",
+                      "Harjoitus · Vain testitileille",
                     )
                 : tr(
-                    "Rehearsal · Test accounts only",
-                    "Harjoitus · Vain testitileille",
-                  )
-              : tr(
-                  "Development · Test accounts only",
-                  "Kehitysversio · Vain testitileille",
-                )}
-          </Text>
+                    "Development · Test accounts only",
+                    "Kehitysversio · Vain testitileille",
+                  )}
+            </Text>
+          )}
           {loading ? (
             <ActivityIndicator
               color={c.ink}
@@ -559,17 +803,40 @@ function AccountScreen({
           ) : state.status === "locked" ? (
             <>
               {feedback}
-              {button(t("Try again"), () => void controller.restore(), true)}
+              {button(
+                state.notice === "password_uncertain" ||
+                  state.notice === "provider_uncertain"
+                  ? tr("Check sign-in", "Tarkista kirjautuminen")
+                  : t("Try again"),
+                () => void controller.restore(),
+                true,
+              )}
               {logout}
             </>
           ) : (
             <>
-              <Text
-                accessibilityRole="header"
-                style={[styles.heading, { fontSize: 35, color: c.ink }]}
-              >
-                {session?.user.emailVerified ? t("Account") : title}
-              </Text>
+              {back ? (
+                <Label kind="heading">
+                  {section === "blocks"
+                    ? t("Blocked accounts")
+                    : section === "preferences"
+                      ? preferenceTitle
+                      : section === "profile"
+                        ? t("Profile and settings")
+                        : t("Account")}
+                </Label>
+              ) : (
+                <Text
+                  accessibilityRole="header"
+                  accessibilityLanguage={locale}
+                  style={[
+                    styles.heading,
+                    { fontSize: headingSize, color: c.ink },
+                  ]}
+                >
+                  {session?.user.emailVerified ? t("Account") : title}
+                </Text>
+              )}
               {dismissLink && (
                 <>
                   <Text style={[styles.text, styles.note, { color: c.muted }]}>
@@ -586,12 +853,100 @@ function AccountScreen({
                   )}
                 </>
               )}
-              {session && (
+              {session &&
+                settings &&
+                section !== "preferences" &&
+                section !== "blocks" && (
+                  <ProfilePanel
+                    card={settings.card}
+                    username={session.user.username}
+                    busy={!!busy}
+                    editProfile={
+                      section === "profile" ? editProfile : undefined
+                    }
+                  />
+                )}
+              {session && nav && !section && (
+                <>
+                  {!ownerMode && (
+                    <Button
+                      kind="row"
+                      icon="person.crop.circle"
+                      disabled={busy}
+                      label={t("Profile and settings")}
+                      onPress={() => nav.settings("profile")}
+                    />
+                  )}
+                  <Button
+                    kind="row"
+                    icon="globe"
+                    label={preferenceTitle}
+                    disabled={busy}
+                    onPress={() => nav.settings("preferences")}
+                  />
+                  {!ownerMode && session.user.emailVerified && (
+                    <Button
+                      kind="row"
+                      icon="person.crop.circle.badge.minus"
+                      testID="blocked-accounts"
+                      label={t("Blocked accounts")}
+                      disabled={busy}
+                      onPress={() => nav.settings("blocks")}
+                    />
+                  )}
+                </>
+              )}
+              {!ownerMode &&
+                session?.user.emailVerified &&
+                section === "blocks" && (
+                  <BlockedAccounts controller={controller} />
+                )}
+              {section === "preferences" && (
+                <>
+                  <Label kind="bold">{tr("Language", "Kieli")}</Label>
+                  <Choices
+                    items={[
+                      ["en", "English"],
+                      ["fi", "Suomi"],
+                    ]}
+                    selected={locale}
+                    choose={setLocale}
+                  />
+                  <Label kind="bold">{tr("Appearance", "Ulkoasu")}</Label>
+                  <Choices
+                    items={[
+                      ["auto", tr("System", "Laite")],
+                      ["light", tr("Light", "Vaalea")],
+                      ["dark", tr("Dark", "Tumma")],
+                    ]}
+                    selected={appearance}
+                    choose={chooseAppearance}
+                  />
+                  <Label kind="note">
+                    {ownerMode
+                      ? tr(
+                          "These choices apply until you restart the app.",
+                          "Valinnat ovat voimassa sovelluksen uudelleenkäynnistykseen asti.",
+                        )
+                      : tr(
+                          "These choices apply to this iPhone, even after you sign out.",
+                          "Nämä valinnat säilyvät tässä iPhonessa myös uloskirjautumisen jälkeen.",
+                        )}
+                  </Label>
+                  {!ownerMode && session?.user.emailVerified && (
+                    <EmailLanguage
+                      controller={controller}
+                      initial={session.user.locale}
+                    />
+                  )}
+                </>
+              )}
+              {session && !back && (
                 <Text style={[styles.text, styles.bold, { color: c.ink }]}>
                   @{session.user.username}
                 </Text>
               )}
-              {!session?.user.emailVerified && (
+              {!session?.user.emailVerified && !section && (
                 <>
                   {form === "verification" ? (
                     <>
@@ -689,15 +1044,17 @@ function AccountScreen({
                       )}
                       {!ownerMode && !session && form !== "recovery" && (
                         <>
-                          <AppleAction
+                          <ProviderActions
                             controller={controller}
                             state={state}
                             locale={locale}
-                          />
-                          <GoogleAction
-                            controller={controller}
-                            state={state}
-                            locale={locale}
+                            busy={!!busy}
+                            beforeSignIn={() => {
+                              inputs.get("password")?.clear();
+                              inputs.get("confirmPassword")?.clear();
+                              clearSecrets();
+                              setValidation("");
+                            }}
                           />
                         </>
                       )}
@@ -738,31 +1095,49 @@ function AccountScreen({
                   )}
                 </>
               )}
-              {!ownerMode && session?.user.emailVerified && (
-                <>
-                  {[AppleAction, GoogleAction].map((Provider) => (
-                    <Provider
-                      key={Provider === AppleAction ? "apple" : "google"}
+              {section === "profile" && (
+                <Label kind="note">
+                  {tr("Verified account", "Vahvistettu tili")}
+                </Label>
+              )}
+              {!ownerMode &&
+                session?.user.emailVerified &&
+                section === "profile" && (
+                  <>
+                    {editPassword && (
+                      <PasswordAction
+                        controller={controller}
+                        busy={!!busy}
+                        edit={() => {
+                          controller.resetNotice();
+                          editPassword();
+                        }}
+                        setupLabel={actionLabel(
+                          "password-setup",
+                          t("Send password setup link"),
+                        )}
+                        waiting={waiting("password-setup")}
+                      />
+                    )}
+                    <ProviderActions
                       controller={controller}
                       state={state}
                       locale={locale}
-                      passwordSetup={button(
-                        actionLabel(
-                          "password-setup",
-                          t("Send password setup link"),
-                        ),
-                        () => void controller.submit("password-setup", {}),
-                        false,
-                        busy || waiting("password-setup"),
-                      )}
+                      busy={!!busy}
+                      feedback={feedback}
+                      reveal={(y, animated) =>
+                        scroll.current?.scrollTo({
+                          y: Math.max(0, y - 12),
+                          animated,
+                        })
+                      }
                     />
-                  ))}
-                  {feedback}
-                </>
-              )}
+                  </>
+                )}
               {!ownerMode &&
                 website(origin) !== liveWebsite &&
                 !dismissLink &&
+                !section &&
                 (session?.user.emailVerified || form === "sessions") &&
                 button(
                   tr("Open test link", "Avaa testilinkki"),
@@ -770,11 +1145,19 @@ function AccountScreen({
                   false,
                   busy,
                 )}
-              {session && logout}
+              {session && !section && logout}
+              {back && !ownerMode && !section && (
+                <Label kind="note">
+                  {tr(
+                    "Development · Test accounts only",
+                    "Kehitysversio · Vain testitileille",
+                  )}
+                </Label>
+              )}
             </>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }

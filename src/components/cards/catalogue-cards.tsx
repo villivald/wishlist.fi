@@ -12,6 +12,7 @@ import type {
 } from "@/features/discovery/service/discovery";
 import { FavoriteButton } from "@/features/favorites/components/favorite-button";
 import type { FavoriteTarget } from "@/features/favorites/types";
+import { ReportMenu } from "@/features/moderation/components/report-menu";
 import { ListTheme } from "@/features/premium/components/list-theme";
 import { PremiumBadge } from "@/features/premium/components/premium-badge";
 import { Link } from "@/i18n/navigation";
@@ -220,6 +221,15 @@ export function CataloguePersonCard({
         <UserAvatar image={user.image} />
         <div className={cardStyles["user-tools"]}>
           {user.isViewer && <OwnershipBadge user />}
+          {favorite && !user.isViewer && user.reportRef && (
+            <ReportMenu
+              kind="profile"
+              username={user.username}
+              targetId={user.reportRef}
+              imageId={user.image?.id}
+              title={"@" + user.username}
+            />
+          )}
           {favorite && (
             <FavoriteButton {...favorite} title={user.name ?? user.username} />
           )}

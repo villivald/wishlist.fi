@@ -2,6 +2,16 @@ import type { TextKey } from "./text";
 
 // Codes remain stable when presentation copy changes.
 export const messageCodes = {
+  "message.rules_required":
+    "Accept the posting rules before saving. Reopen the editor to review them.",
+  "message.text_rejected":
+    "Check the wording and remove threats, harassment, private details or spam.",
+  "message.link_rejected":
+    "Use a direct public link to the product without login details or suspicious redirects.",
+  "message.image_rejected":
+    "Choose another photo or save without one. This image was previously removed.",
+  "message.invitation_not_created":
+    "Unable to create this invitation. Check the recipient and list settings.",
   "message.list_access_changed":
     "List access changed. Refresh this page and review it before continuing.",
   "message.list_access_updated": "List access updated.",

@@ -1,4 +1,8 @@
 import { publicOwners } from "@/features/discovery/service/access";
+import {
+  contactableBy,
+  transferCandidates,
+} from "@/features/moderation/service/contact";
 import { readPremiumAccess } from "@/features/premium/service/entitlements";
 import { manageableLists } from "@/features/wishlist/service/access";
 import { prisma } from "@/lib/prisma";
@@ -81,6 +85,7 @@ export const readSharing = async (
               userId,
               person: {
                 ...publicOwners,
+                ...contactableBy(userId, list.ownerId!),
                 id: {
                   not: userId,
                   notIn: pending.flatMap(({ recipientId }) =>
@@ -120,12 +125,23 @@ export const readSharing = async (
         where: {
           id: { not: userId, notIn: favorites.map(({ person }) => person.id) },
           email: { in: emails },
+          ...contactableBy(userId, list.ownerId!),
           emailVerified: true,
           memberships: { none: { wishlistId: listId } },
         },
         select: { email: true, username: true },
       })
     : [];
+  const eligible =
+    list.ownerId === userId
+      ? await transferCandidates(
+          prisma,
+          userId,
+          list.memberships
+            .filter((m) => m.role === "ADMIN" && m.userId !== userId)
+            .map((m) => m.userId),
+        )
+      : [];
   const memberPages = pageCount(list._count.memberships, managementPageSize);
   const invitationPages = pageCount(
     list._count.invitations,
@@ -133,6 +149,10 @@ export const readSharing = async (
   );
   return {
     ...list,
+    memberships: list.memberships.map((member) => ({
+      ...member,
+      canTransfer: eligible.includes(member.userId),
+    })),
     favorites: favorites.map(({ person }) => person),
     previousRecipients: recipients,
     premium: access.plan === "PREMIUM",

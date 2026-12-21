@@ -5,6 +5,7 @@ import { ListManagementNavigation } from "@/components/list-management-navigatio
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
 import { ImageEditor } from "@/features/media/components/image-editor";
+import { PostingRules } from "@/features/moderation/components/posting-rules";
 import { readPremiumAccess } from "@/features/premium/service/entitlements";
 import { ListForm } from "@/features/wishlist/components/list-form";
 import { ListDeletionSettings } from "@/features/wishlist/components/list-settings";
@@ -50,6 +51,7 @@ export default async function ListSettingsPage({
           aria-labelledby="list-details-heading"
         >
           <h2 id="list-details-heading">{t("Details and reservations")}</h2>
+          <PostingRules userId={user.id} />
           <ListForm list={list} canCustomizeTheme={access.plan === "PREMIUM"} />
         </section>
         <div

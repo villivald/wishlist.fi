@@ -1,4 +1,9 @@
-import { publicLists, publicOwners } from "@/features/discovery/service/access";
+import {
+  publicLists,
+  publicOwners,
+  visibleOwner,
+} from "@/features/discovery/service/access";
+import { contactableBy } from "@/features/moderation/service/contact";
 import type { Prisma } from "@/generated/prisma/client";
 
 // Used only after independently checking list and wish access. An invitation
@@ -20,10 +25,11 @@ export const participantReservation = (
 
 export const eligibleGroupPeople = (
   listId: string,
-  visibility: string,
+  { visibility, ownerId }: { visibility: string; ownerId: string | null },
 ): Prisma.UserWhereInput => ({
   emailVerified: true,
   AND: [
+    ...(ownerId ? [contactableBy(ownerId)] : []),
     visibility === "PRIVATE"
       ? { memberships: { some: { wishlistId: listId } } }
       : {
@@ -52,6 +58,15 @@ export const pendingGroupInvitation = (
   now = new Date(),
 ): Prisma.ReservationParticipantWhereInput => ({
   status: "PENDING",
+  inviter: contactableBy(userId),
+  AND: [
+    {
+      reservation: {
+        user: contactableBy(userId),
+        wish: { wishlist: visibleOwner(userId) },
+      },
+    },
+  ],
   expiresAt: { gt: now },
   OR: [
     { userId, user: { emailVerified: true } },

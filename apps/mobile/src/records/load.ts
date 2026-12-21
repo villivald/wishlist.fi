@@ -1,11 +1,21 @@
+import type { CollectionQuery } from "@/mobile-api/v1/collection-query";
 import { encodeBase64 } from "@oslojs/encoding";
 import type { z } from "zod";
+import { usernameSchema } from "@/features/auth/service/schemas";
+import type { Locale } from "@/i18n/config";
 import { MAX_IMAGE_BYTES } from "@/features/media/types";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import { pageQuery } from "@/mobile-api/v1/contracts";
 import {
   artwork,
+  collectionPage,
+  ownerOptions,
+  resultCount,
+  homePicks,
+  publicProfile,
+  type Category,
   listDetails,
+  libraryPage,
   listsPage,
   reservationsPage,
   wishDetails,
@@ -13,33 +23,166 @@ import {
 } from "@/mobile-api/v1/records";
 
 export type Artwork = z.infer<typeof artwork>;
+export type Filters = Pick<
+  CollectionQuery,
+  "owner" | "reservable" | "sort" | "priority" | "currency" | "min" | "max"
+>;
+export type CollectionTarget = ({ kind: "browse" } | { kind: "favorites" }) & {
+  page: number;
+  view?: Category;
+  q?: string;
+} & Filters;
+type DiscoverySource = { from?: "browse" | "pick"; previewLocale?: Locale };
 export type Destination =
-  | { kind: "lists" | "reservations"; page: number }
-  | { kind: "list"; listId: string; page: number }
-  | { kind: "wish"; listId: string; wishId: string };
+  | { kind: "person"; username: string; page: number }
+  | CollectionTarget
+  | { kind: "lists"; page: number; shared?: boolean }
+  | { kind: "reservations"; page: number }
+  | ({ kind: "list"; listId: string; page: number } & DiscoverySource)
+  | ({ kind: "wish"; listId: string; wishId: string } & DiscoverySource);
+export type ReadTarget =
+  | Destination
+  | { kind: "picks" }
+  | { kind: "preview"; mode: "count" | "owners"; target: CollectionTarget };
+
+export function screenKey(target: Destination) {
+  // A new native text field on every query would discard the keyboard and
+  // any partially composed characters. The result is keyed separately.
+  // The shared filter updates the rows on the same My lists page.
+  if (target.kind === "lists") return `lists-${target.page}`;
+  return target.kind === "favorites" || target.kind === "browse"
+    ? target.kind
+    : JSON.stringify(target);
+}
+
+export function collectionPath(
+  target: CollectionTarget,
+  locale?: Locale,
+  mode?: "count" | "owners",
+) {
+  const params = new URLSearchParams({
+    source: target.kind,
+    page: String(target.page),
+  });
+  if (target.view) params.set("view", target.view);
+  for (const key of [
+    "owner",
+    "q",
+    "reservable",
+    "sort",
+    "priority",
+    "currency",
+    "min",
+    "max",
+  ] as const) {
+    const value = target[key]?.trim();
+    if (value) params.set(key, value);
+  }
+  if (locale) params.set("lang", locale);
+  if (mode || locale) params.set("mode", mode ?? "pages");
+  return `collections?${params}`;
+}
 type Get = (path: string) => Promise<Response>;
 export type Content = Awaited<ReturnType<typeof loadRecords>>;
+
+export type ListRow = Extract<
+  Content,
+  { kind: "lists" }
+>["collection"]["items"][number];
+// Only the mounted My lists screen can reuse its own rows during a filter
+// change. Shared and hidden memberships always require the new response.
+export function ownRowsDuringSwitch(
+  current: ReadTarget,
+  previous: ReadTarget,
+  rows: readonly ListRow[],
+) {
+  if (
+    current === previous ||
+    current.kind !== "lists" ||
+    previous.kind !== "lists" ||
+    previous.page !== 1 ||
+    current.page !== 1
+  )
+    return;
+  return rows.filter(
+    (row) => !("hidden" in row) && (!("isOwner" in row) || row.isOwner),
+  );
+}
 
 async function read<T>(get: Get, path: string, schema: z.ZodType<T>) {
   const response = await get(path);
   return schema.parse(await response.json());
 }
 
-export async function loadRecords(get: Get, target: Destination) {
+export async function loadRecords(
+  get: Get,
+  target: ReadTarget,
+  locale?: Locale,
+) {
+  function detailQuery(source?: DiscoverySource["from"]) {
+    return locale ? `?lang=${locale}${source ? `&from=${source}` : ""}` : "";
+  }
+  if (target.kind === "preview") {
+    const path = collectionPath(target.target, locale, target.mode);
+    if (target.mode === "owners")
+      return {
+        kind: "owners",
+        owners: await read(get, path, ownerOptions),
+      } as const;
+    return { kind: "count", ...(await read(get, path, resultCount)) } as const;
+  }
+  if (target.kind === "picks") {
+    const items = await read(get, `picks?lang=${locale ?? "en"}`, homePicks);
+    return { kind: "picks", items } as const;
+  }
   const kind = target.kind;
   if (kind === "wish") {
     const parent = wishlistIdSchema.parse(target.listId);
     const id = wishlistIdSchema.parse(target.wishId);
-    const wish = await read(get, `lists/${parent}/wishes/${id}`, wishDetails);
+    const response = await get(
+      `lists/${parent}/wishes/${id}${detailQuery(target.from)}`,
+    );
+    const wish = wishDetails.parse(await response.json());
     if (wish.id !== id || wish.wishlist.id !== parent)
       throw new Error("Unexpected wish");
-    return { kind, wish } as const;
+    return {
+      kind,
+      wish,
+      ...(response.headers.get("X-Wishlist-Access") === "wish-only" && {
+        wishOnly: true,
+      }),
+    } as const;
   }
   const page = pageQuery.parse(String(target.page));
+  if (kind === "person") {
+    const username = usernameSchema.parse(target.username);
+    const profile = await read(
+      get,
+      `people?username=${username}&page=${page}&lang=${locale ?? "en"}`,
+      publicProfile,
+    );
+    if (profile.username !== username || profile.page !== page)
+      throw new Error("Unexpected profile");
+    return { kind: "person", profile } as const;
+  }
+  if (target.kind === "browse" || target.kind === "favorites") {
+    const collection = await read(
+      get,
+      collectionPath(target, locale),
+      collectionPage,
+    );
+    if (
+      collection.page !== page ||
+      (target.view && collection.view !== target.view) ||
+      (target.kind === "favorites") !== !!collection.counts
+    )
+      throw new Error("Unexpected collection");
+    return { kind: "collection", collection } as const;
+  }
   if (kind === "list") {
     const id = wishlistIdSchema.parse(target.listId);
     const [list, collection] = await Promise.all([
-      get(`lists/${id}`).then(async (response) => ({
+      get(`lists/${id}${detailQuery(target.from)}`).then(async (response) => ({
         ...listDetails.parse(await response.json()),
         canAddOwnerWish:
           response.headers.get("X-Wishlist-Owner-Create") === "wish",
@@ -51,7 +194,9 @@ export async function loadRecords(get: Get, target: Destination) {
     return { kind, list, collection } as const;
   }
   if (kind === "lists") {
-    const collection = await read(get, `lists?page=${page}`, listsPage);
+    const collection = target.shared
+      ? await read(get, `library?page=${page}`, libraryPage)
+      : await read(get, `lists?page=${page}`, listsPage);
     if (collection.page !== page) throw new Error("Unexpected page");
     return { kind, collection } as const;
   }

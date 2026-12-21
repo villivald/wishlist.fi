@@ -1,6 +1,6 @@
 import { covers } from "./themes";
 import { Image } from "expo-image";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   Alert,
   Image as NativeImage,
@@ -21,97 +21,19 @@ import {
   type Wish,
 } from "./model";
 import {
-  Avatar,
   art,
   Button,
   Row,
-  Icon,
   Label,
   Notice,
   Panel,
   Screen,
   styles,
   Toggle,
-  useTrigger,
   useDemo,
 } from "./ui";
+import { Card, Grid } from "../cards";
 
-export function Card({
-  name,
-  info,
-  status,
-  source,
-  onPress,
-  tile = false,
-  tone = 0,
-  person = false,
-}: {
-  name: string;
-  info: string;
-  status?: string;
-  source?: number | { uri?: string };
-  onPress: () => void;
-  tile?: boolean;
-  tone?: number;
-  person?: boolean;
-}) {
-  const { c, t, tr } = useDemo();
-  const { width, fontScale } = useWindowDimensions();
-  const trigger = useTrigger(name, onPress);
-  const wide = tile || width / fontScale < 290;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLanguage={t.locale}
-      accessibilityLabel={[name, spokenWishInfo(info, tr), status]
-        .filter(Boolean)
-        .join(", ")}
-      {...trigger}
-      style={({ pressed }) => [
-        styles.panel,
-        !wide && styles.split,
-        {
-          padding: 11,
-          opacity: pressed ? 0.65 : 1,
-          backgroundColor: tile ? c.tones[tone % 3] : c.surface,
-          borderColor: c.border,
-        },
-        person && { width: "100%" },
-        tile && { width: width / fontScale < 335 ? "100%" : "48%" },
-      ]}
-    >
-      {source ? (
-        <Image
-          source={source}
-          accessible={false}
-          style={wide ? styles.hero : styles.thumb}
-        />
-      ) : person ? (
-        <Avatar name={name} tone={tone} />
-      ) : (
-        <Icon name="gift" size={32} />
-      )}
-      <View style={wide ? { gap: 6 } : styles.copy}>
-        <Label kind="title">{name}</Label>
-        {!!info && <Label kind="note">{info}</Label>}
-        {status && (
-          <View
-            style={{
-              alignSelf: "flex-start",
-              borderRadius: 10,
-              paddingHorizontal: 7,
-              paddingVertical: 4,
-              backgroundColor: c.surface,
-            }}
-          >
-            <Label kind="note">{status}</Label>
-          </View>
-        )}
-      </View>
-      {!wide && <Icon name="chevron.right" color={c.muted} size={14} />}
-    </Pressable>
-  );
-}
 export function useSamples() {
   const { s, t, tr } = useDemo();
   const examples: Wish[] = homeExamples.map((item, index) => ({
@@ -175,21 +97,6 @@ export function useSamples() {
     sharedName: tr("Birthday wishes", "Syntymäpäivätoiveet"),
   };
 }
-export function Grid({ children }: { children: ReactNode }) {
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        justifyContent: "space-between",
-        rowGap: 12,
-      }}
-    >
-      {children}
-    </View>
-  );
-}
-
 export function WishPhoto({
   source,
   label,

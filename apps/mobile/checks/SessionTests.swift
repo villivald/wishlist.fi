@@ -10,7 +10,7 @@ final class Sessions: XCTestCase {
   let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
   func wait(_ item: XCUIElement, _ timeout: TimeInterval = 12) {
-    XCTAssertTrue(item.waitForExistence(timeout: timeout), item.description)
+    XCTAssertTrue(item.exists || item.waitForExistence(timeout: timeout), item.description)
   }
 
   func tap(_ label: String) {
@@ -25,6 +25,7 @@ final class Sessions: XCTestCase {
       let decline = host.buttons["Not Now"].firstMatch
       if decline.waitForExistence(timeout: 1) {
         decline.tap()
+        XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
         return
       }
     }
@@ -49,9 +50,15 @@ final class Sessions: XCTestCase {
   }
 
   func login(_ role: String) {
+    #if !OWNER_REHEARSAL
+    if !app.textFields["Email"].exists { tap("Sign in") }
+    #endif
     submitLogin(role)
     wait(app.staticTexts["@e2e-\(role)"])
     declinePasswordSave()
+    // The password sheet can still intercept the first tap while dismissing.
+    let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.buttons["Account"].firstMatch)
+    wait(for: [ready], timeout: 6)
   }
 
   func selectTab(_ label: String) {
@@ -63,6 +70,9 @@ final class Sessions: XCTestCase {
   func signOut() {
     if !app.buttons["Sign out"].exists { selectTab("Account") }
     tap("Sign out")
+    let confirm = app.alerts.buttons["Sign out"]
+    wait(confirm)
+    confirm.tap()
     wait(app.buttons["Sign in"])
   }
 
@@ -79,7 +89,23 @@ final class Sessions: XCTestCase {
     for label in ["Takaisin", "Back"] where app.buttons[label].exists {
       tap(label)
     }
-    if app.buttons["Kirjaudu"].exists { tap("English") }
+    // A previous review may have persisted Finnish before signing out.
+    if app.buttons["Omat listat"].exists {
+      if !app.buttons["Kieli ja ulkoasu"].exists { selectTab("Tili") }
+      tap("Kieli ja ulkoasu")
+      tap("English")
+      tap("System")
+      tap("Back")
+    }
+    if app.buttons["Kirjaudu"].exists {
+      if app.buttons["Kieli ja ulkoasu"].exists {
+        tap("Kieli ja ulkoasu")
+        tap("English")
+        tap("Back")
+      } else {
+        tap("English")
+      }
+    }
     if !app.buttons["Sign in"].waitForExistence(timeout: 3) { signOut() }
   }
 
@@ -114,11 +140,14 @@ final class Sessions: XCTestCase {
     }
     selectTab("Account")
     XCTAssertFalse(app.buttons["Open test link"].exists)
+    tap("Language and appearance")
     tap("Suomi")
     selectTab("Omat listat")
     wait(app.staticTexts["Vain luku"])
     selectTab("Tili")
+    tap("Kieli ja ulkoasu")
     tap("English")
+    tap("Back")
     signOut()
     app.terminate()
     app.launch()
@@ -133,6 +162,345 @@ final class Sessions: XCTestCase {
     signOut()
   }
   #endif
+
+  func capture(_ name: String, includeKeyboard: Bool = false) {
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
+    let attachment = XCTAttachment(screenshot: includeKeyboard ? XCUIScreen.main.screenshot() : app.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
+  // Only for a disposable English simulator, before and after uninstall.
+  func testFreshPreferences() throws {
+    continueAfterFailure = false
+    if system.buttons["Open"].waitForExistence(timeout: 2) { system.buttons["Open"].tap() }
+    app.activate()
+    if app.buttons["Continue"].waitForExistence(timeout: 7) { app.buttons["Continue"].tap() }
+    if app.buttons["Reload"].exists {
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.24)).tap()
+    }
+    wait(app.buttons["Sign in"], 30)
+    tap("Language and appearance")
+    XCTAssertTrue(app.buttons["English"].isSelected)
+    XCTAssertTrue(app.buttons["System"].isSelected)
+    tap("Dark")
+    tap("Suomi")
+    tap("Takaisin")
+    wait(app.buttons["Kirjaudu"])
+    app.terminate()
+    app.activate()
+    wait(app.buttons["Kirjaudu"], 30)
+    tap("Kieli ja ulkoasu")
+    XCTAssertTrue(app.buttons["Tumma"].isSelected)
+  }
+
+  func testHome() throws {
+    prepare()
+    wait(app.buttons["Create a free account"])
+    XCTAssertFalse(app.buttons["My lists"].exists)
+    capture("Home")
+    tap("Create a free account")
+    wait(app.textFields["Username"])
+    tap("Back")
+    tap("Language and appearance")
+    tap("Dark")
+    tap("Suomi")
+    tap("Takaisin")
+    wait(app.buttons["Kirjaudu"])
+    capture("Etusivu")
+    tap("Kieli ja ulkoasu")
+    tap("English")
+    tap("System")
+    tap("Back")
+    tap("Browse wishlists")
+    wait(app.buttons["record-e2e-mobile-weekend"])
+    capture("Public lists")
+    tap("People")
+    wait(app.buttons["record-person-e2e-owner"])
+    tap("Wishes")
+    wait(app.buttons["record-e2e-mobile-books"])
+    XCTAssertFalse(app.buttons["record-e2e-mobile-tulips"].exists)
+    tap("record-e2e-mobile-books")
+    wait(app.buttons["Sign in to reserve"])
+    capture("Public wish")
+    tap("Sign in to reserve")
+    wait(app.textFields["Email"])
+    tap("Back")
+    wait(app.buttons["Sign in to reserve"])
+    XCTAssertFalse(app.buttons["reserve-wish"].exists)
+    tap("Back")
+    wait(app.buttons["record-e2e-mobile-books"])
+    XCTAssertTrue(app.buttons["Wishes"].isSelected)
+    tap("Back")
+    wait(app.buttons["Create a free account"])
+    app.swipeUp()
+    app.swipeUp()
+    wait(app.staticTexts["Wishes for a day off"])
+    capture("Examples")
+    login("owner")
+    wait(app.buttons["create-list"])
+    tap("Wishlist · Home")
+    wait(app.buttons["Browse wishlists"])
+    capture("Signed in")
+    tap("Account")
+    wait(app.buttons["Profile and settings"])
+    tap("Back")
+    tap("Browse wishlists")
+    wait(app.buttons["record-e2e-mobile-weekend"])
+    tap("Wishlist · Home")
+    tap("home-favorites")
+    wait(app.buttons["People"])
+    tap("Wishlist · Home")
+    tap("home-lists")
+    wait(app.buttons["create-list"])
+    tap("Wishlist · Home")
+    tap("Create list")
+    wait(app.textFields["edit-title"])
+    tap("Cancel")
+    tap("My reservations")
+    wait(app.staticTexts["My reservations"])
+    signOut()
+    wait(app.buttons["Create a free account"])
+    XCTAssertFalse(app.buttons["My lists"].exists)
+  }
+
+  func testSearchTiming() throws {
+    prepare()
+    tap("Language and appearance")
+    tap("Dark")
+    tap("Suomi")
+    tap("Takaisin")
+    tap("Selaa toivelistoja")
+    let weekend = app.buttons["record-e2e-mobile-weekend"]
+    wait(weekend)
+    capture("Selaa")
+    let field = app.textFields["collection-search"]
+    if !field.isHittable { app.swipeUp() }
+    field.tap()
+    enter("week", into: field)
+    // Let the first debounced request leave before sending a second one.
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
+    enter("z", into: field)
+    wait(app.staticTexts["Ei osumia."])
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 2.4))
+    XCTAssertFalse(weekend.exists)
+    XCTAssertTrue(app.keyboards.firstMatch.exists)
+    XCTAssertEqual(field.value as? String, "weekz")
+    capture("Ei osumia")
+    tap("Näytä kaikki")
+    wait(weekend)
+    tap("Toiveet")
+    wait(app.buttons["record-e2e-mobile-books"])
+    tap("collection-filters")
+    capture("Suodattimet")
+    tap("Tärkeys")
+    tap("Peruuta")
+    XCTAssertTrue(app.buttons["Toiveet"].isSelected)
+    wait(app.buttons["record-e2e-mobile-books"])
+    tap("Takaisin")
+    tap("Kieli ja ulkoasu")
+    tap("English")
+    tap("System")
+    tap("Back")
+  }
+
+  func testTabPhotos() {
+    prepare()
+    login("owner")
+    tap("Account")
+    tap("Language and appearance")
+    tap("Suomi")
+    selectTab("Omat listat")
+    let weekend = app.buttons["record-e2e-mobile-weekend"]
+    wait(weekend)
+    for _ in 0..<2 {
+      selectTab("Selaa")
+      wait(app.buttons["Toiveet"])
+      wait(weekend)
+      selectTab("Omat listat")
+      wait(weekend)
+    }
+    for _ in 0..<3 {
+      selectTab("Selaa")
+      wait(app.buttons["Toiveet"])
+      if !app.buttons["Toiveet"].isSelected { tap("Toiveet") }
+      wait(app.buttons["record-e2e-mobile-books"])
+      selectTab("Omat listat")
+      wait(weekend)
+      selectTab("Varaukset")
+      wait(app.staticTexts["Omat varaukset"])
+      selectTab("Omat listat")
+      wait(weekend)
+    }
+    tap("Tili")
+    tap("Kieli ja ulkoasu")
+    tap("English")
+    tap("Back")
+    signOut()
+  }
+
+  func testAccountTransitions() {
+    prepare()
+    login("owner")
+    tap("Account")
+    let email = app.staticTexts["Email, owner@example.test"].firstMatch
+    let profile = app.buttons["Profile and settings"].firstMatch
+    let preferences = app.buttons["Language and appearance"].firstMatch
+    wait(email)
+    wait(profile)
+    let profileY = profile.frame.minY
+    let preferencesY = preferences.frame.minY
+    for swipe in [false, true] {
+      for section in [profile, preferences] {
+        section.tap()
+        wait(app.buttons["Back"])
+        if section === profile {
+          wait(app.buttons["edit-profile"])
+          wait(email)
+        } else {
+          wait(app.buttons["Email language, English"].firstMatch)
+        }
+        XCTAssertFalse(app.buttons["Sign out"].exists)
+        if swipe {
+          let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.53))
+          let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.53))
+          edge.press(forDuration: 0.05, thenDragTo: end)
+        } else {
+          tap("Back")
+        }
+        wait(profile)
+        XCTAssertTrue(email.exists)
+        XCTAssertEqual(profile.frame.minY, profileY, accuracy: 1)
+        XCTAssertEqual(preferences.frame.minY, preferencesY, accuracy: 1)
+      }
+    }
+    signOut()
+  }
+
+  func testNavigation() throws {
+    func swipeBack() {
+      let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.53))
+      let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.53))
+      edge.press(forDuration: 0.05, thenDragTo: end)
+    }
+    prepare()
+    login("owner")
+    wait(app.buttons["create-list"])
+    let toggle = app.switches["Show lists shared with me"]
+    wait(toggle)
+    wait(app.buttons["record-e2e-mobile-weekend"])
+    capture("My lists")
+    toggle.tap()
+    wait(app.staticTexts["No shared lists yet."])
+    toggle.tap()
+    wait(app.buttons["record-e2e-mobile-weekend"])
+    tap("Wishlist · Home")
+    wait(app.buttons["Browse wishlists"])
+    swipeBack()
+    tap("record-e2e-mobile-weekend")
+    wait(app.buttons["add-wish"])
+    wait(app.staticTexts["Current wishes"])
+    capture("List")
+    // Switch with both tabs nested. The saved position must survive a fresh read.
+    app.swipeUp()
+    let book = app.buttons["record-e2e-mobile-books"]
+    wait(book)
+    let bookY = book.frame.minY
+    selectTab("Browse")
+    wait(app.buttons["Lists"], 25)
+    capture("Browse")
+    tap("Wishes")
+    wait(app.buttons["record-e2e-mobile-books"])
+    capture("Cards")
+    tap("record-e2e-mobile-books")
+    wait(app.staticTexts["A second-hand book"])
+    let photo = app.buttons["Stack of books"]
+    wait(photo)
+    let initialHeight = photo.frame.height
+    photo.tap()
+    XCTAssertGreaterThanOrEqual(photo.frame.height, initialHeight)
+    photo.tap()
+    capture("Wish")
+    tap("reserve-wish")
+    wait(app.buttons["confirm-reservation"])
+    capture("Confirm")
+    tap("Cancel")
+    wait(app.buttons["reserve-wish"])
+    selectTab("Favorites")
+    wait(app.buttons["People"])
+    tap("People")
+    wait(app.buttons["People"])
+    XCTAssertTrue(app.buttons["People"].isSelected)
+    selectTab("Reservations")
+    wait(app.staticTexts["My reservations"])
+    tap("Account")
+    wait(app.buttons["Profile and settings"])
+    wait(app.staticTexts["Email, owner@example.test"])
+    capture("Account")
+    tap("Profile and settings")
+    wait(app.staticTexts["Verified account"])
+    selectTab("Favorites")
+    wait(app.buttons["People"])
+    selectTab("Reservations")
+    wait(app.staticTexts["My reservations"])
+    XCTAssertFalse(app.buttons["Sign out"].exists)
+    XCTAssertFalse(app.activityIndicators.firstMatch.exists)
+    tap("Account")
+    wait(app.buttons["Profile and settings"])
+    selectTab("Favorites")
+    selectTab("Reservations")
+    wait(app.staticTexts["My reservations"])
+    XCTAssertFalse(app.buttons["Sign out"].exists)
+    selectTab("My lists")
+    wait(app.buttons["add-wish"])
+    wait(book)
+    XCTAssertEqual(book.frame.minY, bookY, accuracy: 2)
+    app.swipeDown()
+    selectTab("Browse")
+    wait(app.staticTexts["A second-hand book"])
+    selectTab("Browse")
+    wait(app.buttons["Wishes"])
+    XCTAssertTrue(app.buttons["Wishes"].isSelected)
+    selectTab("Favorites")
+    wait(app.buttons["People"])
+    XCTAssertTrue(app.buttons["People"].isSelected)
+    tap("Account")
+    tap("Language and appearance")
+    tap("Dark")
+    tap("Suomi")
+    wait(app.buttons["Takaisin"])
+    capture("Preferences")
+    tap("Takaisin")
+    wait(app.buttons["Kieli ja ulkoasu"])
+    capture("Tili")
+    tap("Takaisin")
+    wait(app.buttons["Ihmiset"])
+    XCTAssertTrue(app.buttons["Ihmiset"].isSelected)
+    capture("Suosikit")
+    tap("Tili")
+    tap("Kieli ja ulkoasu")
+    tap("English")
+    tap("System")
+    tap("Back")
+    tap("Back")
+    selectTab("My lists")
+    tap("add-wish")
+    let title = app.textFields["edit-title"]
+    wait(title)
+    title.tap()
+    enter("Draft", into: title)
+    swipeBack()
+    tap("Keep editing")
+    XCTAssertEqual(title.value as? String, "Draft")
+    tap("Cancel")
+    tap("Discard")
+    wait(app.buttons["add-wish"])
+    swipeBack()
+    wait(app.buttons["create-list"])
+    signOut()
+    XCTAssertFalse(app.buttons["Favorites"].exists)
+  }
 
   func testWrites() throws {
     prepare()
@@ -160,19 +528,54 @@ final class Sessions: XCTestCase {
     tap("save-wish")
     wait(app.staticTexts["Blue bowl"], 20)
     tap("reserve-wish")
+    tap("confirm-reservation")
     wait(app.staticTexts["Reserved by you"])
     selectTab("Reservations")
     let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Blue bowl' AND label CONTAINS %@", name)).firstMatch
     wait(row)
+    capture("Reservations")
+    let reservationId = String(row.identifier.dropFirst("record-".count))
+    tap("release-\(reservationId)")
+    wait(app.buttons["confirm-release"])
+    capture("Release")
+    tap("Cancel")
+    wait(row)
     row.tap()
+    tap("Who sees what?")
+    capture("Privacy")
+    tap("Visitor")
+    wait(app.staticTexts["This wish is no longer available."])
+    tap("Back")
     tap("cancel-reservation")
-    let confirm = app.alerts.buttons["Cancel reservation"]
-    wait(confirm)
-    confirm.tap()
+    tap("confirm-release")
     wait(app.staticTexts["Available"])
+    // Fast confirmations must return to a visible wish, even when iOS is
+    // still animating the previous screen. Do not insert waits between taps.
+    for _ in 0..<2 {
+      tap("reserve-wish")
+      tap("confirm-reservation")
+      wait(app.staticTexts["Reserved by you"])
+      tap("cancel-reservation")
+      tap("confirm-release")
+      wait(app.staticTexts["Available"])
+    }
+    tap("reserve-wish")
+    tap("confirm-reservation")
+    wait(app.staticTexts["Reserved by you"])
     selectTab("Reservations")
+    wait(row)
+    let freshId = String(row.identifier.dropFirst("record-".count))
+    XCTAssertNotEqual(freshId, reservationId)
+    tap("release-\(freshId)")
+    tap("confirm-release")
     wait(app.staticTexts["My reservations"])
+    let refreshed = app.buttons.matching(NSPredicate(
+      format: "identifier BEGINSWITH 'record-' OR label == 'Browse wishlists'"
+    )).firstMatch
+    wait(refreshed)
     XCTAssertFalse(row.exists)
+    selectTab("My lists")
+    wait(app.staticTexts["Blue bowl"])
     selectTab("My lists")
     wait(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch)
   }
@@ -187,6 +590,7 @@ final class Sessions: XCTestCase {
     wait(tulips)
     XCTAssertTrue(tulips.label.contains("Reserved"))
     XCTAssertFalse(tulips.label.contains("Reserved by you"))
+    if !tulips.isHittable { app.swipeUp() }
     tulips.tap()
     wait(app.staticTexts["Tulips"])
     wait(app.staticTexts["Reserved"])
@@ -196,11 +600,14 @@ final class Sessions: XCTestCase {
     app.activate()
     wait(app.staticTexts["Tulips"])
     selectTab("Account")
+    tap("Language and appearance")
     tap("Suomi")
     selectTab("Omat listat")
     wait(app.staticTexts["Omat listat"])
     selectTab("Tili")
+    tap("Kieli ja ulkoasu")
     tap("English")
+    tap("Back")
     signOut()
     login("member")
     wait(app.staticTexts["My lists"])
@@ -247,6 +654,7 @@ final class Sessions: XCTestCase {
     app.activate()
     wait(app.buttons["Sign in"], 30)
     XCTAssertFalse(app.staticTexts["@e2e-member"].exists)
+    tap("Sign in")
     tap("Suomi")
     wait(app.buttons["Kirjaudu"])
     tap("English")

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { checkImages, imageHash } from "@/features/moderation/service/posting";
 import type { MediaProvider } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { IMAGE_VARIANT_VERSION, imageVariantPath } from "../variants";
@@ -13,10 +14,17 @@ export const storePreparedImage = async (image: {
   height: number;
   bytes: number;
   variantVersion?: number;
+  uploadHash?: string | null;
 }) => {
+  const hashes = {
+    storedHash: imageHash(image.data),
+    uploadHash: image.uploadHash ?? null,
+  };
+  await checkImages(prisma, [{ ...hashes, alt: image.alt }]);
   // Record every intended path before any external write, including partial failures.
   const pending = await prisma.media.create({
     data: {
+      ...hashes,
       pathname: `images/${randomUUID()}.webp`,
       provider: image.provider,
       alt: image.alt,

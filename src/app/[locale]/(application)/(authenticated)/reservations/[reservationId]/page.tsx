@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import managementStyles from "@/components/list-management.module.css";
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
+import { BlockButton } from "@/features/moderation/components/block-button";
+import { ReportMenu } from "@/features/moderation/components/report-menu";
 import { GroupAction } from "@/features/reservation/components/group-controls";
 import groupStyles from "@/features/reservation/components/groups.module.css";
 import { PeoplePicker } from "@/features/reservation/components/people-picker";
@@ -92,6 +94,14 @@ export default async function GroupPage({
           aria-labelledby="group-invitation-heading"
         >
           <h2 id="group-invitation-heading">{t("Invitation to join")}</h2>
+          {group.invitationId && (
+            <ReportMenu
+              kind="groupInvitation"
+              username={group.inviter?.username}
+              targetId={group.invitationId}
+              title={group.wish.title}
+            />
+          )}
           <p>
             {t("Invited by {name}", {
               name: group.inviter?.name ?? group.inviter?.username ?? "",
@@ -145,6 +155,15 @@ export default async function GroupPage({
                 <li key={person.id}>
                   <div>
                     <PersonName person={person} />
+                    {person.id !== user.id && (
+                      <BlockButton
+                        target={{
+                          kind: "participant",
+                          targetId: person.id,
+                          username: person.username,
+                        }}
+                      />
+                    )}
                     {person.organizer && <p>{t("Organizer")}</p>}
                   </div>
                   {group.organizer && !person.organizer && (
@@ -155,19 +174,21 @@ export default async function GroupPage({
                         targetId={person.id}
                         label={t("Remove from group")}
                       />
-                      <details className={styles.disclosure}>
-                        <summary>{t("Transfer coordination")}</summary>
-                        <GroupAction
-                          id={group.id}
-                          operation="transfer"
-                          targetId={person.id}
-                          label={t("Transfer coordination")}
-                          confirmation={t(
-                            "Make {name} the organizer. I will remain a participant. Pending invitations will be canceled.",
-                            { name: person.name ?? person.username },
-                          )}
-                        />
-                      </details>
+                      {group.transferable.includes(person.id) && (
+                        <details className={styles.disclosure}>
+                          <summary>{t("Transfer coordination")}</summary>
+                          <GroupAction
+                            id={group.id}
+                            operation="transfer"
+                            targetId={person.id}
+                            label={t("Transfer coordination")}
+                            confirmation={t(
+                              "Make {name} the organizer. I will remain a participant. Pending invitations will be canceled.",
+                              { name: person.name ?? person.username },
+                            )}
+                          />
+                        </details>
+                      )}
                     </div>
                   )}
                 </li>

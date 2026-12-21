@@ -4,8 +4,20 @@ import {
   stageImage,
 } from "@/features/media/service/media";
 import { imageSelection } from "@/features/media/types";
+import {
+  checkExistingWish,
+  checkImages,
+  checkPost,
+  checkPosting,
+  imageFields,
+} from "@/features/moderation/service/posting";
 import { participantReservation } from "@/features/reservation/service/access";
-import { manageableLists } from "@/features/wishlist/service/access";
+import {
+  canInteractWithOwner,
+  manageableLists,
+  ownerContact,
+  readableLists,
+} from "@/features/wishlist/service/access";
 import { lockManagedWishlist } from "@/features/wishlist/service/lists";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import type { Prisma } from "@/generated/prisma/client";
@@ -70,6 +82,7 @@ export const readListWishes = async (
   const where = {
     wishlistId: listId,
     ...readableWishes(userId, true),
+    wishlist: readableLists(userId),
     ...(options.reserved ? { reservations: { some: { endedAt: null } } } : {}),
     fulfilledAt: view === "fulfilled" ? { not: null } : null,
   } satisfies Prisma.WishWhereInput;
@@ -121,10 +134,10 @@ const detailFields = (userId: string | null) =>
         title: true,
         publication: true,
         reservationsEnabled: true,
+        owner: { select: ownerContact(userId) },
         memberships: {
           where: {
             userId: userId ?? "",
-            role: "ADMIN",
             user: { emailVerified: true },
           },
           select: { role: true },
@@ -141,13 +154,20 @@ function describeWish(
   wish: Prisma.WishGetPayload<{ select: ReturnType<typeof detailFields> }>,
 ) {
   const {
-    wishlist: { memberships, publication, reservationsEnabled, ...wishlist },
+    wishlist: {
+      memberships,
+      publication,
+      reservationsEnabled,
+      owner,
+      ...wishlist
+    },
     reservations,
     _count,
     ...details
   } = wish;
 
-  const canManage = memberships.length > 0;
+  const canManage = memberships.some(({ role }) => role === "ADMIN");
+  const canInteract = canInteractWithOwner(owner);
   const isReservedByYou = _count.reservations > 0;
 
   return {
@@ -161,7 +181,10 @@ function describeWish(
     isGroupReservation: isReservedByYou && !!reservations[0]?.groupEnabled,
     reservationId:
       canManage || isReservedByYou ? (reservations[0]?.id ?? null) : null,
+    canOpenList: canInteract || memberships.length > 0,
+    canInteract,
     canReserve:
+      canInteract &&
       publication === "PUBLISHED" &&
       reservationsEnabled &&
       !details.hidden &&
@@ -179,6 +202,7 @@ export const readCurrentWishes = async (
   const where = {
     wishlistId: listId,
     ...readableWishes(userId, true),
+    wishlist: readableLists(userId),
     fulfilledAt: null,
   } satisfies Prisma.WishWhereInput;
   const results = await prisma.wish.findMany({
@@ -231,6 +255,7 @@ export const createWish = async (
   image?: { bytes: Buffer; alt: string },
 ) => {
   const data = wishSchema.parse(input);
+  if (image) checkPost(data);
   const imageId = image
     ? await stageImage(
         userId,
@@ -254,6 +279,7 @@ export async function createWishInTransaction(
 ) {
   await lockManagedWishlist(tx, listId, userId);
 
+  await checkPosting(tx, userId, data);
   const wish = await tx.wish.create({
     data: { ...data, wishlistId: listId, authorId: userId },
     select: { id: true },
@@ -280,7 +306,7 @@ const lockManagedWish = async (
 
   const wish = await tx.wish.findFirst({
     where: { id: wishId, wishlistId: listId },
-    select: { id: true, fulfilledAt: true },
+    select: { id: true, fulfilledAt: true, image: { select: imageFields } },
   });
 
   if (!wish) {
@@ -300,6 +326,7 @@ export const updateWish = async (
   image?: { bytes: Buffer; alt: string } | null,
 ) => {
   const data = wishSchema.parse(input);
+  if (image) checkPost(data);
   const target = { kind: "wish" as const, listId, wishId };
   const imageId = image
     ? await stageImage(
@@ -311,7 +338,10 @@ export const updateWish = async (
     : null;
 
   await prisma.$transaction(async (tx) => {
-    await lockManagedWish(tx, userId, listId, wishId);
+    const current = await lockManagedWish(tx, userId, listId, wishId);
+    await checkPosting(tx, userId, data);
+    if (image === undefined && current.image)
+      await checkImages(tx, [current.image]);
 
     if (data.hidden) {
       await tx.reservation.updateMany({
@@ -337,6 +367,8 @@ export const transitionWish = async (
   await prisma.$transaction(async (tx) => {
     const wish = await lockManagedWish(tx, userId, listId, wishId);
 
+    if (transition === "unhide" || transition === "reopen")
+      await checkExistingWish(tx, userId, wishId);
     if (transition === "hide" || transition === "fulfill") {
       await tx.reservation.updateMany({
         where: { wishId, endedAt: null },

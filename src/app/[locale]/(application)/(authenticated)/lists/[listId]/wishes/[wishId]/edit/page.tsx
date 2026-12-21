@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
+import { PostingRules } from "@/features/moderation/components/posting-rules";
 import editor from "@/features/wish/components/wish-editor.module.css";
 import { WishForm } from "@/features/wish/components/wish-form";
 import { readWish } from "@/features/wish/service/wishes";
@@ -44,6 +45,7 @@ export default async function EditWishPage({
           </p>
         </div>
       </header>
+      <PostingRules userId={user.id} />
       <WishForm listId={listId} wish={wish} />
     </section>
   );

@@ -1,0 +1,311 @@
+import type { SendBlock } from "../auth/blocked-accounts";
+import { ReportMenu, type SendReport } from "./report-menu";
+import { Image } from "expo-image";
+import { Pressable, View, useWindowDimensions } from "react-native";
+import { useCardDisplay } from "../tab-transition";
+import { Card, Grid, PremiumBadge } from "../cards";
+import { PickRows } from "../picks";
+import { covers } from "../prototype/themes";
+import {
+  Avatar,
+  Button,
+  Icon,
+  Label,
+  Row,
+  styles,
+  useControls,
+  useTrigger,
+} from "../prototype/ui";
+import { Picture, type Reader } from "./artwork";
+import type { Content, Artwork } from "./load";
+import type { Navigation } from "./navigation";
+
+type Profile = Extract<Content, { kind: "person" }>["profile"];
+type Owner = Pick<Profile, "username" | "name" | "image">;
+type List = Profile["items"][number];
+type Props = { controller: Reader; nav: Navigation };
+
+export function DiscoveryPicks({
+  items,
+  compact = false,
+  controller,
+  nav,
+}: Props & {
+  compact?: boolean;
+  items: {
+    id: string;
+    title: string;
+    description?: string | null;
+    image: Artwork | null;
+    previewImages?: Artwork[];
+  }[];
+}) {
+  return (
+    <PickRows
+      compact={compact}
+      picks={items.map((item) => {
+        const source = item.image ?? item.previewImages?.[0];
+        return {
+          id: item.id,
+          name: item.title,
+          intro: item.description,
+          media: source ? (
+            <Picture
+              key={source.id}
+              source={source}
+              size={compact ? "compactPick" : "pick"}
+              controller={controller}
+            />
+          ) : (
+            <Icon name="gift" size={compact ? 20 : 32} />
+          ),
+          open: () =>
+            nav.open({ kind: "list", listId: item.id, page: 1, from: "pick" }),
+        };
+      })}
+    />
+  );
+}
+
+function ListPreview({ list, controller }: { list: List; controller: Reader }) {
+  const displayed = useCardDisplay(!list.image && !list.previewImages?.length);
+  if (list.image)
+    return (
+      <Picture
+        key={list.image.id}
+        source={list.image}
+        controller={controller}
+        size="listTile"
+      />
+    );
+  const images = list.previewImages ?? [];
+  if (!images.length)
+    return (
+      <Image
+        source={covers[list.theme]}
+        onDisplay={displayed}
+        onError={displayed}
+        style={[styles.hero, { aspectRatio: 4 / 3 }]}
+        accessible={false}
+      />
+    );
+  const photo = (image: Artwork) => (
+    <View key={image.id} style={{ flex: 1 }}>
+      <Picture source={image} controller={controller} size="preview" />
+    </View>
+  );
+  return (
+    <View
+      style={{
+        width: "100%",
+        aspectRatio: 4 / 3,
+        flexDirection: "row",
+        overflow: "hidden",
+        borderRadius: 14,
+        gap: 2,
+      }}
+    >
+      {photo(images[0])}
+      {images.length > 1 && (
+        <View style={{ flex: images.length === 3 ? 0.65 : 1, gap: 2 }}>
+          {images.slice(1).map(photo)}
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function ListGallery({
+  items,
+  nav,
+  controller,
+  source,
+}: Props & { items: List[]; source: "browse" | "favorites" | "person" }) {
+  const { t } = useControls();
+  const fi = t.locale === "fi";
+  return (
+    <Grid>
+      {items.map((list, index) => {
+        const count = list.availableWishCount;
+        return (
+          <Card
+            tile
+            key={list.id}
+            id={list.id}
+            name={list.title}
+            tone={index}
+            info={[
+              source !== "person" &&
+                list.ownerUsername &&
+                `@${list.ownerUsername}`,
+              list.reservationsEnabled
+                ? fi
+                  ? `Vapaana ${count}`
+                  : `${count} available`
+                : fi
+                  ? "Varaukset pois"
+                  : "Reservations off",
+            ]
+              .filter(Boolean)
+              .join("\n")}
+            onPress={() =>
+              nav.open({
+                kind: "list",
+                listId: list.id,
+                page: 1,
+                from: source === "favorites" ? undefined : "browse",
+              })
+            }
+            media={<ListPreview list={list} controller={controller} />}
+          />
+        );
+      })}
+    </Grid>
+  );
+}
+
+function Portrait({
+  owner,
+  controller,
+  size,
+}: {
+  owner: Owner;
+  controller: Reader;
+  size: number;
+}) {
+  return owner.image ? (
+    <Picture
+      key={owner.image.id}
+      source={owner.image}
+      size="avatar"
+      avatarSize={size}
+      controller={controller}
+    />
+  ) : (
+    <Avatar name={owner.name || owner.username} size={size} />
+  );
+}
+
+export function Byline({
+  owner,
+  controller,
+  nav,
+  compact = false,
+}: Props & { owner: Owner; compact?: boolean }) {
+  const { t } = useControls();
+  const { width, fontScale } = useWindowDimensions();
+  const handle = `@${owner.username}`;
+  const trigger = useTrigger(`owner-${owner.username}`, () =>
+    nav.open({ kind: "person", username: owner.username, page: 1 }),
+  );
+  return (
+    <Pressable
+      testID={`owner-${owner.username}`}
+      accessibilityRole="button"
+      accessibilityLabel={[owner.name, handle].filter(Boolean).join(", ")}
+      accessibilityHint={
+        t.locale === "fi" ? "Avaa julkinen profiili" : "Open public profile"
+      }
+      {...trigger}
+      style={({ pressed }) => [
+        {
+          minHeight: 44,
+          justifyContent: "center",
+          maxWidth: "100%",
+          opacity: pressed ? 0.6 : 1,
+        },
+        !compact && (width / fontScale < 290 ? { gap: 6 } : styles.split),
+      ]}
+    >
+      {compact ? (
+        <Label kind="note">{handle}</Label>
+      ) : (
+        <>
+          <Portrait owner={owner} controller={controller} size={44} />
+          <View style={width / fontScale < 290 ? { gap: 4 } : styles.copy}>
+            <Label kind="bold">{owner.name || handle}</Label>
+            {!!owner.name && <Label kind="note">{handle}</Label>}
+          </View>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+export function PublicProfile({
+  profile,
+  refresh,
+  report,
+  block,
+  controller,
+  nav,
+}: Props & {
+  profile: Profile;
+  refresh: () => void;
+  report?: SendReport;
+  block?: SendBlock;
+}) {
+  const { t } = useControls();
+  const fi = t.locale === "fi";
+  return (
+    <>
+      <Label kind="heading">{profile.name || `@${profile.username}`}</Label>
+      <Row>
+        <Portrait owner={profile} controller={controller} size={60} />
+        {profile.premiumBadge && <PremiumBadge />}
+        {report && profile.reportRef && (
+          <ReportMenu
+            send={report}
+            refresh={nav.back ?? refresh}
+            kind="profile"
+            username={profile.username}
+            block={block}
+            title={"@" + profile.username}
+            targetId={profile.reportRef}
+            imageId={profile.image?.id}
+          />
+        )}
+      </Row>
+      {!!profile.name && <Label kind="note">@{profile.username}</Label>}
+      {!!profile.description && <Label>{profile.description}</Label>}
+      <Label kind="title">{t("Lists")}</Label>
+      <ListGallery
+        items={profile.items}
+        controller={controller}
+        nav={nav}
+        source="person"
+      />
+      {!profile.items.length && <Label>{t("No results found")}</Label>}
+      {(profile.page > 1 || profile.hasNextPage) && (
+        <Row>
+          {profile.page > 1 && (
+            <Button
+              compact
+              label={fi ? "Edellinen" : "Previous"}
+              onPress={() => nav.paginate(profile.page - 1)}
+            />
+          )}
+          <Label kind="note">{profile.page}</Label>
+          {profile.hasNextPage && (
+            <Button
+              compact
+              label={fi ? "Seuraava" : "Next"}
+              onPress={() => nav.paginate(profile.page + 1)}
+            />
+          )}
+        </Row>
+      )}
+      <Button
+        label={fi ? "Näytä omistajan toiveet" : "View owner’s wishes"}
+        onPress={() =>
+          nav.open({
+            kind: "browse",
+            owner: profile.username,
+            page: 1,
+            view: "wishes",
+          })
+        }
+      />
+    </>
+  );
+}

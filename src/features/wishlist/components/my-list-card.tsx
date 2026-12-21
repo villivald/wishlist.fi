@@ -94,7 +94,11 @@ export function MyListCard({
               settingsPath={listSettingsPath(list.id)}
               title={title}
               canManage={list.canManage}
-              favorite={{ kind: "list", targetId: list.id, saved: favorite }}
+              favorite={
+                list.canInteract
+                  ? { kind: "list", targetId: list.id, saved: favorite }
+                  : undefined
+              }
               sharingPath={list.canManage ? sharingPath(list.id) : undefined}
               canCopy={
                 list.publication === "PUBLISHED" && list.visibility === "PUBLIC"

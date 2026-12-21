@@ -277,5 +277,22 @@ describe("people discovery and visual previews", () => {
       new Set([...first.users, ...second.users].map(({ username }) => username))
         .size,
     ).toBe(pageSize + 1);
+    // Removing the first result must pull the last one onto page 1, even
+    // when the blocked account initiated the block.
+    await prisma.accountBlock.create({
+      data: {
+        blockerId: first.users[0].username,
+        blockedId: "e2e-member",
+        sourceHash: "a".repeat(64),
+      },
+    });
+    const visible = await discoverUsers(
+      { q: "Same name", sort: "title" },
+      "e2e-member",
+    );
+    expect(visible.users.map((u) => u.username)).toEqual(
+      [...first.users.slice(1), ...second.users].map((u) => u.username),
+    );
+    expect(visible.hasNextPage).toBe(false);
   });
 });

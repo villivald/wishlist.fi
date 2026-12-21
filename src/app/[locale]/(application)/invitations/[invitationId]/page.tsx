@@ -3,6 +3,7 @@ import { ActionForm } from "@/components/form/action-form";
 import { LocalTime } from "@/components/local-time";
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
+import { ReportMenu } from "@/features/moderation/components/report-menu";
 import { joinList } from "@/features/sharing/actions/manage-sharing";
 import { readInvitation } from "@/features/sharing/service/invitations";
 import { Link } from "@/i18n/navigation";
@@ -54,6 +55,12 @@ export default async function InvitationPage({
             {t("Expires")}{" "}
             <LocalTime value={invitation.expiresAt.toISOString()} />.
           </p>
+          <ReportMenu
+            kind="invitation"
+            username={invitation.invitedBy}
+            targetId={invitation.id}
+            title={"@" + invitation.invitedBy}
+          />
           {invitation.canAccept ? (
             <ActionForm
               requireConfirmation

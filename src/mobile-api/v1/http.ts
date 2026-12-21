@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { RateLimitError } from "@/features/auth/service/security";
+import { PostingError } from "@/features/moderation/posting-rules";
 import { validateSession } from "@/lib/lucia";
 import { acceptsDeviceUser, mobileAccess } from "./access";
 import type { errorResponse } from "./contracts";
@@ -25,7 +26,7 @@ const createEndpoint =
   (scope: "test" | "pilot" | "create") =>
   <Args extends unknown[]>(
     handle: (request: Request, ...args: Args) => Promise<Response>,
-    query?: "page" | "w",
+    query?: "page" | "w" | readonly string[],
   ) =>
   async (request: Request, ...args: Args) => {
     try {
@@ -39,12 +40,15 @@ const createEndpoint =
       )
         throw new ApiError(404, "not_found");
       const url = new URL(request.url);
-      if (
-        query
-          ? url.searchParams.size > 1 ||
-            (url.search && !url.searchParams.has(query))
-          : url.search
-      )
+      const allowed = typeof query === "string" ? [query] : query;
+      for (const key of url.searchParams.keys()) {
+        if (
+          !allowed?.includes(key) ||
+          url.searchParams.getAll(key).length !== 1
+        )
+          throw new ApiError(400, "invalid_request");
+      }
+      if (url.search && !url.searchParams.size)
         throw new ApiError(400, "invalid_request");
       // Next.js can supply an empty stream for a bodyless DELETE.
       if (request.method !== "POST" && request.body) {
@@ -60,6 +64,11 @@ const createEndpoint =
       }
       return await handle(request, ...args);
     } catch (error) {
+      if (error instanceof PostingError)
+        return json(
+          { error: { code: error.code } },
+          error.code === "rules_required" ? 403 : 422,
+        );
       if (error instanceof RateLimitError) {
         const response = json({ error: { code: "rate_limited" } }, 429);
         response.headers.set(
@@ -79,6 +88,9 @@ const createEndpoint =
     }
   };
 
+// Installed clients validate strict JSON. Extend only the requested views.
+export const includesProfileSettings = (request: Request) =>
+  request.headers.get("X-Wishlist-Profile") === "2";
 export const endpoint = createEndpoint("test");
 export const creationEndpoint = createEndpoint("create");
 const pilotEndpoint = createEndpoint("pilot");
@@ -121,7 +133,7 @@ export function viewingEndpoint<Args extends unknown[]>(
     request: Request,
     ...args: Args
   ) => Promise<Response>,
-  query?: "page" | "w",
+  query?: "page" | "w" | readonly string[],
 ) {
   return pilotEndpoint(
     async (request, ...args: Args) =>

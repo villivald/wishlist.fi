@@ -6,8 +6,7 @@ import { createText } from "@/i18n/text";
 import { emailSender } from "@/lib/mail";
 import { prisma } from "@/lib/prisma";
 import { sharingPath } from "@/paths";
-
-const prefix = "list-invitation-accepted/";
+import { listAcceptancePrefix as prefix } from "./acceptance-key";
 
 export async function queueInvitationAcceptedEmail(
   tx: Prisma.TransactionClient,

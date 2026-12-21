@@ -1,4 +1,5 @@
 import InvitationEmail from "@/emails/sharing/invitation";
+import { addressStopped } from "@/features/moderation/service/contact";
 import { readPremiumAccess } from "@/features/premium/service/entitlements";
 import { localizedPath } from "@/i18n/config";
 import { createText } from "@/i18n/text";
@@ -91,11 +92,22 @@ export const deliverInvitations = async (id?: string) => {
       invitation.revokedAt ||
       invitation.expiresAt <= new Date() ||
       invitation.wishlist.archivedAt ||
-      !inviter
+      !inviter ||
+      (await addressStopped(
+        prisma,
+        invitation.email,
+        invitation.inviterId,
+        invitation.wishlist.ownerId!,
+      ))
     ) {
       await prisma.invitation.updateMany({
         where: claimedWhere,
-        data: { claimId: null, ...(!inviter ? { revokedAt: new Date() } : {}) },
+        data: {
+          claimId: null,
+          ...(!invitation.acceptedAt && !invitation.revokedAt
+            ? { revokedAt: new Date() }
+            : {}),
+        },
       });
       continue;
     }

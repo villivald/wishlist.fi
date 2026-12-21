@@ -25,6 +25,7 @@ export async function WishCollection({
   canManage,
   section,
   reservationsEnabled,
+  canInteract,
   searchParams,
 }: {
   listId: string;
@@ -32,6 +33,7 @@ export async function WishCollection({
   canManage: boolean;
   section: DetailSection;
   reservationsEnabled: boolean;
+  canInteract: boolean;
   searchParams: {
     sort?: string;
     view?: string;
@@ -152,7 +154,7 @@ export async function WishCollection({
                 title={wish.title}
                 section={section}
                 favorite={
-                  userId
+                  userId && canInteract
                     ? {
                         kind: "wish",
                         targetId: wish.id,
@@ -160,9 +162,10 @@ export async function WishCollection({
                       }
                     : undefined
                 }
-                canCopyWish={!!userId}
+                canCopyWish={!!userId && canInteract}
                 productUrl={wish.externalUrl}
                 canReserve={
+                  canInteract &&
                   reservationsEnabled &&
                   !wish.hidden &&
                   !wish.fulfilledAt &&

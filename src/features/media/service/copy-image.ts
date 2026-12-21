@@ -42,6 +42,7 @@ export const stageImageCopies = async (
     variants,
     provider: storageProvider(),
     alt: image.alt,
+    uploadHash: image.uploadHash,
     width: image.width,
     height: image.height,
     bytes: image.bytes,

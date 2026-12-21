@@ -1,5 +1,6 @@
 import { participantReservation } from "@/features/reservation/service/access";
 import {
+  commitmentLists,
   manageableLists,
   readableLists,
 } from "@/features/wishlist/service/access";
@@ -9,17 +10,20 @@ export const readableWishes = (
   userId: string | null,
   includeOwnReservation = false,
 ): Prisma.WishWhereInput => ({
-  wishlist: readableLists(userId),
   OR: [
     ...(userId ? [{ wishlist: manageableLists(userId) }] : []),
     {
       hidden: false,
       fulfilledAt: null,
       OR: [
-        { reservations: { none: { endedAt: null } } },
+        {
+          wishlist: readableLists(userId),
+          reservations: { none: { endedAt: null } },
+        },
         ...(includeOwnReservation && userId
           ? [
               {
+                wishlist: commitmentLists(userId),
                 reservations: {
                   some: participantReservation(userId),
                 },

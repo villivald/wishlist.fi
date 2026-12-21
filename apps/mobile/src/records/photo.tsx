@@ -21,6 +21,20 @@ function dataUrl(blob: Blob) {
   });
 }
 
+export async function choosePhoto(): Promise<Selection | undefined> {
+  const result = await Picker.launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    quality: 0.85,
+    preferredAssetRepresentationMode:
+      Picker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  });
+  if (result.canceled) return;
+  const uri = result.assets[0].uri;
+  const file = new File(uri);
+  if (!file.size || file.size > MAX_IMAGE_BYTES) throw new Error();
+  return { file, uri, alt: "" };
+}
+
 export function PhotoField({
   listId,
   url,
@@ -90,17 +104,10 @@ export function PhotoField({
     setPicking(true);
     setFailed(false);
     try {
-      const result = await Picker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        quality: 0.85,
-        preferredAssetRepresentationMode:
-          Picker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-      });
-      if (result.canceled) return;
-      const uri = result.assets[0].uri;
-      const file = new File(uri);
-      if (!file.size || file.size > MAX_IMAGE_BYTES) throw new Error();
-      change({ file, uri, alt: "" });
+      const selection = await choosePhoto();
+      if (!selection) return;
+      change(selection);
+
       dismiss(url);
     } catch {
       setFailed(true);

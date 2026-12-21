@@ -1,12 +1,24 @@
 import { lockUser } from "@/features/auth/service/security";
 import { imageSelection } from "@/features/media/types";
+import {
+  checkImages,
+  checkPosting,
+  checkPublication,
+  checkPublicProfile,
+  imageFields,
+} from "@/features/moderation/service/posting";
 import { requirePremium } from "@/features/premium/service/entitlements";
 import { wishPreviewSelection } from "@/features/wish/service/preview";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { maxPage, pageSize, readPageCount } from "@/utils/pagination";
 import { type ListAccess, listAccess } from "../list-access";
-import { manageableLists, readableLists } from "./access";
+import {
+  canInteractWithOwner,
+  manageableLists,
+  ownerContact,
+  readableLists,
+} from "./access";
 import { WishlistError } from "./errors";
 import { lockWishlist } from "./lock";
 import { endListReservations } from "./reservation-review";
@@ -45,7 +57,7 @@ export const readWishlist = async (id: string, userId: string | null) => {
     select: {
       ...listFields,
       ownerId: true,
-      owner: { select: { username: true } },
+      owner: { select: { username: true, ...ownerContact(userId) } },
       memberships: {
         where: {
           userId: userId ?? "",
@@ -61,10 +73,16 @@ export const readWishlist = async (id: string, userId: string | null) => {
     return null;
   }
 
-  const { memberships, ownerId, ...details } = list;
+  const { memberships, ownerId, owner, ...details } = list;
   const canManage = memberships.length > 0;
 
-  return { ...details, canManage, ...(canManage ? { ownerId } : {}) };
+  return {
+    ...details,
+    owner: owner && { username: owner.username },
+    canInteract: canInteractWithOwner(owner),
+    canManage,
+    ...(canManage ? { ownerId } : {}),
+  };
 };
 
 export const readManagedWishlist = (id: string, userId: string) => {
@@ -101,7 +119,7 @@ export const readMyWishlists = async (
     select: {
       ...listFields,
       ownerId: true,
-      owner: { select: { username: true } },
+      owner: { select: { username: true, ...ownerContact(userId) } },
       wishes: wishPreviewSelection,
       memberships: { where: { userId }, select: { id: true, role: true } },
     },
@@ -130,7 +148,9 @@ export const readMyWishlists = async (
         title: accessible ? list.title : null,
         image: accessible ? list.image : null,
         description: accessible ? list.description : null,
-        owner: accessible ? list.owner : null,
+        owner:
+          accessible && list.owner ? { username: list.owner.username } : null,
+        canInteract: accessible && canInteractWithOwner(list.owner),
         theme: accessible ? list.theme : "classic",
         isOwner: ownerId === userId,
         canManage,
@@ -181,6 +201,9 @@ export async function createWishlistInTransaction(
   if (visibility === "PRIVATE" || (data.theme && data.theme !== "classic"))
     await requirePremium(user.id, tx);
 
+  await checkPosting(tx, userId, data);
+  if (visibility === "PUBLIC" && publication === "PUBLISHED")
+    await checkPublicProfile(tx, userId);
   return tx.wishlist.create({
     data: {
       ...data,
@@ -223,10 +246,12 @@ export const updateWishlist = async (
 
   await prisma.$transaction(async (tx) => {
     await lockManagedWishlist(tx, id, userId);
+    await checkPosting(tx, userId, data);
     const current = await tx.wishlist.findUniqueOrThrow({
       where: { id },
-      select: { theme: true, ownerId: true },
+      select: { theme: true, ownerId: true, image: { select: imageFields } },
     });
+    if (current.image) await checkImages(tx, [current.image]);
     if (
       data.theme &&
       data.theme !== current.theme &&
@@ -257,6 +282,8 @@ export const setWishlistPublication = async (
         "List access changed. Refresh this page and review it before continuing.",
       );
 
+    if (publication === "PUBLISHED")
+      await checkPublication(tx, userId, id, list.visibility);
     let endedReservations = 0;
     if (publication === "DRAFT") {
       // The same lock serializes new reservations, so a newly reserved wish

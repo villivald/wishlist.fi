@@ -11,6 +11,7 @@ import { SuccessMessage } from "@/components/form/success-message";
 import { Pagination } from "@/components/pagination";
 import styles from "@/components/shell.module.css";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
+import { ReportMenu } from "@/features/moderation/components/report-menu";
 import { cancel } from "@/features/reservation/actions/manage-reservation";
 import groupStyles from "@/features/reservation/components/groups.module.css";
 import {
@@ -80,6 +81,12 @@ export default async function ReservationsPage({
             {invitations.invitations.map((invitation) => (
               <li key={invitation.id} className={styles["list-card"]}>
                 <h3>{invitation.reservation.wish.title}</h3>
+                <ReportMenu
+                  kind="groupInvitation"
+                  username={invitation.inviter?.username}
+                  targetId={invitation.id}
+                  title={invitation.reservation.wish.title}
+                />
                 <p>
                   {t("Invited by {name}", {
                     name:
@@ -118,73 +125,81 @@ export default async function ReservationsPage({
           tabIndex={-1}
           aria-label={t("My reservations")}
         >
-          {reservations.map(({ id, wish, groupEnabled }) => (
-            <WishCard key={id} tone={tones[wish.id]}>
-              <CardMediaLink
-                path={navigationPath(
-                  wishPath(wish.wishlist.id, wish.id),
-                  "reservations",
-                )}
-                title={wish.title}
-              >
-                <CardMedia image={wish.image} title={wish.title} />
-              </CardMediaLink>
-              <h2>
-                <Link
-                  href={navigationPath(
+          {reservations.map(
+            ({ id, wish, groupEnabled, canInteract, canOpenList }) => (
+              <WishCard key={id} tone={tones[wish.id]}>
+                <CardMediaLink
+                  path={navigationPath(
                     wishPath(wish.wishlist.id, wish.id),
                     "reservations",
                   )}
-                >
-                  {wish.title}
-                </Link>
-              </h2>
-              <p className={cardStyles["wish-context"]}>
-                {t("In")}{" "}
-                <Link
-                  href={navigationPath(
-                    listPath(wish.wishlist.id),
-                    "reservations",
-                  )}
-                >
-                  {wish.wishlist.title}
-                </Link>
-              </p>
-              <WishCardFacts
-                priceMinor={wish.priceMinor}
-                currency={wish.currency}
-                priority={wish.priority}
-              />
-              <div
-                className={`${groupStyles["card-footer"]} ${cardStyles["wish-actions"]}`}
-              >
-                <CopyWishLink
-                  path={wishPath(wish.wishlist.id, wish.id)}
                   title={wish.title}
-                  section="reservations"
-                />
-                {groupEnabled ? (
+                >
+                  <CardMedia image={wish.image} title={wish.title} />
+                </CardMediaLink>
+                <h2>
                   <Link
-                    className={styles["secondary-button"]}
-                    href={reservationGroupPath(id)}
+                    href={navigationPath(
+                      wishPath(wish.wishlist.id, wish.id),
+                      "reservations",
+                    )}
                   >
-                    {t("Manage group reservation")}
+                    {wish.title}
                   </Link>
-                ) : (
-                  <ActionForm
-                    action={cancel.bind(null, wish.wishlist.id, wish.id, id)}
-                    label={t("Cancel reservation")}
-                    secondary
-                    pendingLabel={t("Canceling…")}
-                  >
-                    <span className={styles["visually-hidden"]}>
-                      {t("Cancel your reservation for")} {wish.title}
-                    </span>
-                  </ActionForm>
-                )}
-              </div>
-            </WishCard>
-          ))}
+                </h2>
+                <p className={cardStyles["wish-context"]}>
+                  {t("In")}{" "}
+                  {canOpenList ? (
+                    <Link
+                      href={navigationPath(
+                        listPath(wish.wishlist.id),
+                        "reservations",
+                      )}
+                    >
+                      {wish.wishlist.title}
+                    </Link>
+                  ) : (
+                    wish.wishlist.title
+                  )}
+                </p>
+                <WishCardFacts
+                  priceMinor={wish.priceMinor}
+                  currency={wish.currency}
+                  priority={wish.priority}
+                />
+                <div
+                  className={`${groupStyles["card-footer"]} ${cardStyles["wish-actions"]}`}
+                >
+                  {canInteract && (
+                    <CopyWishLink
+                      path={wishPath(wish.wishlist.id, wish.id)}
+                      title={wish.title}
+                      section="reservations"
+                    />
+                  )}
+                  {groupEnabled ? (
+                    <Link
+                      className={styles["secondary-button"]}
+                      href={reservationGroupPath(id)}
+                    >
+                      {t("Manage group reservation")}
+                    </Link>
+                  ) : (
+                    <ActionForm
+                      action={cancel.bind(null, wish.wishlist.id, wish.id, id)}
+                      label={t("Cancel reservation")}
+                      secondary
+                      pendingLabel={t("Canceling…")}
+                    >
+                      <span className={styles["visually-hidden"]}>
+                        {t("Cancel your reservation for")} {wish.title}
+                      </span>
+                    </ActionForm>
+                  )}
+                </div>
+              </WishCard>
+            ),
+          )}
         </ul>
       ) : (
         <EmptyReservations page={page} />

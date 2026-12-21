@@ -2,7 +2,12 @@ import { render } from "react-email";
 import { emailUrl } from "@/emails/components/layout";
 import GroupEmail from "@/emails/reservation/group";
 import { AuthError, consumeRateLimit } from "@/features/auth/service/security";
-import { readableLists } from "@/features/wishlist/service/access";
+import { visibleOwner } from "@/features/discovery/service/access";
+import {
+  contactableBy,
+  contactStopped,
+} from "@/features/moderation/service/contact";
+import { commitmentLists } from "@/features/wishlist/service/access";
 import type { GroupEmailKind, Prisma } from "@/generated/prisma/client";
 import { createText } from "@/i18n/text";
 import { emailSender } from "@/lib/mail";
@@ -106,7 +111,7 @@ const findEmailInvitee = async (tx: Prisma.TransactionClient, id: string) => {
           wish: {
             select: {
               wishlistId: true,
-              wishlist: { select: { visibility: true } },
+              wishlist: { select: { visibility: true, ownerId: true } },
             },
           },
         },
@@ -123,8 +128,9 @@ const findEmailInvitee = async (tx: Prisma.TransactionClient, id: string) => {
   const recipient = await tx.user.findFirst({
     where: {
       email: invitation.inviteEmail,
+      ...contactableBy(organizerId),
       id: { not: organizerId },
-      ...eligibleGroupPeople(wishlistId, wishlist.visibility),
+      ...eligibleGroupPeople(wishlistId, wishlist),
       reservationParticipants: {
         none: { reservationId: invitation.reservationId },
       },
@@ -136,7 +142,7 @@ const findEmailInvitee = async (tx: Prisma.TransactionClient, id: string) => {
     !(await tx.wishlist.count({
       where: {
         id: wishlistId,
-        ...readableLists(organizerId),
+        ...commitmentLists(organizerId),
         publication: "PUBLISHED",
       },
     }))
@@ -242,9 +248,11 @@ export async function isGroupEmailCurrent(email: {
           hidden: false,
           fulfilledAt: null,
           wishlist: {
-            ...readableLists(email.userId),
+            ...commitmentLists(email.userId),
             publication: "PUBLISHED",
-            ...(invited ? { reservationsEnabled: true } : {}),
+            ...(invited
+              ? { reservationsEnabled: true, AND: visibleOwner(email.userId) }
+              : {}),
           },
         },
       },
@@ -259,6 +267,7 @@ export async function isGroupEmailCurrent(email: {
   });
   if (
     !person?.userId ||
+    (await contactStopped(prisma, person.userId, person.reservation.userId)) ||
     (invited && person.inviterId !== person.reservation.userId)
   )
     return false;
@@ -269,7 +278,7 @@ export async function isGroupEmailCurrent(email: {
       !(await prisma.wishlist.count({
         where: {
           id: listId,
-          ...readableLists(userId),
+          ...commitmentLists(userId),
           publication: "PUBLISHED",
         },
       }))

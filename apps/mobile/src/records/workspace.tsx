@@ -1,5 +1,15 @@
+import { postingErrorMessage } from "@/features/moderation/posting-rules";
+import { PostingRules } from "./posting-rules";
 import { uuid } from "expo";
-import { useEffect, useState, type ReactNode } from "react";
+import { useImage } from "expo-image";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   AccessibilityInfo,
   Alert,
@@ -11,6 +21,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { Locale } from "@/i18n/config";
 import { createText } from "@/i18n/text";
 import type { Session, OwnerMode } from "../auth/api";
+import {
+  useAccountProfile,
+  type AccountSettings,
+} from "../auth/account-profile";
+import { PasswordEditor } from "../auth/password";
+import type { State } from "../auth/session";
 import { pendingSave } from "../auth/storage";
 import { useAccessibilityPreferences } from "../preferences";
 import {
@@ -18,52 +34,88 @@ import {
   ControlsContext,
   Label,
   Panel,
+  logos,
   palettes,
   styles,
 } from "../prototype/ui";
-import type { Controller } from "./artwork";
+import { TabTransition } from "../tab-transition";
+import { useAccountAvatar, type Controller } from "./artwork";
 import { Editor, type EditorTarget } from "./editor";
-import { Tabs, type Navigation } from "./navigation";
+import {
+  NavigationStack,
+  Tabs,
+  useNavigation,
+  type Navigation,
+} from "./navigation";
 import { saves, type SaveState } from "./saves";
+import type { PublicTarget } from "./history";
 import type { Arrival } from "./links";
+import { ReservationReview } from "./reservation-review";
+import { Home } from "./home";
+import { ProfileEditor } from "./profile-editor";
+import type { Profile } from "./profile";
+import { tabRead } from "./tab-read";
+import { screenKey } from "./load";
 import { RecordsScreen } from "./screen";
 
-export function Workspace({
+type Props = {
+  ownerMode?: OwnerMode;
+  arrival?: Arrival;
+  first?: PublicTarget;
+  consumeLink: () => void;
+  user: Session["user"];
+  origin: string;
+  controller: Controller;
+  locale: Locale;
+  account: (nav: Navigation, settings: AccountSettings) => ReactNode;
+  visible: boolean;
+  checking: boolean;
+  sessionState: State;
+};
+export function Workspace(props: Props) {
+  // Keep the native stack and drafts mounted when display choices change.
+  const nav = useNavigation(props.first);
+  return <WorkspaceScreens nav={nav} {...props} />;
+}
+
+function WorkspaceScreens({
+  nav,
   ownerMode,
   arrival,
   consumeLink,
   user,
   origin,
-  nav,
   controller,
   locale,
   account,
   visible,
   checking,
-  busy,
-}: {
-  ownerMode?: OwnerMode;
-  arrival?: Arrival;
-  consumeLink: () => void;
-  user: Session["user"];
-  origin: string;
-  nav: Navigation;
-  controller: Controller;
-  locale: Locale;
-  account: ReactNode;
-  visible: boolean;
-  checking: boolean;
-  busy: boolean;
-}) {
-  const c = palettes[useColorScheme() === "dark" ? "dark" : "light"];
+  sessionState,
+}: Props & { nav: Navigation }) {
+  const busy = !!sessionState.busy;
+  const cancelRef = useRef<() => void>(null);
+  const theme = useColorScheme() === "dark" ? "dark" : "light";
+  const palette = palettes[theme];
+  // Decode the static wordmark once across tabs, independently of private media.
+  const logo = useImage(logos[theme], {}, [theme]);
   const t = createText(locale);
   const preferences = useAccessibilityPreferences();
+  const c = preferences.contrast
+    ? { ...palette, border: palette.edge, muted: palette.ink }
+    : palette;
   const ownerRead = ownerMode === "read";
-  const [editor, edit] = useState<EditorTarget>();
+  const [editor, edit] = useState<
+    EditorTarget | { kind: "profile"; profile: Profile } | { kind: "password" }
+  >();
+  const [postingReady, setPostingReady] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [state, render] = useState<SaveState>(
     ownerRead ? { status: "ready" } : { status: "checking" },
   );
-  const [revision, refresh] = useState(0);
+  // A fast reservation response can arrive during the native push. Rebuild
+  // the native controllers from the saved route history after confirmation
+  // so a late transition cannot cover the authorized detail with a blank view.
+  const [stackVersion, rebuildStack] = useState(0);
   const [retryAt, setRetryAt] = useState(0);
   const tr = (en: string, fi: string) => (locale === "fi" ? fi : en);
   function update(state: SaveState) {
@@ -75,7 +127,7 @@ export function Workspace({
           ? { kind: "wish", listId, wishId }
           : { kind: "list", listId, page: 1 },
       );
-      refresh((n) => n + 1);
+      if (kind === "reserve" || kind === "cancel") rebuildStack((n) => n + 1);
       AccessibilityInfo.announceForAccessibilityWithOptions(
         {
           list: tr("List created", "Lista luotu"),
@@ -90,7 +142,8 @@ export function Workspace({
       const { code, retryAt } = state.error;
       if (retryAt) setRetryAt(retryAt);
       const message =
-        state.kind === "reserve" &&
+        postingErrorMessage(t, code) ??
+        (state.kind === "reserve" &&
         (code === "unavailable" || code === "not_found")
           ? tr(
               "This wish can no longer be reserved. Check your reservations for the latest status.",
@@ -124,14 +177,16 @@ export function Workspace({
                   : tr(
                       "This item may have changed or you may have lost access. Check the latest details.",
                       "Kohde on voinut muuttua tai käyttöoikeutesi on päättynyt. Tarkista ajantasaiset tiedot.",
-                    );
+                    ));
       Alert.alert(
         code === "premium_required"
           ? tr("Premium required", "Tarvitset Premiumin")
           : tr("Couldn’t save", "Tallennus ei onnistunut"),
         message,
       );
-      refresh((n) => n + 1);
+      // Failed edits keep the original editor and draft intact.
+      if (state.kind === "reserve" || state.kind === "cancel")
+        rebuildStack((n) => n + 1);
       render({ status: "ready" });
     } else {
       if (state.status === "unknown" && state.retryAt)
@@ -139,9 +194,14 @@ export function Workspace({
       render(state);
     }
   }
+  // The save controller survives language changes. Deliver announcements
+  // and errors using the latest committed language.
   const [changes] = useState(() =>
     saves(origin, user.id, controller, pendingSave(), () => uuid.v4(), update),
   );
+  useLayoutEffect(() => {
+    changes.setListener(update);
+  });
   useEffect(() => {
     if (checking || ownerRead) return;
     void changes.restore();
@@ -156,74 +216,236 @@ export function Workspace({
     return () => clearTimeout(timer);
   }, [retryAt]);
   const blocked = state.status !== "ready";
+  const showAccount =
+    visible && !checking && !blocked && nav.current.kind === "account";
+  const parent = nav.stack.at(-2);
+  const card = useAccountProfile(
+    controller,
+    showAccount && !ownerMode && editor?.kind !== "profile",
+  );
+  const accountAvatar = useAccountAvatar(
+    controller,
+    user.username,
+    !ownerMode &&
+      visible &&
+      !checking &&
+      !blocked &&
+      nav.current.kind !== "account",
+  );
+  const read = useMemo(() => tabRead(controller, locale), [controller, locale]);
+  const tabsDisabled = busy || blocked || checking || !visible;
+  useLayoutEffect(() => {
+    if (tabsDisabled) read.cancel();
+    return read.cancel;
+  }, [read, tabsDisabled]);
+  const prompted = useRef<Arrival>(undefined);
   // A link arriving during a save must not discard the editor or its receipt.
   useEffect(() => {
-    if (!arrival || editor || blocked || busy || checking || !visible) return;
+    if (!arrival || savingProfile || blocked || busy || checking || !visible)
+      return;
+    if (editor) {
+      if (prompted.current === arrival) return;
+      prompted.current = arrival;
+      Alert.alert(
+        locale === "fi" ? "Avataanko linkki?" : "Open this link?",
+        locale === "fi"
+          ? "Tallentamattomat muutokset katoavat."
+          : "Your unsaved edits will be lost.",
+        [
+          {
+            text: locale === "fi" ? "Jatka muokkausta" : "Keep editing",
+            style: "cancel",
+            onPress: consumeLink,
+          },
+          {
+            text: locale === "fi" ? "Hylkää ja avaa" : "Discard and open",
+            style: "destructive",
+            onPress: () => edit(undefined),
+          },
+        ],
+      );
+      return;
+    }
     nav.arrive(arrival.target);
     consumeLink();
-  }, [arrival, editor, blocked, busy, checking, visible, nav, consumeLink]);
+  }, [
+    arrival,
+    editor,
+    savingProfile,
+    blocked,
+    busy,
+    checking,
+    visible,
+    nav,
+    consumeLink,
+    locale,
+  ]);
   function abandon() {
     changes.abandon();
     edit(undefined);
     nav.reset();
-    refresh((n) => n + 1);
+    rebuildStack((n) => n + 1);
   }
   return (
     <ControlsContext.Provider value={{ c, t, ...preferences }}>
       <View
-        style={{ flex: 1, display: blocked ? "none" : "flex" }}
+        style={{ flex: 1, opacity: blocked ? 0 : 1 }}
+        pointerEvents={blocked ? "none" : "auto"}
         accessibilityElementsHidden={blocked}
       >
-        {editor ? (
-          <Editor
-            privateOnly={ownerMode === "create"}
-            active={!checking && visible && !blocked}
-            target={editor}
-            controller={controller}
-            close={() => edit(undefined)}
-            submit={(input) => {
-              if (retryAt > Date.now()) {
-                Alert.alert(
-                  tr("Please wait", "Odota hetki"),
-                  new Date(retryAt).toLocaleTimeString(),
-                );
-                return;
-              }
-              void changes.submit(input);
-            }}
-          />
-        ) : (
-          <>
-            {!checking &&
-              (nav.current.kind === "account"
-                ? account
-                : visible && (
-                    <RecordsScreen
-                      key={JSON.stringify([
-                        revision,
-                        nav.arrivalRevision,
-                        nav.current,
-                      ])}
-                      origin={origin}
-                      username={user.username}
-                      target={nav.current}
-                      {...{ controller, nav, locale }}
-                      ownerMode={ownerMode}
-                      edit={ownerRead ? undefined : edit}
-                      submit={
-                        ownerMode
-                          ? undefined
-                          : (input) => void changes.submit(input)
+        {/* A change of tab is never an iOS push or pop, even at different depths. */}
+        <TabTransition
+          tab={nav.selected}
+          enabled={
+            !tabsDisabled &&
+            !ownerMode &&
+            !editor &&
+            nav.stack.length === 1 &&
+            (nav.current.kind === "lists" ||
+              nav.current.kind === "browse" ||
+              nav.current.kind === "favorites" ||
+              nav.current.kind === "reservations")
+          }
+        >
+          <NavigationStack
+            key={stackVersion}
+            nav={nav}
+            accountRoot={
+              showAccount &&
+              parent?.kind === "account" &&
+              !parent.section &&
+              !editor
+                ? account({ ...nav, current: parent }, { card })
+                : undefined
+            }
+            disabled={busy || savingProfile || blocked || checking || !visible}
+            reduceMotion={preferences.reduceMotion}
+            cancel={() => cancelRef.current?.()}
+            editor={
+              editor?.kind === "password" ? (
+                <PasswordEditor
+                  controller={controller}
+                  state={sessionState}
+                  cancelRef={cancelRef}
+                  close={() => {
+                    controller.resetNotice();
+                    edit(undefined);
+                  }}
+                />
+              ) : editor && !ownerMode && !postingReady ? (
+                <PostingRules
+                  key={checking || !visible || blocked ? "paused" : "active"}
+                  controller={controller}
+                  ready={setPostingReady}
+                  close={() => edit(undefined)}
+                  cancelRef={cancelRef}
+                  active={!checking && visible && !blocked}
+                />
+              ) : editor?.kind === "profile" ? (
+                <ProfileEditor
+                  controller={controller}
+                  profile={editor.profile}
+                  cancelRef={cancelRef}
+                  active={!checking && visible && !blocked}
+                  busy={savingProfile}
+                  setBusy={setSavingProfile}
+                  close={() => edit(undefined)}
+                />
+              ) : (
+                editor && (
+                  <Editor
+                    cancelRef={cancelRef}
+                    privateOnly={ownerMode === "create"}
+                    active={!checking && visible && !blocked}
+                    target={editor}
+                    controller={controller}
+                    close={() => edit(undefined)}
+                    submit={(input) => {
+                      if (retryAt > Date.now()) {
+                        Alert.alert(
+                          tr("Please wait", "Odota hetki"),
+                          new Date(retryAt).toLocaleTimeString(),
+                        );
+                        return;
                       }
-                      disabled={!!retryAt}
-                    />
-                  ))}
-            <Tabs nav={nav} locale={locale} disabled={busy} />
-          </>
-        )}
+                      void changes.submit(input);
+                    }}
+                  />
+                )
+              )
+            }
+          >
+            {!checking &&
+              !blocked &&
+              visible &&
+              (nav.current.kind === "account" ? (
+                account(nav, {
+                  card,
+                  editProfile: ownerMode
+                    ? undefined
+                    : (profile) => edit({ kind: "profile", profile }),
+                  editPassword: ownerMode
+                    ? undefined
+                    : () => edit({ kind: "password" }),
+                })
+              ) : nav.current.kind === "review" ? (
+                <ReservationReview
+                  key={JSON.stringify(nav.current)}
+                  controller={controller}
+                  target={nav.current}
+                  back={nav.back ?? nav.reset}
+                  disabled={!!retryAt || !!ownerMode}
+                  submit={(input) => {
+                    if (!ownerMode) void changes.submit(input);
+                  }}
+                />
+              ) : nav.current.kind === "home" ? (
+                ownerMode ? (
+                  <Home nav={nav} audience="owner" />
+                ) : (
+                  <Home
+                    nav={nav}
+                    controller={controller}
+                    audience="verified"
+                    accountAvatar={accountAvatar}
+                    createList={() => edit({ kind: "list" })}
+                  />
+                )
+              ) : (
+                <RecordsScreen
+                  key={screenKey(nav.current)}
+                  tabRead={read}
+                  logo={logo}
+                  origin={origin}
+                  username={user.username}
+                  accountAvatar={accountAvatar}
+                  target={nav.current}
+                  controller={read.reader}
+                  report={ownerMode ? undefined : controller.report}
+                  block={ownerMode ? undefined : controller.changeBlock}
+                  {...{ nav, locale, ownerMode }}
+                  edit={ownerRead ? undefined : edit}
+                  disabled={!!retryAt}
+                />
+              ))}
+          </NavigationStack>
+        </TabTransition>
+        {!editor &&
+          (nav.current.kind !== "review" ||
+            nav.current.action === "privacy") && (
+            <Tabs
+              nav={nav}
+              read={read}
+              disabled={tabsDisabled}
+              owner={!!ownerMode}
+              {...preferences}
+            />
+          )}
       </View>
       {blocked && (
-        <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }}>
+        <SafeAreaView
+          style={{ position: "absolute", inset: 0, backgroundColor: c.paper }}
+        >
           <ScrollView contentContainerStyle={styles.content}>
             {state.status === "unknown" ? (
               <Panel>

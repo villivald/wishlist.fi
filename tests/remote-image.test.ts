@@ -16,7 +16,11 @@ import {
 import { prepareImage } from "@/features/media/service/validation";
 import { MAX_IMAGE_BYTES } from "@/features/media/types";
 
+vi.mock("@/lib/prisma", () => ({
+  prisma: { restrictedImage: { findFirst: mocks.restricted } },
+}));
 const mocks = vi.hoisted(() => ({
+  restricted: vi.fn(async (): Promise<{ hash: string } | null> => null),
   lookup: vi.fn(),
   request: vi.fn(),
   connect: vi.fn(),
@@ -574,6 +578,21 @@ describe("product image discovery", () => {
     expect(mocks.request.mock.calls[0][1].headers).not.toHaveProperty("Cookie");
   });
 
+  it("checks imported photos before returning the preview", async () => {
+    const image = await sharp({
+      create: { width: 120, height: 80, channels: 3, background: "red" },
+    })
+      .png()
+      .toBuffer();
+    remoteResponse("image/png", image);
+    mocks.restricted.mockResolvedValueOnce({ hash: "blocked" });
+    await expect(
+      suggestRemoteImage(
+        "https://shop.example/coat.png",
+        AbortSignal.timeout(1000),
+      ),
+    ).rejects.toMatchObject({ code: "image_rejected" });
+  });
   it("tries the next candidate after an unusable image and returns no suggestion for missing metadata", async () => {
     remoteResponse(
       "text/html",

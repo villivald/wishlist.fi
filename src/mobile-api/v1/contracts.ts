@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { profileSchema } from "@/features/account/service/schemas";
 import {
+  changePasswordSchema,
   emailSchema,
   signInSchema,
   signUpSchema,
@@ -14,6 +16,27 @@ import { maxPage, pageSize } from "@/utils/pagination";
 
 // Shared by the server and Expo. Keep this module free of server dependencies.
 export const signInRequest = signInSchema.strict();
+export const emailLanguageRequest = z.strictObject({ locale: z.enum(locales) });
+export const editableProfile = profileSchema
+  .omit({ showPremiumBadge: true })
+  .required()
+  .strict();
+const profileTextRequest = editableProfile.extend({
+  previousUsername: z.string().min(1).max(40),
+  previousName: z.string().max(80).nullable(),
+  previousDescription: z.string().max(1000).nullable(),
+});
+export const profileSettingsRequest = profileTextRequest.extend({
+  previousImageId: wishlistIdSchema.nullable(),
+  photoAction: z.enum(["keep", "remove", "replace"]),
+  previousShowPremiumBadge: z.boolean(),
+  showPremiumBadge: z.boolean(),
+});
+export const profileUpdateRequest = z.union([
+  profileTextRequest.transform((data) => ({ ...data, photoAction: undefined })),
+  profileSettingsRequest,
+]);
+export type ProfileUpdate = z.infer<typeof profileSettingsRequest>;
 
 export const appleOptions = z.strictObject({
   action: z.enum(["sign-in", "connect", "connected", "password-setup", "none"]),
@@ -74,6 +97,10 @@ export const registrationRequest = signUpSchema
     challenge,
   })
   .strict();
+export const passwordChangeRequest = changePasswordSchema.strict();
+export const passwordOptions = z.strictObject({
+  action: z.enum(["change", "setup", "none"]),
+});
 export const passwordSetupRequest = z.strictObject({});
 export const recoveryRequest = z.strictObject({
   email: emailSchema,
@@ -152,6 +179,10 @@ export const errorResponse = z.strictObject({
   error: z.strictObject({
     code: z.enum([
       "invalid_request",
+      "rules_required",
+      "text_rejected",
+      "link_rejected",
+      "image_rejected",
       "invalid_credentials",
       "google_failed",
       "google_link_required",
@@ -168,6 +199,7 @@ export const errorResponse = z.strictObject({
       "unavailable",
       "operation_conflict",
       "stale_version",
+      "username_taken",
       "too_large",
       "unsupported_media_type",
       "rate_limited",

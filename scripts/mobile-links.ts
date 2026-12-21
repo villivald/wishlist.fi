@@ -37,20 +37,14 @@ try {
     run,
     {
       list: async () => open(`fi/${list}`),
-      private: async () => {
-        copied(`fi/${list}`);
-        open(privateWish);
-      },
+      copiedList: async () => copied(`fi/${list}`),
+      private: async () => open(privateWish),
       wish: async () => open(wish),
-      mine: async () => {
-        copied(wish);
-        open(`en/${list}/wishes/e2e-mobile-tulips`);
-      },
+      copiedWish: async () => copied(wish),
+      mine: async () => open(`en/${list}/wishes/e2e-mobile-tulips`),
       privateCopy: async () => open(privateWish),
-      reopen: async () => {
-        copied(privateWish);
-        open(privateWish);
-      },
+      copiedPrivate: async () => copied(privateWish),
+      reopen: async () => open(privateWish),
       race: async () => {
         await db.wishlist.create({
           data: {

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, request } from "node:https";
 import { isIPv4 } from "node:net";
+import { pairedCollectionPath } from "../src/mobile-api/v1/collection-query";
 import { phoneDirectory, phoneHostname } from "./mobile-test-host";
 
 // Only the local Sessions app should reach the test API over Wi-Fi. Never
@@ -27,11 +28,20 @@ const routes = new Set([
   "POST /api/v1/google/exchange",
   "POST /api/v1/sessions",
   "GET /api/v1/session",
+  "GET /api/v1/profile",
+  "POST /api/v1/profile",
+  "POST /api/v1/preferences",
+  "POST /api/v1/reports",
+  "POST /api/v1/blocks",
   "DELETE /api/v1/session",
   "POST /api/v1/registration",
   "POST /api/v1/verification",
   "POST /api/v1/verification/resend",
   "POST /api/v1/recovery",
+  "GET /api/v1/password",
+  "GET /api/v1/posting-rules",
+  "POST /api/v1/posting-rules",
+  "POST /api/v1/password",
   "POST /api/v1/password-setup",
 ]);
 
@@ -44,13 +54,19 @@ const server = createServer(
       key.length === pairing.length && timingSafeEqual(key, pairing);
     const readRecord =
       method === "GET" &&
-      (/^\/api\/v1\/(?:lists|reservations|lists\/[\w-]{1,128}\/wishes)(?:\?page=[1-9]\d{0,4})?$/.test(
+      (/^\/api\/v1\/(?:lists|library|reservations|lists\/[\w-]{1,128}\/wishes)(?:\?page=[1-9]\d{0,4})?$/.test(
         url ?? "",
       ) ||
-        /^\/api\/v1\/lists\/[\w-]{1,128}(?:\/wishes\/[\w-]{1,128})?$/.test(
+        /^\/api\/v1\/lists\/[\w-]{1,128}(?:\/wishes\/[\w-]{1,128})?(?:\?lang=(?:en|fi)(?:&from=(?:pick|browse))?)?$/.test(
           url ?? "",
         ) ||
-        /^\/api\/v1\/media\/[\w-]{1,128}(?:\?w=(?:200|400|800|1200))?$/.test(
+        /^\/api\/v1\/blocks(?:\?after=[\w-]{1,128})?$/.test(url ?? "") ||
+        pairedCollectionPath(url ?? "") ||
+        /^\/api\/v1\/picks\?lang=(?:en|fi)$/.test(url ?? "") ||
+        /^\/api\/v1\/people\?username=[\w-]{2,40}&page=[1-9]\d{0,3}&lang=(?:en|fi)$/.test(
+          url ?? "",
+        ) ||
+        /^\/api\/v1\/media\/[\w-]{1,128}(?:\?w=(?:64|128|200|256|400|800|1200))?$/.test(
           url ?? "",
         ));
     const writeRecord =
@@ -90,6 +106,12 @@ const server = createServer(
         method,
         path: url,
         headers: {
+          ...(headers["x-wishlist-reports"] === "1" && {
+            "x-wishlist-reports": "1",
+          }),
+          ...(headers["x-wishlist-profile"] === "2" && {
+            "x-wishlist-profile": "2",
+          }),
           ...(method === "POST" && {
             "content-type": headers["content-type"] ?? "",
           }),
@@ -118,6 +140,7 @@ const server = createServer(
           "content-security-policy",
           "referrer-policy",
           "retry-after",
+          "x-wishlist-access",
         ]) {
           const value = response.headers[name];
           if (value) outgoing.setHeader(name, value);

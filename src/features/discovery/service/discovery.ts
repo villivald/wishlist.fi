@@ -1,32 +1,27 @@
 import { imageSelection } from "@/features/media/types";
-import { premiumGrantEnvironmentWhere } from "@/features/premium/service/entitlements";
+import { profileReference } from "@/features/moderation/profile-reference";
+import { activePremiumGrantWhere } from "@/features/premium/service/entitlements";
 import { wishPreviewSelection } from "@/features/wish/service/preview";
 import { readWishCounts } from "@/features/wishlist/service/wish-counts";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { maxSearchPage, pageSize, readPageCount } from "@/utils/pagination";
-import { availableWishes, publicLists, publicOwners } from "./access";
 import {
-  curatedListSettings,
-  findCuratedWishlistIdsByCopy,
-  readCuratedWishlistIds,
-} from "./curated-lists";
+  availableWishes,
+  publicLists,
+  visibleLists,
+  visibleOwners,
+} from "./access";
+import { curatedListSettings, readCuratedWishlistIds } from "./curated-lists";
+import {
+  listMatches,
+  literalSearch,
+  personMatches,
+  wishMatches,
+  wishOrder,
+} from "./matches";
 import { peopleOrderedByName } from "./people-order";
 import { type DiscoveryQuery, parseDiscoveryQuery } from "./query";
-
-const literalSearch = (value: string) => value.replace(/[\\%_]/g, "\\$&");
-
-const wishOrder = {
-  newest: [{ createdAt: "desc" }, { id: "desc" }],
-  title: [{ title: "asc" }, { id: "asc" }],
-  priority: [
-    { priority: { sort: "desc", nulls: "last" } },
-    { createdAt: "desc" },
-    { id: "desc" },
-  ],
-  "price-low": [{ priceMinor: "asc" }, { id: "asc" }],
-  "price-high": [{ priceMinor: "desc" }, { id: "desc" }],
-} satisfies Record<string, Prisma.WishOrderByWithRelationInput[]>;
 
 const discoveryListSelection = {
   id: true,
@@ -42,13 +37,16 @@ const discoveryListSelection = {
   wishes: wishPreviewSelection,
 } satisfies Prisma.WishlistSelect;
 
-const publicCuratedLists = { ...publicLists, ...curatedListSettings };
+const publicCuratedLists = (viewerId: string | null) => ({
+  ...visibleLists(viewerId),
+  ...curatedListSettings,
+});
 
-export async function readHomepagePicks() {
+export async function readHomepagePicks(viewerId: string | null = null) {
   const ids = readCuratedWishlistIds();
   if (!ids.length) return [];
   const lists = await prisma.wishlist.findMany({
-    where: { ...publicCuratedLists, id: { in: ids } },
+    where: { ...publicCuratedLists(viewerId), id: { in: ids } },
     select: {
       id: true,
       title: true,
@@ -67,6 +65,7 @@ export async function readHomepagePicks() {
 export const discoverLists = async (
   query: DiscoveryQuery,
   viewerId: string | null = null,
+  includeOwners = false,
 ) => {
   const filters = parseDiscoveryQuery({ ...query, view: "lists" });
   if (filters.error) {
@@ -85,10 +84,9 @@ export const discoverLists = async (
     !filters.q &&
     filters.sort === "newest";
   const curatedIds = defaultListView ? readCuratedWishlistIds() : [];
-  const copyMatches = filters.q ? findCuratedWishlistIdsByCopy(filters.q) : [];
-
-  const where = {
-    ...publicLists,
+  const where: Prisma.WishlistWhereInput = {
+    ...visibleLists(viewerId),
+    AND: listMatches(filters, includeOwners),
     ...(curatedIds.length
       ? {
           NOT: {
@@ -97,32 +95,7 @@ export const discoverLists = async (
           },
         }
       : {}),
-    ...(filters.owner
-      ? { owner: { username: filters.owner, emailVerified: true } }
-      : {}),
-    ...(filters.reservable ? { reservationsEnabled: true } : {}),
-    ...(filters.q
-      ? {
-          OR: [
-            {
-              title: {
-                contains: literalSearch(filters.q),
-                mode: "insensitive",
-              },
-            },
-            {
-              description: {
-                contains: literalSearch(filters.q),
-                mode: "insensitive",
-              },
-            },
-            ...(copyMatches.length
-              ? [{ ...curatedListSettings, id: { in: copyMatches } }]
-              : []),
-          ],
-        }
-      : {}),
-  } satisfies Prisma.WishlistWhereInput;
+  };
   const listQuery = prisma.wishlist.findMany({
     where,
     select: discoveryListSelection,
@@ -141,7 +114,7 @@ export const discoverLists = async (
             listQuery,
             prisma.wishlist.findMany({
               where: {
-                ...publicCuratedLists,
+                ...publicCuratedLists(viewerId),
                 id: { in: curatedIds },
               },
               select: discoveryListSelection,
@@ -187,56 +160,14 @@ export const discoverLists = async (
 export const discoverWishes = async (
   query: DiscoveryQuery,
   viewerId: string | null = null,
+  includeOwners = false,
 ) => {
   const filters = parseDiscoveryQuery({ ...query, view: "wishes" });
-  const where = {
+  const where: Prisma.WishWhereInput = {
     ...availableWishes,
-    wishlist: {
-      ...publicLists,
-      ...(filters.owner
-        ? { owner: { username: filters.owner, emailVerified: true } }
-        : {}),
-      ...(filters.reservable ? { reservationsEnabled: true } : {}),
-    },
-    ...(filters.q
-      ? {
-          OR: [
-            {
-              title: {
-                contains: literalSearch(filters.q),
-                mode: "insensitive",
-              },
-            },
-            {
-              description: {
-                contains: literalSearch(filters.q),
-                mode: "insensitive",
-              },
-            },
-            {
-              wishlist: {
-                title: {
-                  contains: literalSearch(filters.q),
-                  mode: "insensitive",
-                },
-              },
-            },
-          ],
-        }
-      : {}),
-    ...(filters.currency ? { currency: filters.currency } : {}),
-    ...(filters.priority
-      ? { priority: { gte: Number(filters.priority) } }
-      : {}),
-    ...(filters.minPrice !== null || filters.maxPrice !== null
-      ? {
-          priceMinor: {
-            ...(filters.minPrice !== null ? { gte: filters.minPrice } : {}),
-            ...(filters.maxPrice !== null ? { lte: filters.maxPrice } : {}),
-          },
-        }
-      : {}),
-  } satisfies Prisma.WishWhereInput;
+    wishlist: visibleLists(viewerId),
+    AND: wishMatches(filters, includeOwners),
+  };
   const wishes = filters.error
     ? []
     : await prisma.wish.findMany({
@@ -294,29 +225,13 @@ export const discoverUsers = async (
   const filters = parseDiscoveryQuery({ ...query, view: "users" });
   const orderedPeople =
     !filters.error && filters.sort === "title"
-      ? await peopleOrderedByName(literalSearch(filters.q), filters.page)
+      ? await peopleOrderedByName(
+          literalSearch(filters.q),
+          filters.page,
+          viewerId,
+        )
       : null;
-  const where = {
-    ...publicOwners,
-    ...(filters.q
-      ? {
-          OR: [
-            {
-              name: {
-                contains: literalSearch(filters.q),
-                mode: "insensitive",
-              },
-            },
-            {
-              username: {
-                contains: literalSearch(filters.q),
-                mode: "insensitive",
-              },
-            },
-          ],
-        }
-      : {}),
-  } satisfies Prisma.UserWhereInput;
+  const where = { ...visibleOwners(viewerId), ...personMatches(filters.q) };
   const users = filters.error
     ? []
     : await prisma.user.findMany({
@@ -337,12 +252,7 @@ export const discoverUsers = async (
             select: {
               ownedLists: { where: publicLists },
               premiumGrants: {
-                where: {
-                  ...premiumGrantEnvironmentWhere(),
-                  revokedAt: null,
-                  startsAt: { lte: new Date() },
-                  expiresAt: { gt: new Date() },
-                },
+                where: activePremiumGrantWhere(),
               },
             },
           },
@@ -364,6 +274,7 @@ export const discoverUsers = async (
     users: sortedUsers.slice(0, pageSize).map(({ id, _count, ...user }) => ({
       ...user,
       isViewer: id === viewerId,
+      reportRef: viewerId ? profileReference(id, user.username) : undefined,
       publicListCount: _count.ownedLists,
       showPremiumBadge: user.showPremiumBadge && _count.premiumGrants > 0,
     })),

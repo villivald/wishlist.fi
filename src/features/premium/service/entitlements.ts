@@ -21,6 +21,16 @@ export const premiumGrantEnvironmentWhere =
     };
   };
 
+// Public profile and People cards use the same eligibility window.
+export const activePremiumGrantWhere = (
+  now = new Date(),
+): Prisma.PremiumGrantWhereInput => ({
+  ...premiumGrantEnvironmentWhere(),
+  revokedAt: null,
+  startsAt: { lte: now },
+  expiresAt: { gt: now },
+});
+
 const queryPremiumAccess = async (
   userId: string,
   db: Prisma.TransactionClient,

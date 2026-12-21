@@ -1,7 +1,22 @@
 import { consumeRateLimit, lockUser } from "@/features/auth/service/security";
-import { publicLists, publicOwners } from "@/features/discovery/service/access";
+import {
+  availableWishes,
+  publicLists,
+  visibleOwner,
+  visibleOwners,
+} from "@/features/discovery/service/access";
+import {
+  listMatches,
+  literalSearch,
+  personMatches,
+  wishMatches,
+  wishOrder,
+} from "@/features/discovery/service/matches";
+import { peopleOrderedByName } from "@/features/discovery/service/people-order";
+import type { DiscoveryFilters } from "@/features/discovery/service/query";
 import { imageSelection } from "@/features/media/types";
-import { premiumGrantEnvironmentWhere } from "@/features/premium/service/entitlements";
+import { profileReference } from "@/features/moderation/profile-reference";
+import { activePremiumGrantWhere } from "@/features/premium/service/entitlements";
 import { readableWishes } from "@/features/wish/service/access";
 import { wishPreviewSelection } from "@/features/wish/service/preview";
 import { readableLists } from "@/features/wishlist/service/access";
@@ -37,7 +52,7 @@ export const setFavorite = async (userId: string, input: unknown) => {
       await lockWishlist(tx, targetId);
       if (
         !(await tx.wishlist.count({
-          where: { id: targetId, ...readableLists(userId) },
+          where: { id: targetId, ...favoriteMatches(userId).lists.wishlist },
         }))
       ) {
         throw new FavoriteError(unavailable);
@@ -61,7 +76,7 @@ export const setFavorite = async (userId: string, input: unknown) => {
       await lockWishlist(tx, parent.wishlistId);
       if (
         !(await tx.wish.count({
-          where: { id: targetId, ...readableWishes(userId, true) },
+          where: { id: targetId, ...favoriteMatches(userId).wishes.wish },
         }))
       ) {
         throw new FavoriteError(unavailable);
@@ -79,7 +94,7 @@ export const setFavorite = async (userId: string, input: unknown) => {
         return;
       }
       const person = await tx.user.findFirst({
-        where: { username: targetId, ...publicOwners },
+        where: { username: targetId, ...visibleOwners(userId) },
         select: { id: true },
       });
       if (!person) throw new FavoriteError(unavailable);
@@ -100,34 +115,78 @@ export const readFavoriteIds = async (
   targetIds: string[],
 ): Promise<string[]> => {
   if (!userId || !targetIds.length) return [];
-  const where = { userId, user: { emailVerified: true } };
+  const where = favoriteMatches(userId);
   if (kind === "list") {
     const rows = await prisma.favoriteList.findMany({
-      where: { ...where, wishlistId: { in: targetIds } },
+      where: { ...where.lists, wishlistId: { in: targetIds } },
       select: { wishlistId: true },
     });
     return rows.map(({ wishlistId }) => wishlistId);
   }
   if (kind === "wish") {
     const rows = await prisma.favoriteWish.findMany({
-      where: { ...where, wishId: { in: targetIds } },
+      where: { ...where.wishes, wishId: { in: targetIds } },
       select: { wishId: true },
     });
     return rows.map(({ wishId }) => wishId);
   }
   const rows = await prisma.favoritePerson.findMany({
-    where: { ...where, person: { username: { in: targetIds } } },
+    where: {
+      ...where.people,
+      person: { ...where.people.person, username: { in: targetIds } },
+    },
     select: { person: { select: { username: true } } },
   });
   return rows.map(({ person }) => person.username);
 };
 
+// Combine search with the original visibility predicate. Both can have
+// their own OR clauses, so spreading one over the other would lose access checks.
+export function favoriteMatches(userId: string, f?: DiscoveryFilters) {
+  const account = { userId, user: { emailVerified: true } };
+  return {
+    lists: {
+      ...account,
+      wishlist: {
+        AND: [
+          visibleOwner(userId),
+          readableLists(userId),
+          ...(f ? [listMatches(f)] : []),
+        ],
+      },
+    },
+    wishes: {
+      ...account,
+      wish: {
+        AND: [
+          { wishlist: visibleOwner(userId) },
+          readableWishes(userId, true),
+          ...(f ? [wishMatches(f)] : []),
+          ...(f?.reservable
+            ? [
+                {
+                  ...availableWishes,
+                  wishlist: { publication: "PUBLISHED" as const },
+                },
+              ]
+            : []),
+        ],
+      },
+    },
+    people: {
+      ...account,
+      person: { ...visibleOwners(userId), ...personMatches(f?.q ?? "") },
+    },
+  };
+}
+
 export const readFavorites = async (
   userId: string,
   query: { view?: string; page?: string } = {},
+  filters?: DiscoveryFilters,
 ) => {
   const { view, page } = parseFavoritesQuery(query);
-  const where = { userId, user: { emailVerified: true } };
+  const matches = favoriteMatches(userId, filters);
   const pagination = {
     orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
     skip: (page - 1) * pageSize,
@@ -137,7 +196,15 @@ export const readFavorites = async (
   if (view === "lists") {
     const rows = await prisma.favoriteList.findMany({
       ...pagination,
-      where: { ...where, wishlist: readableLists(userId) },
+      where: matches.lists,
+      ...(filters?.sort === "title"
+        ? {
+            orderBy: [
+              { wishlist: { title: "asc" as const } },
+              { id: "asc" as const },
+            ],
+          }
+        : {}),
       select: {
         wishlist: {
           select: {
@@ -186,7 +253,10 @@ export const readFavorites = async (
   if (view === "wishes") {
     const rows = await prisma.favoriteWish.findMany({
       ...pagination,
-      where: { ...where, wish: readableWishes(userId, true) },
+      where: matches.wishes,
+      ...(filters && filters.sort !== "newest"
+        ? { orderBy: wishOrder[filters.sort].map((wish) => ({ wish })) }
+        : {}),
       select: {
         wish: {
           select: {
@@ -259,9 +329,17 @@ export const readFavorites = async (
       ),
     };
   }
+  const ordered =
+    filters?.sort === "title"
+      ? await peopleOrderedByName(literalSearch(filters.q), page, userId, true)
+      : undefined;
   const rows = await prisma.favoritePerson.findMany({
     ...pagination,
-    where: { ...where, person: publicOwners },
+    skip: ordered ? 0 : pagination.skip,
+    where: {
+      ...matches.people,
+      ...(ordered ? { personId: { in: ordered.map((p) => p.id) } } : {}),
+    },
     select: {
       person: {
         select: {
@@ -275,12 +353,7 @@ export const readFavorites = async (
             select: {
               ownedLists: { where: publicLists },
               premiumGrants: {
-                where: {
-                  ...premiumGrantEnvironmentWhere(),
-                  revokedAt: null,
-                  startsAt: { lte: new Date() },
-                  expiresAt: { gt: new Date() },
-                },
+                where: activePremiumGrantWhere(),
               },
             },
           },
@@ -288,6 +361,12 @@ export const readFavorites = async (
       },
     },
   });
+  if (ordered) {
+    const positions = new Map(ordered.map(({ id }, index) => [id, index]));
+    rows.sort(
+      (a, b) => positions.get(a.person.id)! - positions.get(b.person.id)!,
+    );
+  }
   return {
     view: "people" as const,
     page,
@@ -299,22 +378,23 @@ export const readFavorites = async (
         publicListCount: _count.ownedLists,
         showPremiumBadge: person.showPremiumBadge && _count.premiumGrants > 0,
         isViewer: id === userId,
+        reportRef: profileReference(id, person.username),
       })),
   };
 };
 
 export const readFavoriteCounts = async (userId: string) => {
-  const where = { userId, user: { emailVerified: true } };
+  const where = favoriteMatches(userId);
   const [lists, wishes, people] = await prisma.$transaction(
     [
       prisma.favoriteList.count({
-        where: { ...where, wishlist: readableLists(userId) },
+        where: where.lists,
       }),
       prisma.favoriteWish.count({
-        where: { ...where, wish: readableWishes(userId, true) },
+        where: where.wishes,
       }),
       prisma.favoritePerson.count({
-        where: { ...where, person: publicOwners },
+        where: where.people,
       }),
     ],
     { isolationLevel: "RepeatableRead" },

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { limitSourceRequest } from "@/features/auth/service/request-limit";
 import { stageImage } from "@/features/media/service/media";
 import { MediaError } from "@/features/media/types";
+import { checkPost } from "@/features/moderation/service/posting";
 import { PremiumError } from "@/features/premium/service/entitlements";
 import {
   cancelInTransaction,
@@ -120,6 +121,7 @@ export const addWish = creationEndpoint(
               !(await canAddOwnerWish(prisma, actor.userId, listId))
             )
               throw new ApiError(404, "not_found");
+            checkPost(data);
             return stageImage(
               actor.userId,
               { kind: "list", listId },

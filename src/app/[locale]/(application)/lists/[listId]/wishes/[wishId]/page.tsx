@@ -27,6 +27,8 @@ import { getAuth } from "@/features/auth/actions/get-auth";
 import { FavoriteButton } from "@/features/favorites/components/favorite-button";
 import { readFavoriteIds } from "@/features/favorites/service/favorites";
 import { MediaImage } from "@/features/media/components/media-image";
+import { PostingRules } from "@/features/moderation/components/posting-rules";
+import { ReportMenu } from "@/features/moderation/components/report-menu";
 import { ReservationControls } from "@/features/reservation/components/reservation-controls";
 import { changeWishState } from "@/features/wish/actions/manage-wish";
 import { WishPriority } from "@/features/wish/components/wish-priority";
@@ -34,7 +36,7 @@ import { readWish } from "@/features/wish/service/wishes";
 import { formatWishPrice } from "@/features/wish/utils/money";
 import { Link } from "@/i18n/navigation";
 import { getText } from "@/i18n/server";
-import { listPath, wishPath } from "@/paths";
+import { listPath, reservationsPath, wishPath } from "@/paths";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getText();
@@ -89,9 +91,13 @@ export default async function WishPage({
   return (
     <section className={styles.page}>
       <DetailNavigation section={section} />
-      <BackLink href={navigationPath(listPath(listId), section)}>
-        {t("Back to")} {wish.wishlist.title}
-      </BackLink>
+      {wish.canOpenList ? (
+        <BackLink href={navigationPath(listPath(listId), section)}>
+          {t("Back to")} {wish.wishlist.title}
+        </BackLink>
+      ) : (
+        <BackLink href={reservationsPath}>{t("My reservations")}</BackLink>
+      )}
 
       {user?.emailVerified &&
         copies &&
@@ -101,6 +107,9 @@ export default async function WishPage({
             {t("Wish copied to {count} lists.", { count: Number(copies) })}
           </SuccessMessage>
         )}
+      {wish.canManage && user && (wish.hidden || wish.fulfilledAt) && (
+        <PostingRules userId={user.id} />
+      )}
       {wish.canManage && confirmation && (
         <SuccessMessage queryKeys={["created", "saved", "moved", "copied"]}>
           {confirmation}
@@ -131,21 +140,31 @@ export default async function WishPage({
               <div className={styles.actions}>
                 {user?.emailVerified && (
                   <>
-                    <FavoriteButton
+                    <ReportMenu
                       kind="wish"
                       targetId={wish.id}
-                      saved={favoriteIds.includes(wish.id)}
                       title={wish.title}
+                      imageId={wish.image?.id}
                     />
-                    <Link
-                      className={styles["secondary-button"]}
-                      href={navigationPath(
-                        `${wishPath(listId, wishId)}/copy`,
-                        section,
-                      )}
-                    >
-                      <Copy size={18} aria-hidden="true" /> {t("Copy wish")}
-                    </Link>
+                    {wish.canInteract && (
+                      <>
+                        <FavoriteButton
+                          kind="wish"
+                          targetId={wish.id}
+                          saved={favoriteIds.includes(wish.id)}
+                          title={wish.title}
+                        />
+                        <Link
+                          className={styles["secondary-button"]}
+                          href={navigationPath(
+                            `${wishPath(listId, wishId)}/copy`,
+                            section,
+                          )}
+                        >
+                          <Copy size={18} aria-hidden="true" /> {t("Copy wish")}
+                        </Link>
+                      </>
+                    )}
                   </>
                 )}
                 {wish.canManage && (

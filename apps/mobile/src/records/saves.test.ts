@@ -46,6 +46,16 @@ function setup() {
   controller.restore();
   return { client, store, start, controller, state: () => state };
 }
+it("keeps an in-flight save and delivers its result to the current language listener", async () => {
+  const { controller, client, store } = setup();
+  const attempt = controller.submit(input);
+  const listener = vi.fn();
+  controller.setListener(listener);
+  await attempt;
+  expect(listener).toHaveBeenCalledWith({ status: "saved", receipt: result });
+  expect(client.change).toHaveBeenCalledTimes(1);
+  expect(store.load()).toBeNull();
+});
 it("checks a lost reply once, ignores double taps and stores no form fields", async () => {
   const { controller, client, state, store } = setup();
   client.change.mockRejectedValueOnce(new Error());

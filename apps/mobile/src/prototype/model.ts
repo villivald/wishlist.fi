@@ -270,6 +270,8 @@ export function navigate(
 }
 export function selectTab(s: Session, tab: Tab, root = false): Session {
   const stacks = { ...s.stacks };
+  const account = stacks[s.tab].indexOf("account");
+  if (account > 0) stacks[s.tab] = stacks[s.tab].slice(0, account);
   if (root || tab === s.tab) stacks[tab] = [tab];
   return { ...s, stacks, tab, notice: null };
 }

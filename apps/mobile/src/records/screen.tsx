@@ -1,49 +1,146 @@
-import { Image } from "expo-image";
+import { Image, type ImageRef } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import { SymbolView } from "expo-symbols";
-import { useState, type ReactNode } from "react";
 import {
-  ActivityIndicator,
-  Alert,
+  useState,
+  useEffect,
+  useRef,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
+import {
+  AccessibilityInfo,
   Linking,
   Pressable,
   ScrollView,
   Text,
   View,
-  useColorScheme,
   useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Locale } from "@/i18n/config";
-import { createText } from "@/i18n/text";
+import { Byline, PublicProfile } from "./discovery";
+import { Pagination } from "./pagination";
+import { Collection, CollectionHeader } from "./collection";
 import { formatWishPrice } from "@/features/wish/utils/money";
+import type { TabRead } from "./tab-read";
+import { TabTransition, useTabContent } from "../tab-transition";
 import { useRecords } from "./use-records";
 import { covers } from "../prototype/themes";
-import { Button, Label, Row, logos, palettes, styles } from "../prototype/ui";
-import { Picture, type Reader } from "./artwork";
-import type { Content, Destination } from "./load";
+import {
+  FocusContext,
+  Button,
+  Label,
+  Panel,
+  Toggle,
+  Notice,
+  Row,
+  logos,
+  palettes,
+  styles,
+  useControls,
+} from "../prototype/ui";
+import { Picture, type PictureSize, type Reader } from "./artwork";
+import type { Content, Destination, ListRow } from "./load";
 import type { Navigation } from "./navigation";
 
 import type { OwnerMode } from "../auth/api";
+import type { SendBlock } from "../auth/blocked-accounts";
+import { ReportMenu, type SendReport } from "./report-menu";
 import { ShareRecord } from "./share";
-import type { Change } from "./changes";
+import { Card, Grid } from "../cards";
+import { spokenWishInfo } from "../prototype/library";
 import type { EditorTarget } from "./editor";
 type Props = {
+  tabRead?: TabRead;
+  logo?: ImageRef | null;
   ownerMode?: OwnerMode;
   origin: string;
   edit?: (target: EditorTarget) => void;
-  submit?: (input: Change) => void;
+
   disabled?: boolean;
   target: Destination;
-  nav: Pick<Navigation, "open" | "back" | "account" | "paginate">;
+  nav: Navigation;
   controller: Reader;
   locale: Locale;
+  report?: SendReport;
+  block?: SendBlock;
   username?: string;
+  accountAvatar?: ReactNode;
+  unverified?: boolean;
 };
 type Wish = Extract<Content, { kind: "list" }>["collection"]["items"][number];
 type List = Extract<Content, { kind: "list" }>["list"];
 
+// Keep short reads silent. Slow reads occupy the same space as the incoming
+// cards, without exposing old results or moving the controls above them.
+export function LoadingRecords({ target }: { target?: Destination }) {
+  const [slow, show] = useState(false);
+  const { c, t } = useControls();
+  const { width, fontScale } = useWindowDimensions();
+  const label = t.locale === "fi" ? "Ladataan…" : "Loading…";
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      show(true);
+      AccessibilityInfo.announceForAccessibility(label);
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [label]);
+  if (!slow) return null;
+  const collection = target?.kind === "browse" || target?.kind === "favorites";
+  const tile = collection && target.view !== "people";
+  const wide = tile || width / fontScale < 290;
+  const fill = { backgroundColor: c.tray, borderRadius: 8 };
+  const row = (
+    <View
+      style={[
+        styles.panel,
+        !wide && styles.split,
+        {
+          padding: 11,
+          backgroundColor: c.surface,
+          borderColor: c.border,
+          width: tile && width / fontScale >= 335 ? "48%" : "100%",
+        },
+      ]}
+    >
+      <View
+        style={[
+          tile ? styles.hero : styles.thumb,
+          tile && target.view !== "wishes" && { aspectRatio: 4 / 3 },
+          fill,
+        ]}
+      />
+      <View style={wide ? { gap: 6 } : styles.copy}>
+        <View style={[fill, { width: "80%", height: 20 }]} />
+        <View style={[fill, { width: "55%", height: 14 }]} />
+      </View>
+    </View>
+  );
+  return (
+    <View
+      accessible
+      accessibilityLabel={label}
+      accessibilityState={{ busy: true }}
+    >
+      <View accessibilityElementsHidden style={{ gap: 14 }}>
+        {tile ? (
+          <Grid>
+            {row}
+            {row}
+          </Grid>
+        ) : (
+          row
+        )}
+        <Label kind="note">{label}</Label>
+      </View>
+    </View>
+  );
+}
+
 export function RecordsScreen({
+  tabRead,
+  logo,
   ownerMode,
   origin,
   target,
@@ -51,27 +148,55 @@ export function RecordsScreen({
   nav,
   locale,
   username,
+  report,
+  block,
+  accountAvatar,
+  unverified,
   edit,
-  submit,
   disabled,
 }: Props) {
-  const { result, refresh } = useRecords(controller, target);
+  const { result, refresh, counts, pendingOwnRows } = useRecords(
+    controller,
+    target,
+    locale,
+    tabRead,
+  );
+  useTabContent(result !== undefined);
   const [linkFailed, setLinkFailed] = useState(false);
-  const theme = useColorScheme() === "dark" ? "dark" : "light";
-  const c = palettes[theme];
+  const { c, t } = useControls();
+  const theme = c.paper === palettes.dark.paper ? "dark" : "light";
+  // Use the existing window insets on the first layout. A newly mounted
+  // native safe area can otherwise clamp a restored offset before applying
+  // the top inset, leaving the last row partly behind the tab bar.
+  const insets = useSafeAreaInsets();
+  const [initialTarget] = useState(target);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const currentPage =
+    target.kind === "favorites" || target.kind === "browse"
+      ? target.page
+      : undefined;
+  const previousPage = useRef(currentPage);
+  useEffect(() => {
+    // A direct jump can replace a full page with another full page before
+    // iOS has had a chance to reset the scroll position.
+    if (previousPage.current !== currentPage)
+      scroll.current?.scrollTo({ y: 0, animated: false });
+    previousPage.current = currentPage;
+  }, [currentPage]);
+  const [initialOffset] = useState(() => {
+    const y = nav.offsets.get(target);
+    return y ? { x: 0, y } : undefined;
+  });
+
+  const restored = useRef(false);
+  const focus = useRef<ComponentRef<typeof Pressable>>(null);
+  const [originControl] = useState(() => nav.origins.get(target));
   const { width, fontScale, height } = useWindowDimensions();
   const inline = fontScale > 1.55 || height < 600;
   const compact = width < 360 || fontScale > 1.3;
-  const t = createText(locale);
   const tr = (en: string, fi: string) => (locale === "fi" ? fi : en);
-  const heading = (title: string) => (
-    <Text
-      accessibilityRole="header"
-      style={[styles.heading, { fontSize: 34, lineHeight: 40, color: c.ink }]}
-    >
-      {title}
-    </Text>
-  );
+  const accessLabel = unverified ? t("Verify email") : t("Sign in");
+  const heading = (title: string) => <Label kind="heading">{title}</Label>;
   const note = (text: string) => (
     <Text style={[styles.text, styles.note, { color: c.muted }]}>{text}</Text>
   );
@@ -98,121 +223,58 @@ export function RecordsScreen({
       </Text>
     </Pressable>
   );
-  function row(
-    id: string,
-    title: string,
-    picture: ReactNode,
-    info: ReactNode,
-    onPress: () => void,
-  ) {
-    return (
-      <Pressable
-        testID={`record-${id}`}
-        key={id}
-        accessibilityRole="button"
-        onPress={onPress}
-        style={({ pressed }) => ({
-          backgroundColor: pressed ? c.tray : c.surface,
-          borderWidth: 1,
-          borderColor: c.border,
-          borderRadius: 22,
-          padding: 13,
-          gap: 14,
-          flexDirection: compact ? "column" : "row",
-          alignItems: compact ? "flex-start" : "center",
-          minHeight: 70,
-        })}
-      >
-        {picture}
-        <View
-          style={{
-            flex: compact ? undefined : 1,
-            gap: 5,
-            width: compact ? "100%" : undefined,
-          }}
-        >
-          <Text style={[styles.title, { color: c.ink }]}>{title}</Text>
-          {info}
-        </View>
-        {!compact && (
-          <SymbolView name="chevron.right" size={15} tintColor={c.muted} />
-        )}
-      </Pressable>
-    );
-  }
-  function access(
-    list: Pick<List, "access" | "availableWishCount" | "reservationsEnabled">,
-  ) {
-    const label = {
+  function access(list: Pick<List, "access">) {
+    return {
       PUBLIC: t("Public"),
       PRIVATE: tr("Invited people", "Kutsutut"),
       HIDDEN: t("Hidden"),
     }[list.access];
-    const available = tr(
-      `${list.availableWishCount} available`,
-      `Vapaana ${list.availableWishCount}`,
-    );
-    return note(
-      `${label} · ${list.reservationsEnabled ? available : tr("Reservations off", "Varaukset pois käytöstä")}`,
-    );
   }
   function status(state: Wish["reservation"]["state"]) {
-    const label = {
+    return {
       available: tr("Available", "Vapaana"),
       disabled: tr("Cannot be reserved", "Ei varattavissa"),
       reserved: t("Reserved"),
       mine: t("Reserved by you"),
       group: t("Group reservation"),
     }[state];
-    return (
-      <View
-        style={{
-          alignSelf: "flex-start",
-          paddingHorizontal: 10,
-          paddingVertical: 4,
-          backgroundColor:
-            c.tones[state === "available" ? 2 : state === "disabled" ? 1 : 0],
-          borderRadius: 10,
-        }}
-      >
-        <Text style={[styles.text, styles.note, styles.bold, { color: c.ink }]}>
-          {label}
-        </Text>
-      </View>
-    );
   }
   function price(wish: Pick<Wish, "priceMinor" | "currency" | "priority">) {
-    const details = [
+    return [
+      wish.priority && `★ ${wish.priority}/5`,
       wish.priceMinor !== null
         ? formatWishPrice(wish.priceMinor, wish.currency, t)
         : null,
-      wish.priority ? `${t("Priority")} ${wish.priority}/5` : null,
     ]
       .filter(Boolean)
       .join(" · ");
-    return details ? note(details) : null;
   }
-  function state(wish: Wish) {
-    return (
-      <View style={styles.row}>
-        {status(wish.reservation.state)}
-        {wish.management?.hidden && note(t("Hidden"))}
-        {wish.management?.fulfilled && note(t("Fulfilled"))}
-      </View>
-    );
+  function meta(wish: Wish) {
+    return [
+      wish.management?.fulfilled && t("Fulfilled"),
+      wish.management?.hidden && t("Hidden"),
+      price(wish),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
-  function picture(source: Wish["image"], large = false) {
+  function picture(source: Wish["image"], size: PictureSize = "thumbnail") {
     return source ? (
       <Picture
         key={source.id}
         source={source}
-        large={large}
+        size={size}
         controller={controller}
       />
     ) : null;
   }
-  function page(data: Exclude<Content, { kind: "wish" }>) {
-    const { page, totalPages, hasNextPage, items } = data.collection;
+  function page(
+    data: Exclude<
+      Content,
+      { kind: "wish" | "collection" | "person" | "picks" | "owners" | "count" }
+    >,
+  ) {
+    const { page, totalPages, items } = data.collection;
     if (!items.length && page > 1)
       return (
         <>
@@ -233,167 +295,216 @@ export function RecordsScreen({
         );
       if (data.kind === "lists")
         return (
-          <View
-            style={{
-              backgroundColor: c.tones[0],
-              borderRadius: 22,
-              overflow: "hidden",
-            }}
-          >
-            <Image
-              source={covers.classic}
-              contentFit="cover"
-              style={{ width: "100%", height: 156 }}
-            />
-            <View style={{ padding: 20, gap: 8 }}>
-              <Text style={[styles.title, { color: c.ink }]}>
-                {tr("Your first list", "Ensimmäinen listasi")}
-              </Text>
-              {body(
-                ownerMode === "create"
-                  ? tr(
-                      "Name your private list, then add a wish.",
-                      "Nimeä yksityinen listasi ja lisää toive.",
-                    )
-                  : tr(
-                      "Choose a name and who can see it. Then add your first wish.",
-                      "Valitse nimi ja näkyvyys. Lisää sitten ensimmäinen toiveesi.",
-                    ),
-              )}
-            </View>
-          </View>
+          <Panel tone={0}>
+            <Label>
+              {ownerMode
+                ? tr(
+                    "Name your private list, then add a wish.",
+                    "Nimeä yksityinen listasi ja lisää toive.",
+                  )
+                : tr(
+                    "Start with a list for a special day or everyday ideas.",
+                    "Luo lista juhlapäivää tai arjen ideoita varten.",
+                  )}
+            </Label>
+          </Panel>
+        );
+      if (data.kind === "reservations")
+        return (
+          <Panel>
+            <Label kind="title">
+              {tr("No reservations yet", "Ei vielä varauksia")}
+            </Label>
+            {!ownerMode && (
+              <Button
+                label={t("Browse wishlists")}
+                onPress={() => nav.select("browse", true)}
+              />
+            )}
+          </Panel>
         );
       return body(
-        data.kind === "reservations"
-          ? tr("No active reservations.", "Ei voimassa olevia varauksia.")
+        data.list?.canManage && edit
+          ? tr(
+              "Add your first wish above. A title is enough.",
+              "Lisää ensimmäinen toiveesi yllä. Pelkkä nimi riittää.",
+            )
           : t("No wishes yet"),
       );
     }
-    if (page === 1 && !hasNextPage) return null;
     return (
-      <View style={styles.row}>
-        {page > 1 &&
-          action(tr("Previous", "Edellinen"), () => nav.paginate(page - 1))}
-        {note(`${page} / ${totalPages}`)}
-        {hasNextPage &&
-          action(tr("Next", "Seuraava"), () => nav.paginate(page + 1))}
-      </View>
+      <Pagination
+        key={page}
+        page={page}
+        totalPages={totalPages}
+        go={(number) => nav.paginate(number)}
+      />
     );
   }
   function reservationAction() {
-    if (ownerMode) return null;
-    if (!result || typeof result === "string" || result.kind !== "wish")
+    if (ownerMode || typeof result !== "object" || result.kind !== "wish")
       return null;
     const { wish } = result;
-    const { reservation } = wish;
-    const ids = { listId: wish.wishlist.id, wishId: wish.id };
-    if (!submit)
-      return reservation.state === "available" ? (
-        <Button
-          kind="primary"
-          label={tr("Sign in to reserve", "Kirjaudu sisään varataksesi")}
-          onPress={nav.account}
-        />
-      ) : null;
-    if (reservation.state === "available")
+    if (wish.reservation.state === "mine" || wish.reservation.state === "group")
       return (
         <Button
           kind="primary"
-          icon="gift"
-          label={tr("Reserve wish", "Varaa toive")}
-          disabled={disabled}
-          testID="reserve-wish"
-          onPress={() => submit({ kind: "reserve", ...ids })}
+          label={t("View my reservations")}
+          onPress={() => nav.select("reservations", true)}
         />
       );
-    if (reservation.state !== "mine") return null;
-    return (
+    if (wish.reservation.state !== "available") return null;
+    return username ? (
       <Button
-        kind="danger"
-        label={t("Cancel reservation")}
+        kind="primary"
+        label={tr("Reserve wish", "Varaa toive")}
         disabled={disabled}
-        testID="cancel-reservation"
+        testID="reserve-wish"
         onPress={() =>
-          Alert.alert(
-            tr("Cancel reservation?", "Perutaanko varaus?"),
-            wish.title,
-            [
-              { text: tr("Keep reservation", "Pidä varaus"), style: "cancel" },
-              {
-                text: t("Cancel reservation"),
-                style: "destructive",
-                onPress: () =>
-                  submit({
-                    kind: "cancel",
-                    ...ids,
-                    reservationId: reservation.reservationId,
-                  }),
-              },
-            ],
-          )
+          nav.open({
+            kind: "review",
+            action: "reserve",
+            wishId: wish.id,
+            listId: wish.wishlist.id,
+          })
         }
+      />
+    ) : (
+      <Button
+        kind="primary"
+        label={
+          unverified
+            ? tr("Verify email to reserve", "Vahvista sähköposti varataksesi")
+            : tr("Sign in to reserve", "Kirjaudu sisään varataksesi")
+        }
+        onPress={nav.account}
       />
     );
   }
   const reservation = reservationAction();
+  function listCards(items: readonly ListRow[]) {
+    return items.map((list, index) => {
+      if ("hidden" in list)
+        return (
+          <Panel key={`hidden-${index}`}>
+            <Label kind="title">{t("Hidden list")}</Label>
+            <Label kind="note">
+              {tr(
+                "You’re a member. The owner has hidden this list for now.",
+                "Olet jäsen. Omistaja on piilottanut listan toistaiseksi.",
+              )}
+            </Label>
+          </Panel>
+        );
+      const shared = "isOwner" in list && !list.isOwner;
+      const role = shared
+        ? [
+            list.ownerUsername && `@${list.ownerUsername}`,
+            list.canManage ? t("Admin") : t("Member"),
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : t("Your list");
+      const count = list.availableWishCount;
+      return (
+        <Card
+          id={list.id}
+          key={list.id}
+          name={list.title}
+          info={[
+            `${role} · ${access(list)}`,
+            list.reservationsEnabled &&
+              tr(`${count} available`, `Vapaana ${count}`),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          source={covers[list.theme]}
+          media={picture(list.image)}
+          onPress={() => nav.open({ kind: "list", listId: list.id, page: 1 })}
+        />
+      );
+    });
+  }
   function content(data: Content) {
     switch (data.kind) {
-      case "lists":
+      case "person":
+        return (
+          <PublicProfile
+            profile={data.profile}
+            report={report}
+            block={block}
+            refresh={refresh}
+            controller={controller}
+            nav={nav}
+          />
+        );
+      case "collection":
+        return (
+          (target.kind === "browse" || target.kind === "favorites") && (
+            <Collection
+              data={data.collection}
+              {...{ target, controller, nav, price }}
+            />
+          )
+        );
+      case "lists": {
+        const { items, page: current, hasNextPage } = data.collection;
         return (
           <>
-            <Row>
-              <View style={{ flexShrink: 1 }}>{heading(t("My lists"))}</View>
-              {edit && (
-                <Button
-                  label={t("Create list")}
-                  kind="primary"
-                  icon="plus"
-                  compact
-                  testID="create-list"
-                  onPress={() => edit({ kind: "list" })}
-                />
-              )}
-            </Row>
-            {data.collection.items.map((list) =>
-              row(
-                list.id,
-                list.title,
-                picture(list.image ?? list.previewImages[0]) ?? (
-                  <Image
-                    source={covers[list.theme]}
-                    style={{ width: 82, height: 82, borderRadius: 16 }}
-                  />
-                ),
-                <>
-                  {list.ownerUsername && note(`@${list.ownerUsername}`)}
-                  {access(list)}
-                </>,
-                () => nav.open({ kind: "list", listId: list.id, page: 1 }),
-              ),
-            )}
+            {listCards(items)}
             {page(data)}
+            {target.kind === "lists" &&
+              target.shared &&
+              current === 1 &&
+              !hasNextPage &&
+              items.every((list) => "isOwner" in list && list.isOwner) &&
+              note(tr("No shared lists yet.", "Ei vielä jaettuja listoja."))}
           </>
         );
+      }
       case "reservations":
         return (
           <>
-            {heading(t("My reservations"))}
-            {data.collection.items.map(({ id, wishlist, wish, groupEnabled }) =>
-              row(
-                id,
-                wish.title,
-                picture(wish.image),
-                <>
-                  {note(wishlist.title)}
-                  {price(wish)}
-                  {status(groupEnabled ? "group" : "mine")}
-                </>,
-                () =>
-                  nav.open({
-                    kind: "wish",
-                    listId: wishlist.id,
-                    wishId: wish.id,
-                  }),
+            {data.collection.items.map(
+              ({ id, wishlist, wish, groupEnabled }) => (
+                <Panel key={id}>
+                  {groupEnabled && (
+                    <Label kind="bold">{t("Group reservation")}</Label>
+                  )}
+                  <Card
+                    id={id}
+                    name={wish.title}
+                    media={picture(wish.image)}
+                    info={[wishlist.title, price(wish)]
+                      .filter(Boolean)
+                      .join("\n")}
+                    onPress={() =>
+                      nav.open({
+                        kind: "wish",
+                        listId: wishlist.id,
+                        wishId: wish.id,
+                      })
+                    }
+                  />
+                  {!ownerMode && !groupEnabled && (
+                    <Button
+                      kind="danger"
+                      label={t("Cancel reservation")}
+                      spokenLabel={`${t("Cancel reservation")}, ${wish.title}`}
+                      disabled={disabled}
+                      testID={`release-${id}`}
+                      onPress={() =>
+                        nav.open({
+                          kind: "review",
+                          action: "cancel",
+                          reservationId: id,
+                          listId: wishlist.id,
+                          wishId: wish.id,
+                        })
+                      }
+                    />
+                  )}
+                </Panel>
               ),
             )}
             {page(data)}
@@ -401,22 +512,35 @@ export function RecordsScreen({
         );
       case "list": {
         const { list } = data;
+        const mine = username && username === list.ownerUsername;
+        const publicView =
+          list.access === "PUBLIC" &&
+          !ownerMode &&
+          (!list.canManage || (target.kind === "list" && !!target.from));
+        const cover = picture(list.image) ?? (
+          <Image
+            source={covers[list.theme]}
+            style={styles.thumb}
+            accessible={false}
+          />
+        );
         return (
           <>
-            {list.image ? (
-              picture(list.image, true)
+            {report ? (
+              <Row>
+                <View style={styles.copy}>{heading(list.title)}</View>
+                <ReportMenu
+                  send={report}
+                  refresh={refresh}
+                  kind="list"
+                  targetId={list.id}
+                  title={list.title}
+                  imageId={list.image?.id}
+                />
+              </Row>
             ) : (
-              <Image
-                source={covers[list.theme]}
-                style={{ width: "100%", height: 124, borderRadius: 18 }}
-              />
+              heading(list.title)
             )}
-            <View style={{ gap: 6 }}>
-              {heading(list.title)}
-              {list.ownerUsername && note(`@${list.ownerUsername}`)}
-              {access(list)}
-            </View>
-            {list.description && body(list.description)}
             {list.canManage && edit && (!ownerMode || list.canAddOwnerWish) && (
               <Button
                 kind="primary"
@@ -426,77 +550,182 @@ export function RecordsScreen({
                 onPress={() => edit({ kind: "wish", listId: list.id })}
               />
             )}
-            {!ownerMode && (
+            {publicView ? (
+              <>
+                {list.curated ? (
+                  <Label kind="bold">
+                    {tr("Picked by Wishlist", "Wishlistin valinnat")}
+                  </Label>
+                ) : list.owner ? (
+                  <Byline
+                    owner={list.owner}
+                    controller={controller}
+                    nav={nav}
+                  />
+                ) : null}
+                {list.description && body(list.description)}
+                {note(
+                  list.reservationsEnabled
+                    ? tr(
+                        `${list.availableWishCount} available`,
+                        `Vapaana ${list.availableWishCount}`,
+                      )
+                    : tr("Reservations off", "Varaukset pois"),
+                )}
+              </>
+            ) : (
+              <>
+                <View style={compact ? { gap: 8 } : styles.split}>
+                  {cover}
+                  <View style={compact ? { gap: 5 } : styles.copy}>
+                    <Label kind="bold">
+                      {mine
+                        ? t("Your list")
+                        : list.ownerUsername
+                          ? `@${list.ownerUsername}`
+                          : "Wishlist"}
+                    </Label>
+                    {note(
+                      `${access(list)} · ${list.reservationsEnabled && list.access !== "HIDDEN" ? t("Reservations enabled") : tr("Reservations off", "Varaukset pois")}`,
+                    )}
+                  </View>
+                </View>
+                {list.description && body(list.description)}
+              </>
+            )}
+            {!ownerMode && !publicView && (
               <ShareRecord
                 origin={origin}
                 locale={locale}
                 target={{ kind: "list", listId: list.id, page: 1 }}
               />
             )}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-              {data.collection.items.map((wish) => (
-                <Pressable
+            {!!data.collection.items.length && (
+              <Label kind="title">
+                {publicView ? t("Wishes") : t("Current wishes")}
+              </Label>
+            )}
+            <Grid>
+              {data.collection.items.map((wish, index) => (
+                <Card
+                  tile
+                  id={wish.id}
                   key={wish.id}
-                  testID={`record-${wish.id}`}
-                  accessibilityRole="button"
-                  onPress={() =>
-                    nav.open({ kind: "wish", listId: list.id, wishId: wish.id })
+                  name={wish.title}
+                  tone={index}
+                  info={meta(wish)}
+                  media={picture(wish.image, "wishTile")}
+                  status={
+                    wish.reservation.state === "available" ||
+                    wish.reservation.state === "disabled"
+                      ? undefined
+                      : status(wish.reservation.state)
                   }
-                  style={({ pressed }) => ({
-                    width: compact ? "100%" : "48%",
-                    gap: 8,
-                    backgroundColor: pressed ? c.tray : c.surface,
-                    borderWidth: 1,
-                    borderColor: c.border,
-                    borderRadius: 18,
-                    overflow: "hidden",
-                  })}
-                >
-                  {wish.image ? (
-                    <Picture
-                      key={wish.image.id}
-                      source={wish.image}
-                      square
-                      controller={controller}
-                    />
-                  ) : (
-                    <View
-                      style={{
-                        width: "100%",
-                        aspectRatio: 1,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: c.tones[1],
-                      }}
-                    >
-                      <SymbolView name="gift" size={48} tintColor={c.ink} />
-                    </View>
-                  )}
-                  <View
-                    style={{ gap: 6, paddingHorizontal: 10, paddingBottom: 12 }}
-                  >
-                    <Label kind="title">{wish.title}</Label>
-                    {price(wish)}
-                    {state(wish)}
-                  </View>
-                </Pressable>
+                  onPress={() =>
+                    nav.open({
+                      kind: "wish",
+                      listId: list.id,
+                      wishId: wish.id,
+                      from: target.kind === "list" ? target.from : undefined,
+                    })
+                  }
+                />
               ))}
-            </View>
+            </Grid>
             {page(data)}
+            {publicView && (
+              <ShareRecord
+                origin={origin}
+                locale={locale}
+                target={{ kind: "list", listId: list.id, page: 1 }}
+              />
+            )}
           </>
         );
       }
       case "wish": {
         const { wish } = data;
-        const productUrl = wish.externalUrl;
+        const { reservation: booking, externalUrl: productUrl } = wish;
+        const mine = booking.state === "mine" || booking.state === "group";
+        const info = meta(wish);
         return (
           <>
-            {picture(wish.image, true)}
-            {heading(wish.title)}
-            {price(wish)}
-            {state(wish)}
+            {report ? (
+              <Row>
+                <View style={styles.copy}>{heading(wish.title)}</View>
+                <ReportMenu
+                  send={report}
+                  refresh={refresh}
+                  kind="wish"
+                  targetId={wish.id}
+                  title={wish.title}
+                  imageId={wish.image?.id}
+                />
+              </Row>
+            ) : (
+              heading(wish.title)
+            )}
+            {mine && <Notice>{status(booking.state)}</Notice>}
+            {picture(wish.image, "wish")}
+            <Row>
+              {!!info && (
+                <Label kind="bold" spokenLabel={spokenWishInfo(info, tr)}>
+                  {info}
+                </Label>
+              )}
+              {!mine && note(status(booking.state))}
+            </Row>
             {wish.description && body(wish.description)}
-            {!ownerMode && (
+            {data.wishOnly ? (
+              note(wish.wishlist.title)
+            ) : (
+              <Row>
+                <Button
+                  compact
+                  kind="plain"
+                  icon="list.bullet"
+                  label={wish.wishlist.title}
+                  spokenLabel={tr(
+                    `Open list · ${wish.wishlist.title}`,
+                    `Avaa lista · ${wish.wishlist.title}`,
+                  )}
+                  onPress={() =>
+                    nav.open({
+                      kind: "list",
+                      listId: wish.wishlist.id,
+                      page: 1,
+                      from: target.kind === "wish" ? target.from : undefined,
+                    })
+                  }
+                />
+                {wish.owner && (
+                  <Byline
+                    compact
+                    owner={wish.owner}
+                    nav={nav}
+                    controller={controller}
+                  />
+                )}
+              </Row>
+            )}
+            {productUrl && (
+              <Button
+                icon="link"
+                label={`${tr("View product", "Katso tuote")} · ${new URL(productUrl).host}`}
+                onPress={() => {
+                  setLinkFailed(false);
+                  void Linking.openURL(productUrl).catch(() =>
+                    setLinkFailed(true),
+                  );
+                }}
+              />
+            )}
+            {linkFailed && (
+              <Label kind="error">
+                {tr("Couldn’t open the link.", "Linkkiä ei voitu avata.")}
+              </Label>
+            )}
+            {!ownerMode && !data.wishOnly && (
               <ShareRecord
                 origin={origin}
                 locale={locale}
@@ -507,96 +736,79 @@ export function RecordsScreen({
                 }}
               />
             )}
-            {productUrl &&
-              action(
-                tr("Open product page", "Avaa tuotesivu"),
-                () => {
-                  setLinkFailed(false);
-                  void Linking.openURL(productUrl).catch(() =>
-                    setLinkFailed(true),
-                  );
-                },
-                true,
-              )}
-            {linkFailed && (
-              <Text
-                accessibilityRole="alert"
-                style={[styles.text, { color: c.danger }]}
-              >
-                {tr("Couldn’t open the link.", "Linkkiä ei voitu avata.")}
-              </Text>
-            )}
-            {action(
-              tr(
-                `Open list · ${wish.wishlist.title}`,
-                `Avaa lista · ${wish.wishlist.title}`,
-              ),
-              () =>
-                nav.open({ kind: "list", listId: wish.wishlist.id, page: 1 }),
+            {!ownerMode && booking.state === "mine" && (
+              <>
+                <Button
+                  label={tr("Who sees what?", "Mitä muut näkevät?")}
+                  onPress={() =>
+                    nav.open({
+                      kind: "review",
+                      action: "privacy",
+                      reservationId: booking.reservationId,
+                      listId: wish.wishlist.id,
+                      wishId: wish.id,
+                    })
+                  }
+                />
+                <Button
+                  kind="danger"
+                  label={t("Cancel reservation")}
+                  disabled={disabled}
+                  testID="cancel-reservation"
+                  onPress={() =>
+                    nav.open({
+                      kind: "review",
+                      action: "cancel",
+                      reservationId: booking.reservationId,
+                      listId: wish.wishlist.id,
+                      wishId: wish.id,
+                    })
+                  }
+                />
+              </>
             )}
           </>
         );
       }
     }
   }
-  return (
-    <SafeAreaView
-      edges={["top", "left", "right"]}
-      style={{ flex: 1, backgroundColor: c.paper }}
-    >
-      <StatusBar style={theme === "dark" ? "light" : "dark"} />
-      <View
-        style={[
-          styles.header,
-          { paddingTop: 5, paddingRight: __DEV__ ? 64 : 16 },
-        ]}
-      >
-        {nav.back ? (
-          action(tr("Back", "Takaisin"), nav.back)
-        ) : (
-          <Image
-            source={logos[theme]}
-            accessible
-            accessibilityLabel="Wishlist"
-            style={{ width: 146, height: 34 }}
-            contentFit="contain"
-          />
-        )}
-        <Row>
-          <Button
-            icon="person.crop.circle"
-            label={username ? t("Account") : t("Sign in")}
-            kind="plain"
-            iconOnly
-            onPress={nav.account}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tr("Refresh", "Päivitä")}
-            onPress={refresh}
-            style={({ pressed }) => ({
-              padding: 10,
-              minWidth: 44,
-              minHeight: 44,
-              opacity: pressed ? 0.6 : 1,
-            })}
+  const results = (
+    <>
+      {(target.kind === "browse" || target.kind === "favorites") &&
+      (target.q?.length ?? 0) > 120 ? null : pendingOwnRows ? (
+        <>
+          {listCards(pendingOwnRows)}
+          <LoadingRecords target={target} />
+        </>
+      ) : !result ? (
+        <LoadingRecords target={target} />
+      ) : typeof result === "string" ? (
+        <>
+          <Text
+            accessibilityRole="alert"
+            style={[styles.text, styles.body, { color: c.ink }]}
           >
-            <SymbolView name="arrow.clockwise" size={24} tintColor={c.ink} />
-          </Pressable>
-        </Row>
-      </View>
-      <ScrollView
-        contentContainerStyle={{
-          paddingHorizontal: 18,
-          paddingTop: 8,
-          paddingBottom: 24,
-          alignSelf: "center",
-          width: "100%",
-          maxWidth: 570,
-          gap: 14,
-        }}
-      >
-        <View style={styles.row}>
+            {result === "missing"
+              ? tr(
+                  "This item is no longer available to you.",
+                  "Tämä kohde ei ole enää saatavillasi.",
+                )
+              : tr(
+                  "Couldn’t load your data. Check your connection.",
+                  "Tietojen lataus ei onnistunut. Tarkista verkkoyhteys.",
+                )}
+          </Text>
+          {action(t("Try again"), refresh)}
+          {!username &&
+            result === "missing" &&
+            action(accessLabel, nav.account)}
+        </>
+      ) : (
+        content(result)
+      )}
+      {inline && reservation}
+      {(result || !!pendingOwnRows?.length) && (!nav.back || ownerMode) && (
+        <Row>
           {!nav.back && username && note(`@${username}`)}
           {note(
             ownerMode === "create"
@@ -605,43 +817,185 @@ export function RecordsScreen({
                 ? tr("Read only", "Vain luku")
                 : tr("Test data", "Testitiedot"),
           )}
-        </View>
-        {!result ? (
-          <ActivityIndicator
-            accessibilityLabel={tr("Loading", "Ladataan")}
-            color={c.ink}
-          />
-        ) : typeof result === "string" ? (
-          <>
-            <Text
-              accessibilityRole="alert"
-              style={[styles.text, styles.body, { color: c.ink }]}
-            >
-              {result === "missing"
-                ? tr(
-                    "This item is no longer available to you.",
-                    "Tämä kohde ei ole enää saatavillasi.",
-                  )
-                : tr(
-                    "Couldn’t load your data. Check your connection.",
-                    "Tietojen lataus ei onnistunut. Tarkista verkkoyhteys.",
-                  )}
-            </Text>
-            {action(t("Try again"), refresh)}
-            {!username &&
-              result === "missing" &&
-              action(t("Sign in"), nav.account)}
-          </>
-        ) : (
-          content(result)
-        )}
-        {inline && reservation}
-      </ScrollView>
-      {!inline && reservation && (
-        <View style={[styles.action, { borderColor: c.border }]}>
-          {reservation}
-        </View>
+        </Row>
       )}
-    </SafeAreaView>
+    </>
+  );
+  return (
+    <FocusContext.Provider
+      value={{
+        origin: originControl,
+        target: focus,
+        remember: (id) => nav.origins.set(target, id),
+      }}
+    >
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: c.paper,
+          paddingTop: insets.top,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+          paddingBottom: username ? 0 : insets.bottom,
+        }}
+      >
+        <StatusBar style={theme === "dark" ? "light" : "dark"} />
+        <View style={styles.header}>
+          {nav.back ? (
+            <Button
+              navigation
+              compact
+              kind="plain"
+              icon="chevron.left"
+              label={tr("Back", "Takaisin")}
+              onPress={nav.back}
+            />
+          ) : (
+            <Pressable
+              style={{ minHeight: 44, justifyContent: "center" }}
+              accessibilityRole="button"
+              accessibilityLabel={`Wishlist · ${t("Welcome")}`}
+              onPress={nav.home}
+            >
+              <Image
+                source={logo ?? logos[theme]}
+                accessible={false}
+                style={{
+                  width: width < 360 ? 104 : 121,
+                  // Match the exact SVG canvas even on the first native frame.
+                  aspectRatio: 720 / 130,
+                }}
+                contentFit="cover"
+              />
+            </Pressable>
+          )}
+          <Row>
+            <Button
+              navigation
+              compact
+              label={username ? t("Account") : accessLabel}
+              leading={accountAvatar}
+              onPress={nav.account}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tr("Refresh", "Päivitä")}
+              onPress={() => {
+                restored.current = false;
+                refresh();
+              }}
+              style={({ pressed }) => ({
+                padding: 10,
+                minWidth: 44,
+                minHeight: 44,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <SymbolView name="arrow.clockwise" size={24} tintColor={c.ink} />
+            </Pressable>
+          </Row>
+        </View>
+        <ScrollView
+          ref={scroll}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
+          key={
+            initialOffset &&
+            (target !== initialTarget || typeof result === "object")
+              ? "restored"
+              : "top"
+          }
+          contentOffset={
+            target === initialTarget && typeof result === "object"
+              ? initialOffset
+              : undefined
+          }
+          scrollEventThrottle={100}
+          onScroll={(event) => {
+            if (typeof result === "object")
+              nav.offsets.set(
+                target,
+                Math.max(0, event.nativeEvent.contentOffset.y),
+              );
+          }}
+          onContentSizeChange={() => {
+            if (!restored.current && typeof result === "object") {
+              restored.current = true;
+              if (originControl) {
+                void AccessibilityInfo.isScreenReaderEnabled().then(
+                  (enabled) => {
+                    if (enabled && focus.current)
+                      AccessibilityInfo.sendAccessibilityEvent(
+                        focus.current,
+                        "focus",
+                      );
+                  },
+                );
+              }
+            }
+          }}
+          contentContainerStyle={styles.content}
+        >
+          {target.kind === "lists" && (
+            <>
+              <Row>
+                <View style={{ flexShrink: 1 }}>{heading(t("My lists"))}</View>
+                {edit && (
+                  <Button
+                    label={t("Create list")}
+                    compact
+                    kind="primary"
+                    icon="plus"
+                    testID="create-list"
+                    onPress={() => edit({ kind: "list" })}
+                  />
+                )}
+              </Row>
+              {!ownerMode && (
+                <Toggle
+                  label={tr(
+                    "Show lists shared with me",
+                    "Näytä minulle jaetut listat",
+                  )}
+                  value={!!target.shared}
+                  onChange={nav.shared}
+                />
+              )}
+            </>
+          )}
+          {target.kind === "reservations" && heading(t("My reservations"))}
+          {(target.kind === "browse" || target.kind === "favorites") && (
+            <CollectionHeader
+              counts={counts}
+              controller={controller}
+              target={target}
+              nav={nav}
+              data={
+                typeof result === "object" && result.kind === "collection"
+                  ? result.collection
+                  : undefined
+              }
+            />
+          )}
+          {target.kind === "browse" || target.kind === "favorites" ? (
+            <TabTransition
+              tab={target.view}
+              enabled={(target.q?.length ?? 0) <= 120}
+              loaded={result !== undefined}
+            >
+              {results}
+            </TabTransition>
+          ) : (
+            results
+          )}
+        </ScrollView>
+        {!inline && reservation && (
+          <View style={[styles.action, { borderColor: c.border }]}>
+            {reservation}
+          </View>
+        )}
+      </View>
+    </FocusContext.Provider>
   );
 }

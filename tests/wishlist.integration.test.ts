@@ -53,6 +53,58 @@ afterAll(async () => {
 });
 
 describe("wishlist management and authorization", () => {
+  it("checks existing profile content before it becomes discoverable", async () => {
+    const owner = "e2e-owner";
+    await prisma.user.update({
+      where: { id: owner },
+      data: { description: "Tapan sinut" },
+    });
+    await expect(createWishlist(owner, input)).rejects.toMatchObject({
+      code: "text_rejected",
+    });
+    const draft = await createWishlist(owner, {
+      ...input,
+      publication: "DRAFT",
+    });
+    await expect(
+      setWishlistPublication(owner, draft.id, "PUBLISHED"),
+    ).rejects.toMatchObject({ code: "text_rejected" });
+  });
+  it("checks edits and existing wishes before publishing, while allowing withdrawal", async () => {
+    const owner = "e2e-owner";
+    const list = await createWishlist(owner, input);
+    await expect(
+      updateWishlist(owner, list.id, {
+        ...input,
+        description: "I will kill you",
+      }),
+    ).rejects.toMatchObject({ code: "text_rejected" });
+    await prisma.wish.create({
+      data: {
+        title: "Old entry",
+        wishlistId: list.id,
+        externalUrl: "https://bit.ly/offer",
+      },
+    });
+    await prisma.user.update({
+      where: { id: owner },
+      data: { postingRulesAcceptedAt: null, postingRulesVersion: null },
+    });
+    await setWishlistPublication(owner, list.id, "DRAFT");
+    await expect(
+      setWishlistPublication(owner, list.id, "PUBLISHED"),
+    ).rejects.toMatchObject({ code: "rules_required" });
+    await prisma.user.update({
+      where: { id: owner },
+      data: { postingRulesAcceptedAt: new Date(), postingRulesVersion: 1 },
+    });
+    await expect(
+      setWishlistPublication(owner, list.id, "PUBLISHED"),
+    ).rejects.toMatchObject({ code: "link_rejected" });
+    expect(
+      await prisma.wishlist.findUnique({ where: { id: list.id } }),
+    ).toMatchObject({ description: input.description, publication: "DRAFT" });
+  });
   it("requires an authorized reservation review even for a direct hide submission", async () => {
     const list = await createWishlist("e2e-owner", {
       ...input,
@@ -396,6 +448,7 @@ describe("wishlist management and authorization", () => {
       publication: "PUBLISHED",
       visibility: "PUBLIC",
       canManage: false,
+      canInteract: true,
       owner: { username: "e2e-owner" },
     });
 

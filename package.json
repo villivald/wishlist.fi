@@ -8,6 +8,7 @@
   "scripts": {
     "ios": "npm run ios --workspace apps/mobile",
     "mobile:api": "tsx scripts/mobile-api.ts",
+    "mobile:admin": "tsx scripts/mobile-api.ts --admin",
     "mobile:phone": "tsx scripts/mobile-phone.ts",
     "mobile:start": "npm run start --workspace apps/mobile",
     "mobile:check": "npm run check --workspace apps/mobile",

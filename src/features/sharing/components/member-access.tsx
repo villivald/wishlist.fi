@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { ActionForm } from "@/components/form/action-form";
 import styles from "@/components/shell.module.css";
+import { BlockButton } from "@/features/moderation/components/block-button";
 import { useText } from "@/i18n/use-text";
 import {
   deleteMembership,
@@ -54,6 +55,15 @@ export function MemberAccess({
               <span className={sharingStyles["self-marker"]}>{t("You")}</span>
             )}
           </h3>
+          {!self && (
+            <BlockButton
+              target={{
+                kind: "membership",
+                targetId: member.id,
+                username: name,
+              }}
+            />
+          )}
           <p className={styles.muted}>
             {owner ? t("Owner · Admin") : admin ? t("Admin") : t("Member")}
           </p>
@@ -135,7 +145,7 @@ export function MemberAccess({
                     )}
               </label>
             </ActionForm>
-            {viewerId === ownerId && admin && (
+            {viewerId === ownerId && admin && member.canTransfer && (
               <details className={sharingStyles.transfer}>
                 <summary>{t("Transfer ownership")}</summary>
                 <ActionForm

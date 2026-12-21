@@ -3,7 +3,16 @@ import { emailSchema } from "@/features/auth/service/schemas";
 import { consumeRateLimit, lockUser } from "@/features/auth/service/security";
 import { publicOwners } from "@/features/discovery/service/access";
 import { imageSelection } from "@/features/media/types";
-import { readableLists } from "@/features/wishlist/service/access";
+import {
+  addressStopped,
+  contactableBy,
+  contactStopped,
+  transferCandidates,
+} from "@/features/moderation/service/contact";
+import {
+  commitmentLists,
+  readableLists,
+} from "@/features/wishlist/service/access";
 import { lockWishlist } from "@/features/wishlist/service/lock";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import type { Prisma } from "@/generated/prisma/client";
@@ -50,7 +59,13 @@ const activePeople = (
 const accessibleWish = (userId: string): Prisma.WishWhereInput => ({
   hidden: false,
   fulfilledAt: null,
-  wishlist: { ...readableLists(userId), publication: "PUBLISHED" },
+  OR: [
+    { wishlist: { ...readableLists(userId), publication: "PUBLISHED" } },
+    {
+      wishlist: { ...commitmentLists(userId), publication: "PUBLISHED" },
+      reservations: { some: participantReservation(userId) },
+    },
+  ],
 });
 // Group mutations share the account-deletion gate, then acquire user locks in
 // stable order before the parent list. No foreign-key write can race deletion.
@@ -104,7 +119,13 @@ const lockedGroup = async (
         select: {
           id: true,
           wishlistId: true,
-          wishlist: { select: { visibility: true, reservationsEnabled: true } },
+          wishlist: {
+            select: {
+              visibility: true,
+              ownerId: true,
+              reservationsEnabled: true,
+            },
+          },
         },
       },
     },
@@ -136,9 +157,10 @@ const availableGroupRecipients = (
   userId: string,
   reservationId: string,
   listId: string,
-  visibility: string,
+  list: { visibility: string; ownerId: string | null },
 ): Prisma.UserWhereInput => ({
-  ...eligibleGroupPeople(listId, visibility),
+  ...eligibleGroupPeople(listId, list),
+  ...contactableBy(userId),
   id: { not: userId },
   reservationParticipants: { none: { reservationId } },
 });
@@ -172,7 +194,11 @@ export const searchGroupPeople = async (
             select: {
               wishlistId: true,
               wishlist: {
-                select: { visibility: true, reservationsEnabled: true },
+                select: {
+                  visibility: true,
+                  ownerId: true,
+                  reservationsEnabled: true,
+                },
               },
             },
           },
@@ -185,7 +211,7 @@ export const searchGroupPeople = async (
             userId,
             reservationId,
             group.wish.wishlistId,
-            group.wish.wishlist.visibility,
+            group.wish.wishlist,
           ),
           OR: [
             { username: { contains: query.data, mode: "insensitive" } },
@@ -269,16 +295,18 @@ export const inviteToReservation = async (
           await tx.reservationParticipant.delete({
             where: { id: existing.id },
           });
+        const suppressed = await addressStopped(tx, inviteEmail, userId);
         const invitation = await tx.reservationParticipant.create({
           data: {
             reservationId,
             inviteEmail,
+            ...(suppressed && { status: "DECLINED", emailProcessedAt: now }),
             inviterId: userId,
             expiresAt: new Date(now.getTime() + invitationLifetime),
           },
           select: { id: true },
         });
-        return invitation.id;
+        return suppressed ? undefined : invitation.id;
       },
     );
     await publishBackgroundEvents(backgroundEvents.groupEmailInvitation, [id]);
@@ -297,10 +325,8 @@ export const inviteToReservation = async (
       const person = await tx.user.findFirst({
         where: {
           id: recipient,
-          ...eligibleGroupPeople(
-            group.wish.wishlistId,
-            group.wish.wishlist.visibility,
-          ),
+          ...contactableBy(userId),
+          ...eligibleGroupPeople(group.wish.wishlistId, group.wish.wishlist),
         },
         select: { id: true },
       });
@@ -445,7 +471,11 @@ export const transferReservation = (
         reservation: { wish: accessibleWish(targetId) },
       },
     });
-    if (!group.groupEnabled || !successor)
+    if (
+      !group.groupEnabled ||
+      !successor ||
+      (await contactStopped(tx, userId, targetId))
+    )
       throw new ReservationError(unavailable);
     await tx.reservationParticipant.update({
       where: { id: successor.id },
@@ -515,6 +545,7 @@ export const readReservationGroup = async (
                 select: {
                   title: true,
                   visibility: true,
+                  ownerId: true,
                   reservationsEnabled: true,
                 },
               },
@@ -591,7 +622,7 @@ export const readReservationGroup = async (
                     userId,
                     reservationId,
                     group.wish.wishlistId,
-                    group.wish.wishlist.visibility,
+                    group.wish.wishlist,
                   ),
                 },
               },
@@ -601,11 +632,26 @@ export const readReservationGroup = async (
             })
           : [];
       return {
+        transferable: organizer
+          ? await transferCandidates(
+              tx,
+              userId,
+              accepted.map((p) => p.user!.id),
+            )
+          : [],
         favorites: favorites.map(({ person }) => person),
         id: group.id,
-        wish: group.wish,
+        wish: {
+          ...group.wish,
+          wishlist: {
+            title: group.wish.wishlist.title,
+            visibility: group.wish.wishlist.visibility,
+            reservationsEnabled: group.wish.wishlist.reservationsEnabled,
+          },
+        },
         organizer,
         pending,
+        invitationId: pending ? own?.id : undefined,
         size: accepted.length + 1,
         occupied,
         // Pending recipients see only the inviter, never the accepted roster.
@@ -649,6 +695,21 @@ export const readReservationGroup = async (
   );
 };
 
+export const visibleGroupInvitations = async (
+  tx: Prisma.TransactionClient,
+  userId: string,
+) => {
+  const invitee = await readGroupInvitee(tx, userId);
+  return {
+    ...pendingGroupInvitation(userId, invitee),
+    reservation: {
+      endedAt: null,
+      groupEnabled: true,
+      wish: accessibleWish(userId),
+    },
+  } satisfies Prisma.ReservationParticipantWhereInput;
+};
+
 export const readGroupInvitations = async (
   userId: string,
   requestedPage = 1,
@@ -659,15 +720,7 @@ export const readGroupInvitations = async (
       : 1;
   return prisma.$transaction(
     async (tx) => {
-      const invitee = await readGroupInvitee(tx, userId);
-      const where = {
-        ...pendingGroupInvitation(userId, invitee),
-        reservation: {
-          endedAt: null,
-          groupEnabled: true,
-          wish: accessibleWish(userId),
-        },
-      } satisfies Prisma.ReservationParticipantWhereInput;
+      const where = await visibleGroupInvitations(tx, userId);
       const rows = await tx.reservationParticipant.findMany({
         where,
         select: {

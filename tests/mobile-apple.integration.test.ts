@@ -192,6 +192,18 @@ it("requires explicit password linking on the original active device and rotates
     await expect(
       finishAppleSignIn({ identity, request, encryptedGrant }),
     ).rejects.toThrow(AppleAuthError);
+    // A native sheet may return before expiry, but the network exchange can finish later.
+    const expiring = (await startAppleRequest("en", { sessionId, password }))!;
+    const claimed = await claimAppleRequest(expiring.state, sessionId);
+    await expect(
+      finishAppleSignIn({
+        identity,
+        request: { ...claimed, expiresAt: new Date(0) },
+        encryptedGrant,
+      }),
+    ).rejects.toThrow(AppleAuthError);
+    expect((await validateSession(original, "MOBILE")).user?.id).toBe(id);
+    expect(await appleAction(id)).toBe("connect");
     const flow = (await startAppleRequest("en", { sessionId, password }))!;
     await expect(claimAppleRequest(flow.state, null)).rejects.toThrow();
     await expect(claimAppleRequest(flow.state, first.id)).rejects.toThrow();

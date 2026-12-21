@@ -1,6 +1,5 @@
 "use server";
 
-import { z } from "zod";
 import {
   type ActionState,
   toActionState,
@@ -9,7 +8,7 @@ import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect"
 import { changePassword } from "@/features/auth/service/accounts";
 import { authActionError } from "@/features/auth/service/action-error";
 import { limitAuthRequest } from "@/features/auth/service/request-limit";
-import { newPasswordSchema } from "@/features/auth/service/schemas";
+import { changePasswordSchema } from "@/features/auth/service/schemas";
 import { setSessionCookie } from "@/features/auth/utils/session-cookie";
 
 export const passwordChange = async (_state: ActionState, data: FormData) => {
@@ -18,9 +17,7 @@ export const passwordChange = async (_state: ActionState, data: FormData) => {
   try {
     await limitAuthRequest("password-change", user.id, 5);
 
-    const input = newPasswordSchema
-      .safeExtend({ currentPassword: z.string().min(1).max(128) })
-      .parse(Object.fromEntries(data));
+    const input = changePasswordSchema.parse(Object.fromEntries(data));
     const result = await changePassword(
       user.id,
       input.currentPassword,

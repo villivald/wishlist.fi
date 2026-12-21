@@ -1,5 +1,5 @@
 import { useRecords } from "./use-records";
-import { useState } from "react";
+import { useImperativeHandle, useState, type Ref } from "react";
 import {
   Alert,
   Keyboard,
@@ -62,6 +62,7 @@ function ParentTitle({
 }
 
 export function Editor({
+  cancelRef,
   privateOnly,
   target,
   active,
@@ -69,6 +70,7 @@ export function Editor({
   close,
   submit,
 }: {
+  cancelRef: Ref<() => void>;
   privateOnly: boolean;
   target: EditorTarget;
   active: boolean;
@@ -124,6 +126,7 @@ export function Editor({
       ],
     );
   }
+  useImperativeHandle(cancelRef, () => cancel);
   const errors = {
     externalUrl: tr(
       "Enter a full HTTP or HTTPS link without login details.",
