@@ -9,6 +9,7 @@ import { GET as collections } from "@/app/api/v1/collections/route";
 import { POST as exchange } from "@/app/api/v1/google/exchange/route";
 import { GET as google } from "@/app/api/v1/google/route";
 import { POST as start } from "@/app/api/v1/google/start/route";
+import { POST as leave } from "@/app/api/v1/library/leave/route";
 import { GET as library } from "@/app/api/v1/library/route";
 import { GET as list } from "@/app/api/v1/lists/[listId]/route";
 import { DELETE as cancel } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/[reservationId]/route";
@@ -160,6 +161,7 @@ async function closedRoutes(token: string, creation = false) {
       }),
     ),
     library(request(token)),
+    leave(post()),
     profile(request(token)),
     saveProfile(post()),
     report(post()),

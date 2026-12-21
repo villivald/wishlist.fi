@@ -397,6 +397,10 @@ export function deviceSession(
       authorizedRequest(signal, (key) => api.postingRules(accept, key, signal)),
     blocks: (after: string | undefined, signal: AbortSignal) =>
       authorizedRequest(signal, (key) => api.blocks(after, key, signal)),
+    leaveList: (
+      input: Parameters<typeof api.leaveList>[0],
+      signal: AbortSignal,
+    ) => authorizedRequest(signal, (key) => api.leaveList(input, key, signal)),
     changeBlock: (
       input: Parameters<typeof api.changeBlock>[0],
       signal: AbortSignal,

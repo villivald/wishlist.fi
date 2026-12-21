@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { GET as collections } from "@/app/api/v1/collections/route";
+import { POST as leave } from "@/app/api/v1/library/leave/route";
 import { GET as library } from "@/app/api/v1/library/route";
 import { GET as list } from "@/app/api/v1/lists/[listId]/route";
 import { GET as wish } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/route";
@@ -276,6 +277,192 @@ it("limits profile and joined lists to the verified caller and masks hidden memb
     await prisma.wishlist.delete({ where: { id: secret.id } });
   }
 });
+const expanded = (token?: string) => {
+  const view = request(token);
+  view.headers.set("X-Wishlist-Membership", "1");
+  return view;
+};
+const depart = (token: string | undefined, input: unknown) =>
+  leave(
+    new Request("https://localhost/api/v1/library/leave", {
+      method: "POST",
+      headers: {
+        ...(token && { authorization: `Bearer ${token}` }),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    }),
+  );
+
+it("limits leaving to the exact reviewed membership, including across hiding and rejoining", async () => {
+  const membershipId = randomUUID();
+  const adminId = randomUUID();
+  const ownerId = randomUUID();
+  const { id } = await prisma.wishlist.create({
+    data: {
+      title: "Not for hidden cards",
+      ownerId: owner.id,
+      publication: "DRAFT",
+      memberships: {
+        create: [
+          { id: ownerId, userId: owner.id, role: "ADMIN" },
+          { id: membershipId, userId: member.id },
+          { id: adminId, userId: admin.id, role: "ADMIN" },
+        ],
+      },
+    },
+  });
+  const where = { id };
+  const page = context({ listId: id });
+  const input = {
+    membershipId,
+    confirmed: true,
+    access: "HIDDEN",
+    canManage: false,
+  };
+  try {
+    const rows = (await ok(await library(expanded(member.token)))).items;
+    expect(rows).toContainEqual({ hidden: true, membershipId });
+    expect(JSON.stringify(rows)).not.toContain(id);
+    expect((await list(expanded(member.token), page)).status).toBe(404);
+    expect(await ok(await list(expanded(admin.token), page))).toMatchObject({
+      membershipId: adminId,
+      canManage: true,
+    });
+    expect(
+      await ok(await list(expanded(owner.token), page)),
+    ).not.toHaveProperty("membershipId");
+    expect(await ok(await list(request(admin.token), page))).not.toHaveProperty(
+      "membershipId",
+    );
+    for (const token of [undefined, web])
+      expect((await depart(token, input)).status).toBe(401);
+    expect((await depart(unverified.token, input)).status).toBe(403);
+    for (const invalid of [
+      { confirmed: false },
+      { confirmed: undefined },
+      { listId: id },
+    ])
+      expect(
+        (await depart(member.token, { ...input, ...invalid })).status,
+      ).toBe(400);
+    expect((await depart(admin.token, input)).status).toBe(404);
+    expect(
+      (
+        await depart(owner.token, {
+          ...input,
+          membershipId: ownerId,
+          canManage: true,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await depart(admin.token, { ...input, membershipId: adminId })).status,
+    ).toBe(409);
+    await prisma.wishlist.update({ where, data: { publication: "PUBLISHED" } });
+    expect(await ok(await list(expanded(member.token), page))).toMatchObject({
+      membershipId,
+      canManage: false,
+    });
+    expect(
+      await ok(await list(expanded(other.token), page)),
+    ).not.toHaveProperty("membershipId");
+    expect((await depart(member.token, input)).status).toBe(409);
+    await prisma.wishlist.update({ where, data: { publication: "DRAFT" } });
+    expect((await depart(member.token, input)).status).toBe(204);
+    const replacement = await prisma.membership.create({
+      data: { wishlistId: id, userId: member.id },
+    });
+    expect((await depart(member.token, input)).status).toBe(404);
+    const pending = await prisma.invitation.create({
+      data: {
+        wishlistId: id,
+        inviterId: admin.id,
+        email: "guest@example.test",
+        role: "MEMBER",
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    expect(
+      (
+        await depart(admin.token, {
+          ...input,
+          membershipId: adminId,
+          canManage: true,
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (await prisma.invitation.findUniqueOrThrow({ where: { id: pending.id } }))
+        .revokedAt,
+    ).not.toBeNull();
+    expect(
+      (await prisma.membership.findMany({ where: { wishlistId: id } }))
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual([ownerId, replacement.id].sort());
+  } finally {
+    await prisma.wishlist.delete({ where });
+  }
+});
+
+it.each(["PUBLIC", "PRIVATE"] as const)(
+  "preserves only independent access and reservations after leaving a %s list",
+  async (visibility) => {
+    const membershipId = randomUUID();
+    const reservationId = randomUUID();
+    const { id } = await prisma.wishlist.create({
+      data: {
+        title: "Leaving",
+        ownerId: owner.id,
+        visibility,
+        memberships: {
+          create: [
+            { userId: owner.id, role: "ADMIN" },
+            { userId: member.id, id: membershipId },
+          ],
+        },
+        wishes: {
+          create: {
+            title: "Coffee",
+            authorId: owner.id,
+            reservations: { create: { id: reservationId, userId: member.id } },
+          },
+        },
+      },
+    });
+    try {
+      const input = {
+        membershipId,
+        confirmed: true,
+        access: visibility,
+        canManage: false,
+      };
+      const responses = await Promise.all([
+        depart(member.token, input),
+        depart(member.token, input),
+      ]);
+      const [success, duplicate] = responses
+        .map((response) => response.status)
+        .sort();
+      expect(success).toBe(204);
+      expect([404, 409]).toContain(duplicate);
+      const booking = await prisma.reservation.findUniqueOrThrow({
+        where: { id: reservationId },
+      });
+      expect(!!booking.endedAt).toBe(visibility === "PRIVATE");
+      const detail = await list(
+        expanded(member.token),
+        context({ listId: id }),
+      );
+      expect(detail.status).toBe(visibility === "PRIVATE" ? 404 : 200);
+      expect(await detail.json()).not.toHaveProperty("membershipId");
+    } finally {
+      await prisma.wishlist.delete({ where: { id } });
+    }
+  },
+);
+
 const collection = async (query: string) =>
   ok(await collections(request(other.token, `?source=${query}`)));
 it("allows only public discovery before verification and rejects invalid credentials", async () => {

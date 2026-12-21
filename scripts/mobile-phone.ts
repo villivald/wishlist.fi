@@ -33,6 +33,7 @@ const routes = new Set([
   "POST /api/v1/preferences",
   "POST /api/v1/reports",
   "POST /api/v1/blocks",
+  "POST /api/v1/library/leave",
   "DELETE /api/v1/session",
   "POST /api/v1/registration",
   "POST /api/v1/verification",
@@ -108,6 +109,9 @@ const server = createServer(
         headers: {
           ...(headers["x-wishlist-reports"] === "1" && {
             "x-wishlist-reports": "1",
+          }),
+          ...(headers["x-wishlist-membership"] === "1" && {
+            "x-wishlist-membership": "1",
           }),
           ...(headers["x-wishlist-profile"] === "2" && {
             "x-wishlist-profile": "2",

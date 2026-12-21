@@ -9,7 +9,11 @@ import {
 } from "@/features/moderation/blocks";
 import { reportInput, type ReportInput } from "@/features/moderation/report";
 import type { Locale } from "@/i18n/config";
-import { profileSettings } from "@/mobile-api/v1/records";
+import {
+  profileSettings,
+  leaveRequest,
+  type LeaveRequest,
+} from "@/mobile-api/v1/records";
 import { MAX_IMAGE_BYTES } from "@/features/media/types";
 import { receipt, suggestionRequest } from "@/mobile-api/v1/changes";
 import {
@@ -161,6 +165,13 @@ export function createApi(
         ...(!owner &&
           token &&
           path.startsWith("people?") && { "X-Wishlist-Reports": "1" }),
+        ...(!owner &&
+          token &&
+          method === "GET" &&
+          (path.startsWith("library?") ||
+            /^lists\/[\w-]+(?:\?|$)/.test(path)) && {
+            "X-Wishlist-Membership": "1",
+          }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(key ? { "Idempotency-Key": operationKey.parse(key) } : {}),
         ...(body && !(body instanceof FormData)
@@ -293,6 +304,16 @@ export function createApi(
         token,
       );
       return blockedPage.parse(await response.json());
+    },
+    async leaveList(input: LeaveRequest, token: string, signal: AbortSignal) {
+      const response = await send(
+        "library/leave",
+        "POST",
+        signal,
+        token,
+        leaveRequest.parse(input),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
     },
     async changeBlock(input: BlockChange, token: string, signal: AbortSignal) {
       const response = await send(

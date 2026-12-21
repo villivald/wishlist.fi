@@ -130,6 +130,16 @@ describe.each([
         api.profile(token, signal),
         api.saveEmailLanguage("fi", token, signal),
         api.blocks(undefined, token, signal),
+        api.leaveList(
+          {
+            membershipId: "row",
+            access: "PRIVATE",
+            canManage: false,
+            confirmed: true,
+          },
+          token,
+          signal,
+        ),
         api.changeBlock({ action: "unblock", id: "row" }, token, signal),
         api.report(
           { kind: "list", targetId: "list-1", reason: "spam", note: "" },
@@ -261,6 +271,18 @@ it.each([testWebsite, liveWebsite])(
       ],
     ]);
     transport.mockClear();
+    await expect(
+      api.leaveList(
+        {
+          membershipId: "row",
+          access: "PRIVATE",
+          canManage: false,
+          confirmed: true,
+        },
+        token,
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: "unavailable" });
     const blocked: Change[] = [
       { kind: "list", input: { ...input, access: "PUBLIC" } },
       { kind: "list", input: { ...input, access: "HIDDEN" } },

@@ -14,6 +14,7 @@ import { listAccess } from "@/features/wishlist/list-access";
 import {
   readMyWishlists,
   readWishlist,
+  readWishlistWithMembership,
 } from "@/features/wishlist/service/lists";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import { readWishCounts } from "@/features/wishlist/service/wish-counts";
@@ -103,6 +104,10 @@ export const lists = ownerEndpoint(async ({ user }, request) => {
   return json(listsPage.parse({ ...paging, items }));
 }, "page");
 
+const includeMembership = (request: Request) =>
+  mobileAccess().mode === "test" &&
+  request.headers.get("X-Wishlist-Membership") === "1";
+
 // Isolate the expanded test views from the installed Owner API contract.
 export const library = endpoint(async (request) => {
   const { user } = await deviceSession(request);
@@ -111,9 +116,10 @@ export const library = endpoint(async (request) => {
     page(request),
     true,
   );
+  const expanded = includeMembership(request);
   const items = lists.map((list) =>
     list.title === null
-      ? { hidden: true }
+      ? { hidden: true, ...(expanded && { membershipId: list.membership.id }) }
       : { ...card(list, list.availableWishCount), isOwner: list.isOwner },
   );
   return json(libraryPage.parse({ ...paging, items }));
@@ -198,13 +204,15 @@ export const list = viewingEndpoint(
   async (user, request, { params }: Context<"listId">) => {
     const discovery = discoveryRequest(request);
     const listId = id((await params).listId);
-    const details = await readWishlist(listId, user);
-    if (!details) throw missing();
+    const view = await readWishlistWithMembership(listId, user);
+    if (!view) throw missing();
+    const { details, membershipId } = view;
     const counts = await readWishCounts(user, [listId]);
     const response = json(
       listDetails.parse({
         ...card(details, counts.get(listId)?.availableWishCount ?? 0),
         description: details.description,
+        ...(membershipId && includeMembership(request) && { membershipId }),
         ...(discovery && (await attribution(details, discovery))),
       }),
     );

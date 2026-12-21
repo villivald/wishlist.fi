@@ -36,7 +36,7 @@ export const listsPage = pageResponse(
 );
 export const libraryPage = pageResponse(
   z.union([
-    z.strictObject({ hidden: z.literal(true) }),
+    z.strictObject({ hidden: z.literal(true), membershipId: id.optional() }),
     listCard.extend({ isOwner: z.boolean() }),
   ]),
 );
@@ -60,7 +60,15 @@ const attribution = {
   owner: byline.nullable().optional(),
   curated: z.boolean().optional(),
 };
+export const leaveRequest = z.strictObject({
+  membershipId: id,
+  access: listAccessSchema,
+  canManage: z.boolean(),
+  confirmed: z.literal(true),
+});
+export type LeaveRequest = z.infer<typeof leaveRequest>;
 export const listDetails = listCard.extend({
+  membershipId: id.optional(),
   ...attribution,
   description: z.string().max(2000).nullable(),
 });

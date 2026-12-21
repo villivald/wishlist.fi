@@ -47,6 +47,7 @@ import type { Navigation } from "./navigation";
 import type { OwnerMode } from "../auth/api";
 import type { SendBlock } from "../auth/blocked-accounts";
 import { ReportMenu, type SendReport } from "./report-menu";
+import { LeaveList, type LeaveAction } from "./leave-list";
 import { ShareRecord } from "./share";
 import { Card, Grid } from "../cards";
 import { spokenWishInfo } from "../prototype/library";
@@ -65,6 +66,7 @@ type Props = {
   locale: Locale;
   report?: SendReport;
   block?: SendBlock;
+  leave?: LeaveAction;
   username?: string;
   accountAvatar?: ReactNode;
   unverified?: boolean;
@@ -150,6 +152,7 @@ export function RecordsScreen({
   username,
   report,
   block,
+  leave,
   accountAvatar,
   unverified,
   edit,
@@ -386,7 +389,7 @@ export function RecordsScreen({
     return items.map((list, index) => {
       if ("hidden" in list)
         return (
-          <Panel key={`hidden-${index}`}>
+          <Panel key={list.membershipId ?? `hidden-${index}`}>
             <Label kind="title">{t("Hidden list")}</Label>
             <Label kind="note">
               {tr(
@@ -394,6 +397,15 @@ export function RecordsScreen({
                 "Olet jäsen. Omistaja on piilottanut listan toistaiseksi.",
               )}
             </Label>
+            {leave && list.membershipId && (
+              <LeaveList
+                leave={leave}
+                membershipId={list.membershipId}
+                access="HIDDEN"
+                canManage={false}
+                title={t("Hidden list")}
+              />
+            )}
           </Panel>
         );
       const shared = "isOwner" in list && !list.isOwner;
@@ -638,6 +650,15 @@ export function RecordsScreen({
                 origin={origin}
                 locale={locale}
                 target={{ kind: "list", listId: list.id, page: 1 }}
+              />
+            )}
+            {leave && list.membershipId && (
+              <LeaveList
+                leave={leave}
+                membershipId={list.membershipId}
+                access={list.access}
+                canManage={list.canManage}
+                title={list.title}
               />
             )}
           </>

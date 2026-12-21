@@ -60,6 +60,7 @@ function setup() {
     postingRules: vi.fn(),
     blocks: vi.fn(),
     changeBlock: vi.fn(),
+    leaveList: vi.fn(),
     profile: vi.fn(),
     saveProfile: vi.fn(),
     saveEmailLanguage: vi.fn(),
@@ -713,6 +714,47 @@ describe("signed-in record reads", () => {
     ).rejects.toThrow();
     await vi.waitFor(() => expect(current().status).toBe("signedOut"));
     expect(store.clear).toHaveBeenCalledOnce();
+  });
+  it("accepts only the hidden flag and own membership reference on a hidden card", async () => {
+    const row = { hidden: true, membershipId: "member-1" };
+    const page = (item: unknown) =>
+      Response.json({
+        items: [item],
+        page: 1,
+        totalPages: 1,
+        hasNextPage: false,
+      });
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page(row))
+      .mockResolvedValueOnce(page({ ...row, title: "Hidden" }))
+      .mockRejectedValueOnce(new Error("lost reply"));
+    const api = createApi(origin, transport);
+    const signal = new AbortController().signal;
+    const shared = { ...target, shared: true };
+    expect(await api.records(shared, token, signal)).toMatchObject({
+      collection: { items: [row] },
+    });
+    expect(
+      new Headers(transport.mock.calls[0][1]?.headers).get(
+        "X-Wishlist-Membership",
+      ),
+    ).toBe("1");
+    await expect(api.records(shared, token, signal)).rejects.toThrow();
+    const input = {
+      membershipId: row.membershipId,
+      access: "HIDDEN",
+      canManage: false,
+      confirmed: true,
+    } as const;
+    await expect(api.leaveList(input, token, signal)).rejects.toThrow(
+      "lost reply",
+    );
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(transport).toHaveBeenLastCalledWith(
+      origin + "/api/v1/library/leave",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(input) }),
+    );
   });
   it("sends the same device authorization for private images and JSON", async () => {
     const page = { items: [], page: 1, totalPages: 1, hasNextPage: false };

@@ -47,7 +47,13 @@ const listFields = {
   reservationsEnabled: true,
 } satisfies Prisma.WishlistSelect;
 
-export const readWishlist = async (id: string, userId: string | null) => {
+export const readWishlist = async (id: string, userId: string | null) =>
+  (await readWishlistWithMembership(id, userId))?.details ?? null;
+
+export const readWishlistWithMembership = async (
+  id: string,
+  userId: string | null,
+) => {
   if (!wishlistIdSchema.safeParse(id).success) {
     return null;
   }
@@ -61,10 +67,9 @@ export const readWishlist = async (id: string, userId: string | null) => {
       memberships: {
         where: {
           userId: userId ?? "",
-          role: "ADMIN",
           user: { emailVerified: true },
         },
-        select: { role: true },
+        select: { id: true, role: true },
       },
     },
   });
@@ -74,14 +79,17 @@ export const readWishlist = async (id: string, userId: string | null) => {
   }
 
   const { memberships, ownerId, owner, ...details } = list;
-  const canManage = memberships.length > 0;
+  const canManage = memberships[0]?.role === "ADMIN";
 
   return {
-    ...details,
-    owner: owner && { username: owner.username },
-    canInteract: canInteractWithOwner(owner),
-    canManage,
-    ...(canManage ? { ownerId } : {}),
+    membershipId: userId && ownerId !== userId ? memberships[0]?.id : undefined,
+    details: {
+      ...details,
+      owner: owner && { username: owner.username },
+      canInteract: canInteractWithOwner(owner),
+      canManage,
+      ...(canManage ? { ownerId } : {}),
+    },
   };
 };
 

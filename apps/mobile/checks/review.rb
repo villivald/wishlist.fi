@@ -16,12 +16,12 @@ abort "Install #{bundle} on the simulator first." unless system(
 Dir.mktmpdir('wishlist-review') do |dir|
   Dir.chdir(dir) do
     session_test = { 'fresh-preferences' => 'testFreshPreferences', 'home' => 'testHome', 'tab-photos' => 'testTabPhotos', 'account-transitions' => 'testAccountTransitions', 'navigation' => 'testNavigation', 'sessions' => 'testSessions', 'reads' => 'testReads', 'writes' => 'testWrites',
-                     'password-setup' => 'testPasswordSetup', 'password' => 'testPassword', 'account' => 'testAccountReview', 'identities' => 'testIdentities', 'preferences' => 'testPreferences', 'profile' => 'testProfileChanges', 'avatar' => 'testProfilePhoto', 'timing' => 'testSearchTiming', 'categories' => 'testCategories', 'reports' => 'testReports', 'blocks' => 'testBlocks', 'posting' => 'testPosting', 'category-switches' => 'testCategorySwitches', 'search' => 'testSearch', 'discovery' => 'testDiscovery', 'verification' => 'testVerificationEntry', 'links' => 'testSharedLinks', 'cross-device' => 'testCrossDevice', 'owner' => 'testOwnerRead',
+                     'password-setup' => 'testPasswordSetup', 'password' => 'testPassword', 'account' => 'testAccountReview', 'identities' => 'testIdentities', 'preferences' => 'testPreferences', 'profile' => 'testProfileChanges', 'avatar' => 'testProfilePhoto', 'timing' => 'testSearchTiming', 'categories' => 'testCategories', 'reports' => 'testReports', 'blocks' => 'testBlocks', 'posting' => 'testPosting', 'leave' => 'testLeaveList', 'category-switches' => 'testCategorySwitches', 'search' => 'testSearch', 'discovery' => 'testDiscovery', 'verification' => 'testVerificationEntry', 'links' => 'testSharedLinks', 'cross-device' => 'testCrossDevice', 'owner' => 'testOwnerRead',
                      'owner-create' => 'testOwnerCreate' }[ARGV[1]]
     selection = session_test ? ["-only-testing:ReviewTests/Sessions/#{session_test}"] : []
     source = session_test ? 'SessionTests.swift' : 'ReviewTests.swift'
     FileUtils.cp(File.join(__dir__, source), 'ReviewTests.swift')
-    if %w[cross-device links verification discovery categories category-switches reports blocks posting search profile avatar preferences account identities password password-setup owner-create].include?(ARGV[1])
+    if %w[cross-device links verification discovery categories category-switches reports blocks posting leave search profile avatar preferences account identities password password-setup owner-create].include?(ARGV[1])
       check = ENV.fetch('WISHLIST_CHECK_URL')
       abort 'Expected a loopback test runner' unless check.match?(%r{\Ahttp://127\.0\.0\.1:\d{1,5}/[a-f0-9-]{36}\z})
       source = File.read(File.join(__dir__, 'CrossDevice.swift'))

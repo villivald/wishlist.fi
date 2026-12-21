@@ -88,6 +88,7 @@ export async function simulatorCheck(
     | "reports"
     | "blocks"
     | "posting"
+    | "leave"
     | "category-switches"
     | "search"
     | "verification"

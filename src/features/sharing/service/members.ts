@@ -2,6 +2,7 @@ import { consumeRateLimit } from "@/features/auth/service/security";
 import { contactableBy } from "@/features/moderation/service/contact";
 import { checkPublication } from "@/features/moderation/service/posting";
 import { requirePremium } from "@/features/premium/service/entitlements";
+import { type ListAccess, listAccess } from "@/features/wishlist/list-access";
 import { prisma } from "@/lib/prisma";
 import { lockSharing, requireAdmin, SharingError } from "./access";
 import { roleSchema, visibilitySchema } from "./schemas";
@@ -78,13 +79,21 @@ export const removeMember = async (
   sessionId: string,
   listId: string,
   membershipId: string,
+  selfReview?: { access: ListAccess; canManage: boolean },
 ) => {
   return prisma.$transaction(async (tx) => {
     const { list, role } = await lockSharing(tx, userId, sessionId, listId);
     const member = await tx.membership.findFirst({
       where: { id: membershipId, wishlistId: listId },
     });
-    if (!member || (role !== "ADMIN" && member.userId !== userId)) {
+    // A personal exit must never become an admin removing another member.
+    if (
+      !member ||
+      ((selfReview || role !== "ADMIN") && member.userId !== userId) ||
+      (selfReview &&
+        (listAccess(list) !== selfReview.access ||
+          (role === "ADMIN") !== selfReview.canManage))
+    ) {
       throw new SharingError("This membership is unavailable.");
     }
     if (member.userId === list.ownerId) {

@@ -56,6 +56,7 @@ import { ProfileEditor } from "./profile-editor";
 import type { Profile } from "./profile";
 import { tabRead } from "./tab-read";
 import { screenKey } from "./load";
+import { useLeaveList } from "./leave-list";
 import { RecordsScreen } from "./screen";
 
 type Props = {
@@ -233,7 +234,11 @@ function WorkspaceScreens({
       nav.current.kind !== "account",
   );
   const read = useMemo(() => tabRead(controller, locale), [controller, locale]);
-  const tabsDisabled = busy || blocked || checking || !visible;
+  const { leave, leaving } = useLeaveList(controller, locale, () => {
+    nav.select("mine", true);
+    nav.shared(true);
+  });
+  const tabsDisabled = busy || blocked || checking || !visible || leaving;
   useLayoutEffect(() => {
     if (tabsDisabled) read.cancel();
     return read.cancel;
@@ -241,7 +246,15 @@ function WorkspaceScreens({
   const prompted = useRef<Arrival>(undefined);
   // A link arriving during a save must not discard the editor or its receipt.
   useEffect(() => {
-    if (!arrival || savingProfile || blocked || busy || checking || !visible)
+    if (
+      !arrival ||
+      leaving ||
+      savingProfile ||
+      blocked ||
+      busy ||
+      checking ||
+      !visible
+    )
       return;
     if (editor) {
       if (prompted.current === arrival) return;
@@ -270,6 +283,7 @@ function WorkspaceScreens({
     consumeLink();
   }, [
     arrival,
+    leaving,
     editor,
     savingProfile,
     blocked,
@@ -290,7 +304,7 @@ function WorkspaceScreens({
     <ControlsContext.Provider value={{ c, t, ...preferences }}>
       <View
         style={{ flex: 1, opacity: blocked ? 0 : 1 }}
-        pointerEvents={blocked ? "none" : "auto"}
+        pointerEvents={blocked || leaving ? "none" : "auto"}
         accessibilityElementsHidden={blocked}
       >
         {/* A change of tab is never an iOS push or pop, even at different depths. */}
@@ -318,7 +332,7 @@ function WorkspaceScreens({
                 ? account({ ...nav, current: parent }, { card })
                 : undefined
             }
-            disabled={busy || savingProfile || blocked || checking || !visible}
+            disabled={tabsDisabled || savingProfile}
             reduceMotion={preferences.reduceMotion}
             cancel={() => cancelRef.current?.()}
             editor={
@@ -422,6 +436,7 @@ function WorkspaceScreens({
                   target={nav.current}
                   controller={read.reader}
                   report={ownerMode ? undefined : controller.report}
+                  leave={ownerMode ? undefined : leave}
                   block={ownerMode ? undefined : controller.changeBlock}
                   {...{ nav, locale, ownerMode }}
                   edit={ownerRead ? undefined : edit}
