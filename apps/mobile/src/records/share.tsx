@@ -1,8 +1,8 @@
 import { setStringAsync } from "expo-clipboard";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AccessibilityInfo, Alert, Share, Text, View } from "react-native";
 import type { Locale } from "@/i18n/config";
-import { Button, styles, useControls } from "../prototype/ui";
+import { Button, Row, styles, useControls } from "../prototype/ui";
 import {
   liveWebsite,
   parseRecordLink,
@@ -47,7 +47,13 @@ export function ShareRecord({
   origin,
   locale,
   target,
+  settings,
+  accessPanel,
+  hidden = false,
 }: {
+  settings?: ReactNode;
+  accessPanel?: ReactNode;
+  hidden?: boolean;
   origin: string;
   locale: Locale;
   target: RecordTarget;
@@ -82,17 +88,36 @@ export function ShareRecord({
     }
     show(manual);
   }
+  const trigger = (
+    <Button
+      compact={!!settings}
+      label={accessPanel ? (fi ? "Jako ja pääsy" : "Share & access") : title}
+      icon="square.and.arrow.up"
+      onPress={() => {
+        expand(!expanded);
+        show("");
+      }}
+    />
+  );
   return (
     <View style={{ gap: 10 }}>
-      <Button
-        label={title}
-        icon="square.and.arrow.up"
-        onPress={() => {
-          expand(!expanded);
-          show("");
-        }}
-      />
-      {expanded && (
+      {settings ? (
+        <Row>
+          {settings}
+          {trigger}
+        </Row>
+      ) : (
+        trigger
+      )}
+      {expanded && accessPanel}
+      {expanded && hidden && (
+        <Text style={[styles.text, styles.note, { color: c.muted }]}>
+          {fi
+            ? "Muuta näkyvyyttä ennen listan jakamista."
+            : "Change visibility before sharing this list."}
+        </Text>
+      )}
+      {expanded && !hidden && (
         <>
           <Text style={[styles.text, styles.note, { color: c.muted }]}>
             {fi

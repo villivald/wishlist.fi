@@ -13,6 +13,14 @@ export function refreshCreatedList(listId: string) {
     revalidatePath(path);
 }
 
+export function refreshList(id: string) {
+  refreshCreatedList(id);
+  revalidatePath(reservationsPath);
+  revalidatePath(`${listPath(id)}/edit`);
+  revalidatePath(`${listPath(id)}/delete`);
+  revalidatePath("/lists/[listId]/wishes/[wishId]", "page");
+}
+
 export function refreshReservation(listId: string, wishId: string) {
   refreshCreatedList(listId);
   revalidatePath(reservationsPath);

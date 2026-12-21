@@ -26,6 +26,7 @@ import {
   useControls,
   useFormFields,
 } from "../prototype/ui";
+import { CoverField, Visibility } from "./list-controls";
 import { ThemeChoices } from "../theme-choices";
 import type { Controller } from "./artwork";
 import type { Change } from "./changes";
@@ -172,7 +173,7 @@ export function Editor({
     Keyboard.dismiss();
     submit(
       target.kind === "list"
-        ? { kind: "list", input: fields }
+        ? { kind: "list", input: fields, photo }
         : { kind: "wish", listId: target.listId, input, photo },
     );
   }
@@ -269,39 +270,12 @@ export function Editor({
                 </Panel>
               ) : (
                 <>
-                  <Label kind="bold">{t("List visibility")}</Label>
-                  <Choices
-                    items={[
-                      ["PUBLIC", t("Public")],
-                      ["PRIVATE", t("Invited people")],
-                      ["HIDDEN", t("Hidden")],
-                    ]}
-                    selected={access}
+                  <Visibility
+                    access={access}
                     choose={setAccess}
+                    enabled={reservationsEnabled}
+                    enable={enable}
                   />
-                  <Label kind="note">
-                    {access === "PUBLIC"
-                      ? tr(
-                          "Anyone can find this list in Browse.",
-                          "Kuka tahansa löytää listan Selaa-näkymästä.",
-                        )
-                      : access === "PRIVATE"
-                        ? tr(
-                            "Premium · Only invited people and guests with a guest link can view it.",
-                            "Premium · Vain kutsutut ja vieraslinkin saaneet näkevät listan.",
-                          )
-                        : tr(
-                            "Only you and list admins can see it.",
-                            "Vain sinä ja listan ylläpitäjät näette listan.",
-                          )}
-                  </Label>
-                  {access !== "HIDDEN" && (
-                    <Toggle
-                      label={t("Reservations enabled")}
-                      value={reservationsEnabled}
-                      onChange={enable}
-                    />
-                  )}
                   <Label kind="bold">{t("Choose a theme for your list")}</Label>
                   <Label kind="note">
                     {tr(
@@ -310,6 +284,11 @@ export function Editor({
                     )}
                   </Label>
                   <ThemeChoices value={theme} choose={setTheme} />
+                  <CoverField
+                    controller={controller}
+                    selection={photo}
+                    change={(value) => select(value ?? undefined)}
+                  />
                 </>
               )}
             </>

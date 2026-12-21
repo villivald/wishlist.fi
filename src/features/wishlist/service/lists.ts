@@ -93,12 +93,16 @@ export const readWishlistWithMembership = async (
   };
 };
 
-export const readManagedWishlist = (id: string, userId: string) => {
+export const readManagedWishlist = (
+  id: string,
+  userId: string,
+  db: Prisma.TransactionClient = prisma,
+) => {
   if (!wishlistIdSchema.safeParse(id).success) {
     return Promise.resolve(null);
   }
 
-  return prisma.wishlist.findFirst({
+  return db.wishlist.findFirst({
     where: { id, ...manageableLists(userId) },
     select: { ...listFields, ownerId: true },
   });
@@ -250,29 +254,33 @@ export const updateWishlist = async (
   id: string,
   input: unknown,
 ) => {
-  const data = wishlistSchema.parse(input);
-
-  await prisma.$transaction(async (tx) => {
-    await lockManagedWishlist(tx, id, userId);
-    await checkPosting(tx, userId, data);
-    const current = await tx.wishlist.findUniqueOrThrow({
-      where: { id },
-      select: { theme: true, ownerId: true, image: { select: imageFields } },
-    });
-    if (current.image) await checkImages(tx, [current.image]);
-    if (
-      data.theme &&
-      data.theme !== current.theme &&
-      data.theme !== "classic"
-    ) {
-      await requirePremium(current.ownerId!, tx);
-    }
-    await tx.wishlist.update({
-      where: { id },
-      data: { ...data, description: data.description || null },
-    });
-  });
+  await prisma.$transaction((tx) =>
+    updateWishlistInTransaction(tx, userId, id, input),
+  );
 };
+
+export async function updateWishlistInTransaction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  id: string,
+  input: unknown,
+) {
+  const data = wishlistSchema.parse(input);
+  await lockManagedWishlist(tx, id, userId);
+  await checkPosting(tx, userId, data);
+  const current = await tx.wishlist.findUniqueOrThrow({
+    where: { id },
+    select: { theme: true, ownerId: true, image: { select: imageFields } },
+  });
+  if (current.image) await checkImages(tx, [current.image]);
+  if (data.theme && data.theme !== current.theme && data.theme !== "classic") {
+    await requirePremium(current.ownerId!, tx);
+  }
+  await tx.wishlist.update({
+    where: { id },
+    data: { ...data, description: data.description || null },
+  });
+}
 
 export const setWishlistPublication = async (
   userId: string,
@@ -309,10 +317,17 @@ export const setWishlistPublication = async (
 };
 
 export const deleteWishlist = async (userId: string, id: string) => {
-  await prisma.$transaction(async (tx) => {
-    await lockManagedWishlist(tx, id, userId);
-
-    // Wishes, memberships, and reservations cascade with their deleted list.
-    await tx.wishlist.delete({ where: { id } });
-  });
+  await prisma.$transaction((tx) =>
+    deleteWishlistInTransaction(tx, userId, id),
+  );
 };
+
+export async function deleteWishlistInTransaction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  id: string,
+) {
+  await lockManagedWishlist(tx, id, userId);
+  // Wishes, memberships, and reservations cascade with their deleted list.
+  await tx.wishlist.delete({ where: { id } });
+}

@@ -17,7 +17,10 @@ import {
   readJsonBody,
 } from "./http";
 
-export async function readImageForm(request: Request, key: "wish" | "profile") {
+export async function readImageForm(
+  request: Request,
+  key: "wish" | "profile" | "list" | "settings",
+) {
   const type = request.headers.get("content-type") ?? "";
   const bytes = await readBytes(request, MAX_IMAGE_BYTES + 40960);
   const form = await new Response(new Uint8Array(bytes), {

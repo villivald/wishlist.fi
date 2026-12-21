@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { limitSourceRequest } from "@/features/auth/service/request-limit";
-import { stageImage } from "@/features/media/service/media";
+import {
+  attachStagedImage,
+  stageImage,
+  stageNewCover,
+} from "@/features/media/service/media";
 import { MediaError } from "@/features/media/types";
 import { checkPost } from "@/features/moderation/service/posting";
 import { PremiumError } from "@/features/premium/service/entitlements";
@@ -40,11 +44,12 @@ import {
   done,
   endpoint,
   json,
+  parseFlatJson,
   readJsonBody,
 } from "./http";
 import { commit, operationActor } from "./operations";
 import { canAddOwnerWish } from "./owner-list";
-import { readWishBody } from "./uploads";
+import { readImageForm, readWishBody } from "./uploads";
 
 type Context<Keys extends string> = { params: Promise<Record<Keys, string>> };
 function validateIds(...ids: string[]) {
@@ -71,11 +76,15 @@ async function save(...args: Parameters<typeof commit>) {
 const created = (id: string) => json(createdResponse.parse({ id }), 201);
 export const addList = creationEndpoint(async (request) => {
   const actor = await operationActor(request);
-  const { access, ...fields } = await readJsonBody(
-    request,
-    createListRequest,
-    16384,
+  const multipart = /^multipart\/form-data;/i.test(
+    request.headers.get("content-type") ?? "",
   );
+  if (multipart && mobileAccess().mode !== "test")
+    throw new ApiError(400, "invalid_request");
+  const upload = multipart ? await readImageForm(request, "list") : undefined;
+  const { access, ...fields } = upload
+    ? parseFlatJson(upload.fields, createListRequest)
+    : await readJsonBody(request, createListRequest, 16384);
   if (
     mobileAccess().mode === "owner-create" &&
     (access !== "PRIVATE" ||
@@ -91,10 +100,29 @@ export const addList = creationEndpoint(async (request) => {
     publication:
       access === "HIDDEN" ? ("DRAFT" as const) : ("PUBLISHED" as const),
   };
+  const bytes = upload && Buffer.from(await upload.file.arrayBuffer());
   const { id } = await save(actor, {
     kind: "list",
-    input,
-    run: (tx) => createWishlistInTransaction(tx, actor.userId, input),
+    input: bytes
+      ? [input, upload?.alt, createHash("sha256").update(bytes).digest("hex")]
+      : input,
+    prepare: bytes
+      ? async () => {
+          checkPost(input);
+          return stageNewCover(actor.userId, upload?.alt || input.title, bytes);
+        }
+      : undefined,
+    run: async (tx, imageId) => {
+      const result = await createWishlistInTransaction(tx, actor.userId, input);
+      if (imageId)
+        await attachStagedImage(
+          tx,
+          actor.userId,
+          { kind: "list", listId: result.id },
+          imageId,
+        );
+      return result;
+    },
   });
   refreshCreatedList(id);
   return created(id);

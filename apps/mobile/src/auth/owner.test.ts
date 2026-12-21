@@ -11,6 +11,11 @@ const session: Session = {
   expiresAt: "2027-01-03T00:00:00.000Z",
 };
 const wish = { listId: "list-1", wishId: "wish_1" };
+const listEdit = {
+  action: "delete",
+  confirmed: true,
+  version: "a".repeat(64),
+} as const;
 const image = {
   id: "photo",
   width: 400,
@@ -83,6 +88,7 @@ describe.each([
       ["DELETE", "session"],
     ]);
     for (const [url, init] of transport.mock.calls) {
+      expect(new Headers(init?.headers).has("X-Wishlist-Counts")).toBe(false);
       expect(String(url).startsWith(base)).toBe(true);
       expect(init).toMatchObject({ credentials: "omit", redirect: "error" });
       expect(new Headers(init?.headers).get("Authorization")).toBe(
@@ -130,6 +136,8 @@ describe.each([
         api.profile(token, signal),
         api.saveEmailLanguage("fi", token, signal),
         api.blocks(undefined, token, signal),
+        api.listSettings(wish.listId, token, signal),
+        api.changeSettings(wish.listId, listEdit, token, signal),
         api.leaveList(
           {
             membershipId: "row",
@@ -292,6 +300,14 @@ it.each([testWebsite, liveWebsite])(
       { kind: "cancel", ...wish, reservationId: "reservation" },
     ];
     for (const action of [
+      api.listSettings(wish.listId, token, signal),
+      api.changeSettings(wish.listId, listEdit, token, signal),
+      api.change(
+        { kind: "list", input, photo: { file: new Blob(["x"]), alt: "Cover" } },
+        randomUUID(),
+        token,
+        signal,
+      ),
       ...blocked.map((change) =>
         api.change(change, randomUUID(), token, signal),
       ),

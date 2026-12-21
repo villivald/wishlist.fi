@@ -48,6 +48,7 @@ import type { OwnerMode } from "../auth/api";
 import type { SendBlock } from "../auth/blocked-accounts";
 import { ReportMenu, type SendReport } from "./report-menu";
 import { LeaveList, type LeaveAction } from "./leave-list";
+import { wishTotals } from "./list-summary";
 import { ShareRecord } from "./share";
 import { Card, Grid } from "../cards";
 import { spokenWishInfo } from "../prototype/library";
@@ -57,7 +58,7 @@ type Props = {
   logo?: ImageRef | null;
   ownerMode?: OwnerMode;
   origin: string;
-  edit?: (target: EditorTarget) => void;
+  edit?: (target: EditorTarget | { kind: "settings"; listId: string }) => void;
 
   disabled?: boolean;
   target: Destination;
@@ -410,26 +411,25 @@ export function RecordsScreen({
         );
       const shared = "isOwner" in list && !list.isOwner;
       const role = shared
-        ? [
-            list.ownerUsername && `@${list.ownerUsername}`,
-            list.canManage ? t("Admin") : t("Member"),
-          ]
-            .filter(Boolean)
-            .join(" · ")
+        ? list.canManage
+          ? t("Admin")
+          : t("Member")
         : t("Your list");
-      const count = list.availableWishCount;
+
       return (
         <Card
           id={list.id}
           key={list.id}
           name={list.title}
           info={[
-            `${role} · ${access(list)}`,
-            list.reservationsEnabled &&
-              tr(`${count} available`, `Vapaana ${count}`),
+            shared && list.ownerUsername && `@${list.ownerUsername}`,
+            `${role}\u00a0· ${access(list)}`,
+            ownerMode && !list.reservationsEnabled
+              ? null
+              : wishTotals(list, locale),
           ]
             .filter(Boolean)
-            .join(" · ")}
+            .join("\n")}
           source={covers[list.theme]}
           media={picture(list.image)}
           onPress={() => nav.open({ kind: "list", listId: list.id, page: 1 })}
@@ -529,6 +529,41 @@ export function RecordsScreen({
           list.access === "PUBLIC" &&
           !ownerMode &&
           (!list.canManage || (target.kind === "list" && !!target.from));
+        const settings =
+          list.canManage && !ownerMode && edit ? (
+            <Button
+              compact
+              label={t("List settings")}
+              icon="gearshape"
+              testID="list-settings"
+              onPress={() => edit({ kind: "settings", listId: list.id })}
+            />
+          ) : undefined;
+        const accessPanel =
+          settings && edit ? (
+            <Panel>
+              <Label kind="title">{t("List access")}</Label>
+              <Row>
+                {picture(list.image) ?? (
+                  <Image
+                    accessible={false}
+                    source={covers[list.theme]}
+                    style={styles.thumb}
+                  />
+                )}
+                <View style={styles.copy}>
+                  <Label kind="bold">{list.title}</Label>
+                  <Label kind="note">{access(list)}</Label>
+                </View>
+              </Row>
+              <Button
+                kind="row"
+                testID="manage-access"
+                label={t("List visibility")}
+                onPress={() => edit({ kind: "settings", listId: list.id })}
+              />
+            </Panel>
+          ) : undefined;
         const cover = picture(list.image) ?? (
           <Image
             source={covers[list.theme]}
@@ -576,14 +611,7 @@ export function RecordsScreen({
                   />
                 ) : null}
                 {list.description && body(list.description)}
-                {note(
-                  list.reservationsEnabled
-                    ? tr(
-                        `${list.availableWishCount} available`,
-                        `Vapaana ${list.availableWishCount}`,
-                      )
-                    : tr("Reservations off", "Varaukset pois"),
-                )}
+                {note(wishTotals(list, locale))}
               </>
             ) : (
               <>
@@ -600,6 +628,7 @@ export function RecordsScreen({
                     {note(
                       `${access(list)} · ${list.reservationsEnabled && list.access !== "HIDDEN" ? t("Reservations enabled") : tr("Reservations off", "Varaukset pois")}`,
                     )}
+                    {!ownerMode && note(wishTotals(list, locale, false))}
                   </View>
                 </View>
                 {list.description && body(list.description)}
@@ -609,6 +638,9 @@ export function RecordsScreen({
               <ShareRecord
                 origin={origin}
                 locale={locale}
+                hidden={list.access === "HIDDEN"}
+                settings={settings}
+                accessPanel={accessPanel}
                 target={{ kind: "list", listId: list.id, page: 1 }}
               />
             )}
@@ -649,6 +681,8 @@ export function RecordsScreen({
               <ShareRecord
                 origin={origin}
                 locale={locale}
+                settings={settings}
+                accessPanel={accessPanel}
                 target={{ kind: "list", listId: list.id, page: 1 }}
               />
             )}
@@ -746,17 +780,20 @@ export function RecordsScreen({
                 {tr("Couldn’t open the link.", "Linkkiä ei voitu avata.")}
               </Label>
             )}
-            {!ownerMode && !data.wishOnly && (
-              <ShareRecord
-                origin={origin}
-                locale={locale}
-                target={{
-                  kind: "wish",
-                  listId: wish.wishlist.id,
-                  wishId: wish.id,
-                }}
-              />
-            )}
+            {!ownerMode &&
+              !data.wishOnly &&
+              !data.hiddenList &&
+              !wish.management?.hidden && (
+                <ShareRecord
+                  origin={origin}
+                  locale={locale}
+                  target={{
+                    kind: "wish",
+                    listId: wish.wishlist.id,
+                    wishId: wish.id,
+                  }}
+                />
+              )}
             {!ownerMode && booking.state === "mine" && (
               <>
                 <Button

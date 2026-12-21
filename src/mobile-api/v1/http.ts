@@ -89,6 +89,9 @@ const createEndpoint =
   };
 
 // Installed clients validate strict JSON. Extend only the requested views.
+export const includesWishCounts = (request: Request) =>
+  request.headers.get("X-Wishlist-Counts") === "1" &&
+  mobileAccess().mode === "test";
 export const includesProfileSettings = (request: Request) =>
   request.headers.get("X-Wishlist-Profile") === "2";
 export const endpoint = createEndpoint("test");

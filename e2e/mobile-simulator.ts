@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 // This optional local relay sits between the simulator and the unchanged
 // development API. Discard the successful reply, then block receipt checks
 // until XCTest has seen the disconnected state. Never log request data.
-async function interruptedReservation() {
+// Settings recover by rereading the saved version without a second POST.
+async function interruptedWrite(settings: boolean) {
   const cert = readFileSync(".local/mobile/step-6-2/cert.pem");
   const key = readFileSync(".local/mobile/step-6-2/key.pem");
   let disconnected = false;
@@ -21,13 +22,21 @@ async function interruptedReservation() {
       res.writeHead(404).end();
       return;
     }
-    const lookup = method === "GET" && url === "/api/v1/operations/current";
-    if (lookup && disconnected) {
+    const lookup =
+      method === "GET" &&
+      (settings
+        ? url.endsWith("/settings")
+        : url === "/api/v1/operations/current");
+    if (!settings && lookup && disconnected) {
       blocked = true;
       res.destroy();
       return;
     }
-    const submit = method === "POST" && url.endsWith("/reservations");
+    const submit =
+      method === "POST" &&
+      (settings
+        ? !recovered && url.endsWith("/settings")
+        : url.endsWith("/reservations"));
     if (submit) submissions++;
     const upstream = request(
       {
@@ -39,13 +48,18 @@ async function interruptedReservation() {
         headers: { ...headers, host: "127.0.0.1:3018" },
       },
       (reply) => {
-        if (submit && reply.statusCode === 201) {
+        if (submit && reply.statusCode === (settings ? 204 : 201)) {
           disconnected = true;
           reply.resume();
           res.destroy();
           return;
         }
-        if (lookup && blocked && reply.statusCode === 200) recovered = true;
+        if (
+          lookup &&
+          (settings ? disconnected : blocked) &&
+          reply.statusCode === 200
+        )
+          recovered = true;
         res.writeHead(reply.statusCode ?? 502, reply.headers);
         reply.pipe(res);
       },
@@ -63,7 +77,9 @@ async function interruptedReservation() {
     },
     verify() {
       if (!recovered || submissions !== 1)
-        throw new Error("Expected one submission and recovery by receipt");
+        throw new Error(
+          "Expected one submission and a successful recovery read",
+        );
     },
     close: () => server.close(),
   };
@@ -89,6 +105,8 @@ export async function simulatorCheck(
     | "blocks"
     | "posting"
     | "leave"
+    | "list-settings"
+    | "list-management"
     | "category-switches"
     | "search"
     | "verification"
@@ -102,11 +120,12 @@ export async function simulatorCheck(
   }).trim()}/libexec`;
   let failure: unknown;
   const relay =
-    mode === "cross-device" &&
+    (mode === "cross-device" || mode === "list-settings") &&
     process.env.WISHLIST_SIMULATOR_CHECK === "interrupt"
-      ? await interruptedReservation()
+      ? await interruptedWrite(mode === "list-settings")
       : undefined;
-  if (relay) queue.splice(2, 0, ["reconnect", async () => relay.reconnect()]);
+  if (relay && mode === "cross-device")
+    queue.splice(2, 0, ["reconnect", async () => relay.reconnect()]);
   const server = createServer(async (req, res) => {
     const next = queue[0];
     if (!next || req.method !== "GET" || req.url !== `/${run}/${next[0]}`) {
@@ -134,7 +153,8 @@ export async function simulatorCheck(
         GEM_HOME: gemHome,
         WISHLIST_CHECK_URL: `http://127.0.0.1:${address.port}/${run}`,
       },
-      timeout: mode === "categories" ? 540000 : 200000,
+      timeout:
+        mode === "categories" || mode === "list-management" ? 540000 : 200000,
       maxBuffer: 16000000,
     };
     await promisify(execFile)(

@@ -27,6 +27,7 @@ import {
   deviceSession,
   endpoint,
   includesProfileSettings,
+  includesWishCounts,
   json,
   ownerEndpoint,
   viewer,
@@ -76,8 +77,12 @@ export function portrait(media: MediaImage | null, variants = false) {
 }
 type List = NonNullable<Awaited<ReturnType<typeof readWishlist>>>;
 function card(
-  list: Omit<List, "title" | "canInteract"> & { title: string | null },
-  availableWishCount: number,
+  list: Omit<List, "title" | "canInteract"> & {
+    title: string | null;
+    availableWishCount?: number;
+    reservedWishCount?: number;
+  },
+  totals: boolean,
 ) {
   return {
     id: list.id,
@@ -87,7 +92,8 @@ function card(
     image: image(list.image),
     access: listAccess(list),
     reservationsEnabled: list.reservationsEnabled,
-    availableWishCount,
+    availableWishCount: list.availableWishCount ?? 0,
+    ...(totals && { reservedWishCount: list.reservedWishCount ?? 0 }),
     canManage: list.canManage,
   };
 }
@@ -97,8 +103,9 @@ export const lists = ownerEndpoint(async ({ user }, request) => {
     verified(user),
     page(request),
   );
+  const totals = includesWishCounts(request);
   const items = lists.map((list) => ({
-    ...card(list, list.availableWishCount),
+    ...card(list, totals),
     previewImages: list.image ? [] : list.previewImages.map(image),
   }));
   return json(listsPage.parse({ ...paging, items }));
@@ -117,10 +124,11 @@ export const library = endpoint(async (request) => {
     true,
   );
   const expanded = includeMembership(request);
+  const totals = includesWishCounts(request);
   const items = lists.map((list) =>
     list.title === null
       ? { hidden: true, ...(expanded && { membershipId: list.membership.id }) }
-      : { ...card(list, list.availableWishCount), isOwner: list.isOwner },
+      : { ...card(list, totals), isOwner: list.isOwner },
   );
   return json(libraryPage.parse({ ...paging, items }));
 }, "page");
@@ -210,7 +218,10 @@ export const list = viewingEndpoint(
     const counts = await readWishCounts(user, [listId]);
     const response = json(
       listDetails.parse({
-        ...card(details, counts.get(listId)?.availableWishCount ?? 0),
+        ...card(
+          { ...details, ...counts.get(listId) },
+          includesWishCounts(request),
+        ),
         description: details.description,
         ...(membershipId && includeMembership(request) && { membershipId }),
         ...(discovery && (await attribution(details, discovery))),
@@ -282,6 +293,7 @@ export const wish = viewingEndpoint(
     const details = await readWish(id(listId), id(wishId), user);
     if (!details) throw missing();
     let credit;
+    let hiddenList = false;
     if (discovery) {
       if (
         discovery.from &&
@@ -289,8 +301,10 @@ export const wish = viewingEndpoint(
       )
         throw missing();
       const parent = await readWishlist(listId, user);
-      if (parent) credit = await attribution(parent, discovery);
-      else if (details.canOpenList || discovery.from) throw missing();
+      if (parent) {
+        hiddenList = listAccess(parent) === "HIDDEN";
+        credit = await attribution(parent, discovery);
+      } else if (details.canOpenList || discovery.from) throw missing();
     }
     const response = json(
       wishDetails.parse({
@@ -305,6 +319,8 @@ export const wish = viewingEndpoint(
     );
     if (!details.canOpenList)
       response.headers.set("X-Wishlist-Access", "wish-only");
+    else if (hiddenList)
+      response.headers.set("X-Wishlist-Access", "hidden-list");
     return response;
   },
   discoveryKeys,

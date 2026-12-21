@@ -10,7 +10,7 @@ import { createListRequest, operationKey } from "@/mobile-api/v1/contracts";
 
 export type Photo = { file: Blob; alt: string };
 export type Change =
-  | { kind: "list"; input: z.input<typeof createListRequest> }
+  | { kind: "list"; input: z.input<typeof createListRequest>; photo?: Photo }
   | {
       kind: "wish";
       listId: string;
@@ -31,18 +31,33 @@ export type Handle = z.infer<typeof handle>;
 export function canRetry(item: Handle, now = Date.now()) {
   return now >= item.started && now - item.started < retryWindow;
 }
+export function withPhoto(
+  key: "wish" | "list" | "settings",
+  fields: unknown,
+  photo: Photo,
+) {
+  const body = new FormData();
+  body.append(key, JSON.stringify(fields));
+  body.append("image", photo.file, "image");
+  body.append("alt", photo.alt);
+  return body;
+}
 export function encodeChange(change: Change): { path: string; body?: unknown } {
-  if (change.kind === "list")
-    return { path: "lists", body: createListRequest.parse(change.input) };
+  if (change.kind === "list") {
+    const input = createListRequest.parse(change.input);
+    return {
+      path: "lists",
+      body: change.photo ? withPhoto("list", input, change.photo) : input,
+    };
+  }
   const parent = `lists/${id.parse(change.listId)}/wishes`;
   if (change.kind === "wish") {
     createWishRequest.parse(change.input);
     if (!change.photo) return { path: parent, body: change.input };
-    const body = new FormData();
-    body.append("wish", JSON.stringify(change.input));
-    body.append("image", change.photo.file, "image");
-    body.append("alt", change.photo.alt);
-    return { path: parent, body };
+    return {
+      path: parent,
+      body: withPhoto("wish", change.input, change.photo),
+    };
   }
   const path = `${parent}/${id.parse(change.wishId)}/reservations`;
   return change.kind === "reserve"

@@ -52,6 +52,7 @@ import type { PublicTarget } from "./history";
 import type { Arrival } from "./links";
 import { ReservationReview } from "./reservation-review";
 import { Home } from "./home";
+import { ListSettingsEditor } from "./list-settings-editor";
 import { ProfileEditor } from "./profile-editor";
 import type { Profile } from "./profile";
 import { tabRead } from "./tab-read";
@@ -106,10 +107,13 @@ function WorkspaceScreens({
     : palette;
   const ownerRead = ownerMode === "read";
   const [editor, edit] = useState<
-    EditorTarget | { kind: "profile"; profile: Profile } | { kind: "password" }
+    | EditorTarget
+    | { kind: "settings"; listId: string }
+    | { kind: "profile"; profile: Profile }
+    | { kind: "password" }
   >();
   const [postingReady, setPostingReady] = useState(false);
-  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingEditor, setSavingEditor] = useState(false);
   const [state, render] = useState<SaveState>(
     ownerRead ? { status: "ready" } : { status: "checking" },
   );
@@ -249,7 +253,7 @@ function WorkspaceScreens({
     if (
       !arrival ||
       leaving ||
-      savingProfile ||
+      savingEditor ||
       blocked ||
       busy ||
       checking ||
@@ -285,7 +289,7 @@ function WorkspaceScreens({
     arrival,
     leaving,
     editor,
-    savingProfile,
+    savingEditor,
     blocked,
     busy,
     checking,
@@ -332,7 +336,7 @@ function WorkspaceScreens({
                 ? account({ ...nav, current: parent }, { card })
                 : undefined
             }
-            disabled={tabsDisabled || savingProfile}
+            disabled={tabsDisabled || savingEditor}
             reduceMotion={preferences.reduceMotion}
             cancel={() => cancelRef.current?.()}
             editor={
@@ -355,14 +359,30 @@ function WorkspaceScreens({
                   cancelRef={cancelRef}
                   active={!checking && visible && !blocked}
                 />
+              ) : editor?.kind === "settings" ? (
+                <ListSettingsEditor
+                  controller={controller}
+                  listId={editor.listId}
+                  removed={() => {
+                    edit(undefined);
+                    read.cancel();
+                    nav.reset();
+                    rebuildStack((n) => n + 1);
+                  }}
+                  active={!checking && visible && !blocked}
+                  busy={savingEditor}
+                  setBusy={setSavingEditor}
+                  cancelRef={cancelRef}
+                  close={() => edit(undefined)}
+                />
               ) : editor?.kind === "profile" ? (
                 <ProfileEditor
                   controller={controller}
                   profile={editor.profile}
                   cancelRef={cancelRef}
                   active={!checking && visible && !blocked}
-                  busy={savingProfile}
-                  setBusy={setSavingProfile}
+                  busy={savingEditor}
+                  setBusy={setSavingEditor}
                   close={() => edit(undefined)}
                 />
               ) : (

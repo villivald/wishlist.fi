@@ -18,6 +18,7 @@ import {
 } from "../prototype/ui";
 import { Picture, type Reader } from "./artwork";
 import type { Content, Artwork } from "./load";
+import { wishTotals } from "./list-summary";
 import type { Navigation } from "./navigation";
 
 type Profile = Extract<Content, { kind: "person" }>["profile"];
@@ -122,11 +123,9 @@ export function ListGallery({
   source,
 }: Props & { items: List[]; source: "browse" | "favorites" | "person" }) {
   const { t } = useControls();
-  const fi = t.locale === "fi";
   return (
     <Grid>
       {items.map((list, index) => {
-        const count = list.availableWishCount;
         return (
           <Card
             tile
@@ -138,13 +137,7 @@ export function ListGallery({
               source !== "person" &&
                 list.ownerUsername &&
                 `@${list.ownerUsername}`,
-              list.reservationsEnabled
-                ? fi
-                  ? `Vapaana ${count}`
-                  : `${count} available`
-                : fi
-                  ? "Varaukset pois"
-                  : "Reservations off",
+              wishTotals(list, t.locale === "fi" ? "fi" : "en"),
             ]
               .filter(Boolean)
               .join("\n")}

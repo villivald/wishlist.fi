@@ -9,10 +9,10 @@ import {
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
 import { PremiumError } from "@/features/premium/service/entitlements";
 import { listAccessSchema } from "@/features/sharing/service/schemas";
-import { redirect, revalidatePath } from "@/i18n/server-navigation";
-import { browsePath, listPath, listsPath, reservationsPath } from "@/paths";
+import { redirect } from "@/i18n/server-navigation";
+import { listPath, listsPath } from "@/paths";
 import type { ListAccess } from "../list-access";
-import { refreshCreatedList } from "../refresh";
+import { refreshCreatedList, refreshList } from "../refresh";
 import {
   createWishlist,
   deleteWishlist,
@@ -36,16 +36,6 @@ const actionError = (error: unknown, data?: FormData) => {
   }
 
   return fromErrorToActionState(error, data);
-};
-
-const refreshList = (id: string) => {
-  revalidatePath(browsePath);
-  revalidatePath(reservationsPath);
-  revalidatePath(listsPath);
-  revalidatePath(listPath(id));
-  revalidatePath(`${listPath(id)}/edit`);
-  revalidatePath(`${listPath(id)}/delete`);
-  revalidatePath("/lists/[listId]/wishes/[wishId]", "page");
 };
 
 export const createList = async (_state: ActionState, data: FormData) => {

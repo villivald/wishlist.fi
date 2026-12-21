@@ -60,6 +60,8 @@ function setup() {
     postingRules: vi.fn(),
     blocks: vi.fn(),
     changeBlock: vi.fn(),
+    listSettings: vi.fn(),
+    changeSettings: vi.fn(),
     leaveList: vi.fn(),
     profile: vi.fn(),
     saveProfile: vi.fn(),
@@ -832,6 +834,16 @@ describe("signed-in record reads", () => {
     expect(await api.records(wish, token, signal)).toEqual({
       kind: "wish",
       wish: record,
+    });
+    transport.mockResolvedValueOnce(
+      Response.json(record, {
+        headers: { "X-Wishlist-Access": "hidden-list" },
+      }),
+    );
+    expect(await api.records(wish, token, signal, "fi")).toEqual({
+      kind: "wish",
+      wish: record,
+      hiddenList: true,
     });
     const reserved = {
       ...record,

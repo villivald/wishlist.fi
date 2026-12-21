@@ -5,11 +5,18 @@ import {
   IMAGE_VARIANT_WIDTHS,
 } from "@/features/media/variants";
 import { listThemeIds } from "@/features/premium/themes";
-import { listAccessSchema } from "@/features/sharing/service/schemas";
+import {
+  listAccessSchema,
+  visibilitySchema,
+} from "@/features/sharing/service/schemas";
 import { currencies } from "@/features/wish/utils/money";
 import { wishlistIdSchema as id } from "@/features/wishlist/service/schemas";
 import { maxSearchPage, pageSize } from "@/utils/pagination";
-import { pageResponse, reservationSummary } from "./contracts";
+import {
+  createListRequest,
+  pageResponse,
+  reservationSummary,
+} from "./contracts";
 
 export const artwork = z.strictObject({
   id,
@@ -29,6 +36,7 @@ const listCard = parent.extend({
   access: listAccessSchema,
   reservationsEnabled: z.boolean(),
   availableWishCount: z.int().nonnegative(),
+  reservedWishCount: z.int().nonnegative().optional(),
   canManage: z.boolean(),
 });
 export const listsPage = pageResponse(
@@ -67,6 +75,51 @@ export const leaveRequest = z.strictObject({
   confirmed: z.literal(true),
 });
 export type LeaveRequest = z.infer<typeof leaveRequest>;
+const revision = z.string().regex(/^[a-f0-9]{64}$/);
+export const listSettings = parent.extend({
+  description: z.string().max(2000).nullable(),
+  access: listAccessSchema,
+  visibility: visibilitySchema,
+  reservationsEnabled: z.boolean(),
+  theme: z.enum(listThemeIds),
+  image: artwork.nullable(),
+  premiumActive: z.boolean(),
+  version: revision,
+});
+const reviewFields = {
+  version: revision,
+  access: listAccessSchema,
+  reservationsEnabled: z.boolean(),
+};
+export const reviewRequest = z.strictObject({
+  ...reviewFields,
+  action: z.literal("review"),
+});
+export const listReview = z.strictObject({
+  confirmation: revision,
+  titles: z.array(z.string().max(200)),
+  guestLinks: z.int().nonnegative(),
+});
+export const settingsSave = createListRequest.extend({
+  ...reviewFields,
+  action: z.literal("save"),
+  theme: z.enum(listThemeIds),
+  photoAction: z.enum(["keep", "replace", "remove"]),
+  confirmation: revision.optional(),
+});
+export const settingsAction = z.discriminatedUnion("action", [
+  reviewRequest,
+  settingsSave,
+  z.strictObject({
+    action: z.literal("delete"),
+    version: revision,
+    confirmed: z.literal(true),
+  }),
+]);
+export type ListSettings = z.infer<typeof listSettings>;
+export type ListReview = z.infer<typeof listReview>;
+export type SettingsSave = z.infer<typeof settingsSave>;
+export type SettingsAction = z.infer<typeof settingsAction>;
 export const listDetails = listCard.extend({
   membershipId: id.optional(),
   ...attribution,

@@ -74,20 +74,27 @@ export const stageImage = async (
   bytes: Buffer,
 ) => {
   const target = await authorizeImageChange(userId, input);
+  return stageUpload(userId, altInput, bytes, target.kind === "avatar");
+};
+
+// A new list has no ID yet. Only attach the pending image after the
+// creator has received the admin membership in the creation transaction.
+export const stageNewCover = (userId: string, alt: string, bytes: Buffer) =>
+  stageUpload(userId, alt, bytes, false);
+
+async function stageUpload(
+  userId: string,
+  altInput: unknown,
+  bytes: Buffer,
+  avatar: boolean,
+) {
   const alt = imageDescriptionSchema.parse(altInput);
   await requireAcceptance(prisma, userId);
   checkText(alt);
   await consumeRateLimit("image-upload", userId, 30, 60 * 60 * 1000);
 
-  const { data, ...dimensions } = await prepareImage(
-    bytes,
-    target.kind === "avatar",
-  );
-  const variants = await prepareImageVariants(
-    data,
-    dimensions,
-    target.kind === "avatar",
-  );
+  const { data, ...dimensions } = await prepareImage(bytes, avatar);
+  const variants = await prepareImageVariants(data, dimensions, avatar);
   const pending = await storePreparedImage({
     uploadHash: imageHash(bytes),
     data,
@@ -97,7 +104,7 @@ export const stageImage = async (
     provider: storageProvider(),
   });
   return pending.id;
-};
+}
 
 export const attachStagedImage = async (
   tx: Prisma.TransactionClient,

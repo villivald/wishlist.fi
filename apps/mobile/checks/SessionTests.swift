@@ -24,7 +24,9 @@ final class Sessions: XCTestCase {
     for host in [system, app] {
       let decline = host.buttons["Not Now"].firstMatch
       if decline.waitForExistence(timeout: 1) {
+        // The password sheet can still be animating when the button appears.
         decline.tap()
+        if !decline.waitForNonExistence(timeout: 2), decline.isHittable { decline.tap() }
         XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
         return
       }

@@ -61,6 +61,7 @@ const server = createServer(
         /^\/api\/v1\/lists\/[\w-]{1,128}(?:\/wishes\/[\w-]{1,128})?(?:\?lang=(?:en|fi)(?:&from=(?:pick|browse))?)?$/.test(
           url ?? "",
         ) ||
+        /^\/api\/v1\/lists\/[\w-]{1,128}\/settings$/.test(url ?? "") ||
         /^\/api\/v1\/blocks(?:\?after=[\w-]{1,128})?$/.test(url ?? "") ||
         pairedCollectionPath(url ?? "") ||
         /^\/api\/v1\/picks\?lang=(?:en|fi)$/.test(url ?? "") ||
@@ -74,6 +75,7 @@ const server = createServer(
       (method === "GET" && url === "/api/v1/operations/current") ||
       (method === "POST" &&
         (url === "/api/v1/media/suggestion" ||
+          /^\/api\/v1\/lists\/[\w-]{1,128}\/settings$/.test(url ?? "") ||
           /^\/api\/v1\/lists(?:\/[\w-]{1,128}\/wishes(?:\/[\w-]{1,128}\/reservations)?)?$/.test(
             url ?? "",
           ))) ||
@@ -109,6 +111,9 @@ const server = createServer(
         headers: {
           ...(headers["x-wishlist-reports"] === "1" && {
             "x-wishlist-reports": "1",
+          }),
+          ...(headers["x-wishlist-counts"] === "1" && {
+            "x-wishlist-counts": "1",
           }),
           ...(headers["x-wishlist-membership"] === "1" && {
             "x-wishlist-membership": "1",

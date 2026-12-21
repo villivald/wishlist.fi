@@ -45,6 +45,7 @@ import {
   deviceSession,
   endpoint,
   includesProfileSettings,
+  includesWishCounts,
   json,
   viewer,
 } from "./http";
@@ -54,7 +55,12 @@ import { ownerOptions, resultCount } from "./records";
 
 type List = Awaited<ReturnType<typeof discoverLists>>["lists"][number];
 type Person = Awaited<ReturnType<typeof discoverUsers>>["users"][number];
-function listCard(list: List, lang?: Locale, featured = false) {
+function listCard(
+  list: List,
+  totals: boolean,
+  lang?: Locale,
+  featured = false,
+) {
   const copy = lang && getCuratedWishlistCopy(list, lang);
   return {
     id: list.id,
@@ -70,6 +76,7 @@ function listCard(list: List, lang?: Locale, featured = false) {
     }),
     reservationsEnabled: list.reservationsEnabled,
     availableWishCount: list.availableWishCount,
+    ...(totals && { reservedWishCount: list.reservedWishCount }),
     featured,
   };
 }
@@ -109,6 +116,7 @@ async function browse(
   input: CollectionQuery,
   id: string | null,
   badges: boolean,
+  totals: boolean,
 ) {
   const { view, page, lang } = input;
   const params = {
@@ -155,13 +163,18 @@ async function browse(
     hasNextPage,
     ...(input.mode === "pages" && { totalPages }),
     items: [
-      ...curatedLists.map((list) => listCard(list, lang, true)),
-      ...lists.map((list) => listCard(list, lang)),
+      ...curatedLists.map((list) => listCard(list, totals, lang, true)),
+      ...lists.map((list) => listCard(list, totals, lang)),
     ],
   };
 }
 
-async function favorites(input: CollectionQuery, id: string, badges: boolean) {
+async function favorites(
+  input: CollectionQuery,
+  id: string,
+  badges: boolean,
+  totals: boolean,
+) {
   const { view, page, lang } = input;
   const counts = await readFavoriteCounts(id);
   const selected = category.parse(parseFavoritesQuery({ view }, counts).view);
@@ -198,7 +211,7 @@ async function favorites(input: CollectionQuery, id: string, badges: boolean) {
     case "lists":
       return {
         ...fields,
-        items: result.lists.map((list) => listCard(list, lang)),
+        items: result.lists.map((list) => listCard(list, totals, lang)),
       };
     case "people":
       return {
@@ -317,9 +330,10 @@ export const collections = endpoint(async (request) => {
     return json(resultCount.parse({ total }));
   }
   const badges = includesProfileSettings(request);
+  const totals = includesWishCounts(request);
   const result = savedBy
-    ? await favorites(input, savedBy, badges)
-    : await browse(input, id, badges);
+    ? await favorites(input, savedBy, badges, totals)
+    : await browse(input, id, badges, totals);
   return json(
     collectionPage.parse({ counts: null, page: input.page, ...result }),
   );
@@ -373,6 +387,7 @@ export const person = endpoint(
     );
     // Recheck the public identity after loading the page, including empty later pages.
     const badges = includesProfileSettings(request);
+    const totals = includesWishCounts(request);
     const owner = await prisma.user.findFirst({
       where: { ...visibleOwners(user), username },
       select: {
@@ -409,7 +424,7 @@ export const person = endpoint(
         image: image(owner.image),
         page,
         hasNextPage,
-        items: lists.map((list) => listCard(list, lang)),
+        items: lists.map((list) => listCard(list, totals, lang)),
       }),
     );
   },

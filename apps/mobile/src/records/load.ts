@@ -145,12 +145,12 @@ export async function loadRecords(
     const wish = wishDetails.parse(await response.json());
     if (wish.id !== id || wish.wishlist.id !== parent)
       throw new Error("Unexpected wish");
+    const access = response.headers.get("X-Wishlist-Access");
     return {
       kind,
       wish,
-      ...(response.headers.get("X-Wishlist-Access") === "wish-only" && {
-        wishOnly: true,
-      }),
+      ...(access === "wish-only" && { wishOnly: true }),
+      ...(access === "hidden-list" && { hiddenList: true }),
     } as const;
   }
   const page = pageQuery.parse(String(target.page));

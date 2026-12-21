@@ -8,9 +8,14 @@ import {
   type BlockChange,
 } from "@/features/moderation/blocks";
 import { reportInput, type ReportInput } from "@/features/moderation/report";
+import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import type { Locale } from "@/i18n/config";
 import {
   profileSettings,
+  listSettings,
+  listReview,
+  settingsAction,
+  type SettingsAction,
   leaveRequest,
   type LeaveRequest,
 } from "@/mobile-api/v1/records";
@@ -18,6 +23,7 @@ import { MAX_IMAGE_BYTES } from "@/features/media/types";
 import { receipt, suggestionRequest } from "@/mobile-api/v1/changes";
 import {
   encodeChange,
+  withPhoto,
   saved,
   type Change,
   type Photo,
@@ -172,6 +178,11 @@ export function createApi(
             /^lists\/[\w-]+(?:\?|$)/.test(path)) && {
             "X-Wishlist-Membership": "1",
           }),
+        ...(!owner &&
+          method === "GET" &&
+          /^(?:lists(?:\/[\w-]+)?|library|collections|people)(?:\?|$)/.test(
+            path,
+          ) && { "X-Wishlist-Counts": "1" }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(key ? { "Idempotency-Key": operationKey.parse(key) } : {}),
         ...(body && !(body instanceof FormData)
@@ -217,7 +228,8 @@ export function createApi(
       if (
         owner &&
         input.kind === "list" &&
-        (input.input.access !== "PRIVATE" ||
+        (input.photo ||
+          input.input.access !== "PRIVATE" ||
           input.input.reservationsEnabled !== false ||
           (input.input.theme ?? "classic") !== "classic")
       )
@@ -304,6 +316,35 @@ export function createApi(
         token,
       );
       return blockedPage.parse(await response.json());
+    },
+    async listSettings(listId: string, token: string, signal: AbortSignal) {
+      const response = await get(
+        token,
+        signal,
+      )(`lists/${wishlistIdSchema.parse(listId)}/settings`);
+      const settings = listSettings.parse(await response.json());
+      if (settings.id !== listId) throw new RequestError("connection");
+      return settings;
+    },
+    async changeSettings(
+      listId: string,
+      input: SettingsAction & { photo?: Photo },
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const { photo, ...fields } = input;
+      const data = settingsAction.parse(fields);
+      const response = await send(
+        `lists/${wishlistIdSchema.parse(listId)}/settings`,
+        "POST",
+        signal,
+        token,
+        photo ? withPhoto("settings", data, photo) : data,
+      );
+      if (data.action === "review" && response.status === 200)
+        return listReview.parse(await response.json());
+      if (data.action === "review" || response.status !== 204)
+        throw new RequestError("connection");
     },
     async leaveList(input: LeaveRequest, token: string, signal: AbortSignal) {
       const response = await send(
