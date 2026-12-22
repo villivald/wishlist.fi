@@ -1,4 +1,4 @@
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, webkit } from "@playwright/test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,6 +9,14 @@ import { accounts, testPrisma } from "../e2e/seed";
 import { imageStoragePaths } from "../src/features/media/variants";
 import { hashPassword } from "../src/features/password/utils/hash-and-verify";
 import { generateRandomToken } from "../src/utils/crypto";
+
+function simulatorTextSize() {
+  const device = readFileSync(".local/mobile/step-6-2/device", "utf8").trim();
+  return (...args: string[]) =>
+    execFileSync("xcrun", ["simctl", "ui", device, "content_size", ...args], {
+      encoding: "utf8",
+    }).trim();
+}
 
 Object.assign(process.env, testEnvironment);
 const db = testPrisma();
@@ -91,7 +99,136 @@ try {
     await expect(page.getByLabel("Allow reservations")).toBeChecked();
     return field;
   };
-  if (process.argv.includes("--sharing")) {
+  if (
+    process.argv.includes("--guests") ||
+    process.argv.includes("--guest-browser")
+  ) {
+    await db.premiumGrant.create({
+      data: {
+        userId: owner,
+        startsAt: new Date(Date.now() - 10000),
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+  }
+  if (process.argv.includes("--guest-browser")) {
+    // Exercise the real mobile and website origins with live reload enabled.
+    const mobile = generateRandomToken();
+    await createSession(mobile, owner, db, "MOBILE");
+    const manage = (data: object) =>
+      context.request.post(`${origin}/api/v1/lists/${run}/guest-links`, {
+        headers: { authorization: `Bearer ${mobile}` },
+        data: { ...data, confirmed: true },
+      });
+    const result = await manage({
+      action: "create",
+      label: "Browser",
+      days: 1,
+      hidden: false,
+    });
+    assert.equal(result.status(), 201);
+    const link = await result.json();
+    const safari = await webkit.launch();
+    try {
+      for (const engine of [browser, safari]) {
+        const tab = await engine.newPage({ ignoreHTTPSErrors: true });
+        let entries = 0;
+        tab.on("request", (req) => {
+          if (
+            req.isNavigationRequest() &&
+            new URL(req.url()).pathname === "/fi/guest"
+          )
+            entries++;
+        });
+        const entry = `${origin}/fi/guest`;
+        const main = tab.getByRole("main");
+        // Never print a guest fragment, even when navigation times out.
+        try {
+          await tab.goto(`${entry}#${link.token}`);
+          await tab.waitForURL(`${entry}/lists/${run}`, { timeout: 15000 });
+        } catch {
+          throw new Error(
+            `Could not exchange the mobile guest link in ${engine.browserType().name()}`,
+          );
+        }
+        await expect(main).toContainText("A book");
+        await expect(main).not.toContainText("A picnic");
+        await tab.waitForLoadState("networkidle");
+        assert.equal(entries, 1);
+        await tab.goto(entry);
+        await expect(main.getByRole("alert")).toBeVisible({ timeout: 15000 });
+        await tab.waitForLoadState("networkidle");
+        assert.equal(entries, 2);
+        await tab.close();
+        console.log(
+          `Passed ${engine.browserType().name()} mobile guest link and missing fragment.`,
+        );
+      }
+    } finally {
+      await safari.close();
+      assert.equal(
+        (await manage({ action: "revoke", id: link.id })).status(),
+        204,
+      );
+    }
+  } else if (process.argv.includes("--guests")) {
+    const listLinks = async () => {
+      await page.goto(`${origin}/en/lists/${run}/guest-links`);
+      await expect(page.getByRole("main")).toContainText("Family");
+    };
+    const size = simulatorTextSize();
+    const initial = size();
+    assert.equal(
+      initial,
+      "large",
+      "Start the simulator at its default text size.",
+    );
+    try {
+      await simulatorCheck(
+        run,
+        {
+          async opened() {
+            const link = await db.guestLink.findFirstOrThrow({
+              where: { wishlistId: run, label: "Family", revokedAt: null },
+            });
+            assert.ok(
+              Math.abs(+link.expiresAt - +link.createdAt - 7 * 86400000) <
+                60000,
+            );
+            await listLinks();
+            await db.wish.updateMany({
+              where: { wishlistId: run, title: "A book" },
+              data: { hidden: true },
+            });
+          },
+          async revoked() {
+            assert.equal(
+              await db.guestLink.count({
+                where: { wishlistId: run, revokedAt: null },
+              }),
+              0,
+            );
+            await listLinks();
+            await expect(page.getByRole("main")).toContainText(
+              /Revoked|Disabled/i,
+            );
+          },
+          async maximum() {
+            size("accessibility-extra-extra-extra-large");
+          },
+          async restore() {
+            size(initial);
+          },
+        },
+        "guests",
+      );
+    } finally {
+      size(initial);
+    }
+    console.log(
+      "Passed sharing card, isolated guest preview, live availability change and revocation.",
+    );
+  } else if (process.argv.includes("--sharing")) {
     await db.premiumGrant.create({
       data: {
         userId: owner,
@@ -345,11 +482,7 @@ try {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
-    const device = readFileSync(".local/mobile/step-6-2/device", "utf8").trim();
-    const size = (...args: string[]) =>
-      execFileSync("xcrun", ["simctl", "ui", device, "content_size", ...args], {
-        encoding: "utf8",
-      }).trim();
+    const size = simulatorTextSize();
     const initial = size();
     assert(initial && !["unknown", "unsupported"].includes(initial));
     const saved = () =>

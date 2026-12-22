@@ -143,7 +143,7 @@ export const listDetails = listCard.extend({
   ...attribution,
   description: z.string().max(2000).nullable(),
 });
-const productUrl = z
+export const productUrl = z
   .url({ protocol: /^https?$/ })
   .max(2048)
   .refine((value) => {

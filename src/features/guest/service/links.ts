@@ -1,6 +1,10 @@
 import { consumeRateLimit } from "@/features/auth/service/security";
 import { requirePremium } from "@/features/premium/service/entitlements";
-import { lockSharing, requireAdmin } from "@/features/sharing/service/access";
+import {
+  lockSharing,
+  requireAdmin,
+  SharingError,
+} from "@/features/sharing/service/access";
 import { sharingPage } from "@/features/sharing/service/schemas";
 import { manageableLists } from "@/features/wishlist/service/access";
 import { prisma } from "@/lib/prisma";
@@ -13,12 +17,18 @@ export const createGuestLink = async (
   sessionId: string,
   listId: string,
   input: unknown,
+  expectedHidden?: boolean,
 ) => {
   const data = guestLinkSchema.parse(input);
   await consumeRateLimit("guest-link-create", userId, 30, 60 * 60 * 1000);
   return prisma.$transaction(async (tx) => {
     const { list, role } = await lockSharing(tx, userId, sessionId, listId);
     requireAdmin(role);
+    if (
+      expectedHidden !== undefined &&
+      (list.publication === "DRAFT") !== expectedHidden
+    )
+      throw new SharingError("List visibility changed.");
     await requirePremium(list.ownerId!, tx);
     const token = generateRandomToken();
     const link = await tx.guestLink.create({

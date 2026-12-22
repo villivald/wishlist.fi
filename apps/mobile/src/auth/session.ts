@@ -428,6 +428,21 @@ export function deviceSession(
       input: Parameters<typeof api.leaveList>[0],
       signal: AbortSignal,
     ) => authorizedRequest(signal, (key) => api.leaveList(input, key, signal)),
+    links: (id: string, page: number, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.links(id, page, key, signal)),
+    manageLinks: (
+      id: string,
+      input: Parameters<typeof api.manageLinks>[1],
+      signal: AbortSignal,
+    ) =>
+      authorizedRequest(signal, (key) =>
+        api.manageLinks(id, input, key, signal),
+      ),
+    card: (
+      id: string,
+      input: Parameters<typeof api.card>[1],
+      signal: AbortSignal,
+    ) => authorizedRequest(signal, (key) => api.card(id, input, key, signal)),
     sharing: (
       id: string,
       members: number,

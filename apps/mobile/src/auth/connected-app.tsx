@@ -55,6 +55,7 @@ import {
   liveWebsite,
   type Arrival,
 } from "../records/links";
+import { GuestHost, useOpenGuest } from "../records/guest-view";
 import { promptForLink } from "../records/share";
 import { Visitor, type Entry } from "../records/visitor";
 import type { Navigation } from "../records/navigation";
@@ -86,6 +87,22 @@ export function ConnectedApp({
 }) {
   if (origin === liveWebsite && !ownerMode)
     throw new Error("Use the dedicated owner build");
+  const [api] = useState(() => createApi(origin, expoFetch, ownerMode));
+  return (
+    <GuestHost api={api}>
+      <ConnectedScreens api={api} origin={origin} ownerMode={ownerMode} />
+    </GuestHost>
+  );
+}
+function ConnectedScreens({
+  origin,
+  ownerMode,
+  api,
+}: {
+  origin: string;
+  ownerMode?: OwnerMode;
+  api: ReturnType<typeof createApi>;
+}) {
   const [state, setState] = useState<State>({ status: "checking" });
   // Keep the draft mounted, hidden, during a brief session check. Credentials
   // and permission to show data still come only from the session controller.
@@ -115,7 +132,6 @@ export function ConnectedApp({
   }
   const [arrival, setArrival] = useState<Arrival>();
   const [entry, setEntry] = useState<Entry>();
-  const [api] = useState(() => createApi(origin, expoFetch, ownerMode));
   useEffect(
     () => (ownerMode ? undefined : listenForLinks(setArrival)),
     [ownerMode],
@@ -368,6 +384,7 @@ function AccountScreen({
   setLocale: (locale: Locale) => void;
   visible: boolean;
 }) {
+  const openGuest = useOpenGuest();
   const { editProfile, editPassword } = settings ?? {};
   const insets = useSafeAreaInsets();
   const headingSize = useHeadingSize();
@@ -1145,7 +1162,7 @@ function AccountScreen({
                 (session?.user.emailVerified || form === "sessions") &&
                 button(
                   tr("Open test link", "Avaa testilinkki"),
-                  () => promptForLink(origin, locale),
+                  () => promptForLink(origin, locale, openGuest),
                   false,
                   busy,
                 )}

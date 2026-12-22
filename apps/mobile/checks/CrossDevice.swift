@@ -553,6 +553,134 @@ extension Sessions {
     signOut()
   }
 
+  func testGuests() throws {
+    prepare()
+    let run = URL(string: "CHECK_URL")!.lastPathComponent
+    login("host" + String(run.prefix(8)))
+    func reveal(_ item: XCUIElement) {
+      wait(item, 18)
+      for _ in 0..<7 {
+        if item.isHittable { return }
+        if item.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+      }
+      XCTAssertTrue(item.isHittable, item.description)
+    }
+    func choose(_ id: String) {
+      let button = app.buttons[id].firstMatch
+      reveal(button)
+      button.tap()
+    }
+    choose("record-" + run)
+    choose("share-access")
+    choose("preview-card")
+    reveal(app.buttons["export-card"])
+    capture("Sharing card")
+    choose("export-card")
+    let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Save to Files", "Copy", "Save Image"])).firstMatch
+    wait(sheet, 15)
+    let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: sheet)
+    wait(for: [ready], timeout: 6)
+    let backdrop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+    backdrop.tap()
+    if !sheet.waitForNonExistence(timeout: 2) { backdrop.tap() }
+    XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    choose("list-access")
+    choose("guest-links")
+    let label = app.textFields["guest-label"]
+    reveal(label)
+    capture("Guest links")
+    label.tap()
+    enter("Family", into: label)
+    let confirmation = app.switches["confirm-guest"]
+    reveal(confirmation)
+    confirmation.tap()
+    choose("create-guest")
+    // Do not capture the one-time address, copy it or send it elsewhere.
+    let guestCopy = app.buttons["Copy link"]
+    let guestShare = app.buttons["Share link"]
+    reveal(guestShare)
+    XCTAssertEqual(guestCopy.frame.width, guestShare.frame.width, accuracy: 1)
+    XCTAssertEqual(guestCopy.frame.midY, guestShare.frame.midY, accuracy: 1)
+    XCTAssertEqual(guestCopy.frame.height, guestShare.frame.height, accuracy: 1)
+    choose("preview-guest")
+    wait(app.staticTexts["Guest view · Read only"])
+    XCTAssertFalse(app.buttons["share-access"].exists)
+    XCTAssertFalse(app.buttons["Account"].exists)
+    XCTAssertFalse(app.buttons["record-" + run].exists)
+    let book = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'record-'")).firstMatch
+    reveal(book)
+    capture("Guest list")
+    book.tap()
+    wait(app.staticTexts["A book"])
+    XCTAssertFalse(app.buttons["reserve-wish"].exists)
+    checkpoint("opened")
+    wait(app.staticTexts["This item or link is unavailable. Ask for a new link if needed."], 22)
+    capture("Guest access change")
+    choose("Close guest view")
+    choose("finish-guest")
+    wait(app.alerts.buttons["Continue"])
+    app.alerts.buttons["Continue"].tap()
+    let revoke = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'disable-guest-'")).firstMatch
+    reveal(revoke)
+    revoke.tap()
+    wait(app.alerts.buttons["Revoke guest link"])
+    app.alerts.buttons["Revoke guest link"].tap()
+    wait(app.staticTexts["Revoked"])
+    checkpoint("revoked")
+    tap("Back")
+    wait(app.buttons["guest-links"])
+    tap("Back")
+    wait(app.buttons["list-access"])
+    tap("Back")
+    wait(app.buttons["share-access"])
+    tap("Account")
+    tap("Language and appearance")
+    tap("Dark")
+    tap("Suomi")
+    tap("Takaisin")
+    tap("Takaisin")
+    choose("share-access")
+    wait(app.buttons["Esikatsele QR-korttia"])
+    let copy = app.buttons["Kopioi linkki"]
+    let share = app.buttons["Jaa linkki"]
+    reveal(share)
+    let preview = app.buttons["Esikatsele QR-korttia"]
+    XCTAssertEqual(copy.frame.midY, share.frame.midY, accuracy: 1)
+    XCTAssertEqual(copy.frame.width, share.frame.width, accuracy: 1)
+    XCTAssertEqual(copy.frame.minX, preview.frame.minX, accuracy: 1)
+    XCTAssertEqual(share.frame.maxX, preview.frame.maxX, accuracy: 1)
+    XCTAssertEqual(copy.frame.height, preview.frame.height, accuracy: 1)
+    XCTAssertEqual(share.frame.height, preview.frame.height, accuracy: 1)
+    capture("Sharing in Finnish")
+    let width = preview.frame.width
+    func waitForShareWidth(_ expected: CGFloat) {
+      let deadline = Date(timeIntervalSinceNow: 8)
+      while Date() < deadline {
+        if share.exists && abs(share.frame.width - expected) < 1 { return }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+      }
+      XCTAssertEqual(share.frame.width, expected, accuracy: 1)
+    }
+    let pairedWidth = share.frame.width
+    checkpoint("maximum")
+    waitForShareWidth(width)
+    reveal(share)
+    XCTAssertEqual(copy.frame.width, width, accuracy: 1)
+    XCTAssertEqual(share.frame.width, width, accuracy: 1)
+    XCTAssertGreaterThan(share.frame.minY, copy.frame.maxY)
+    capture("Sharing at maximum text")
+    checkpoint("restore")
+    waitForShareWidth(pairedWidth)
+    tap("Takaisin")
+    tap("Tili")
+    tap("Kieli ja ulkoasu")
+    tap("English")
+    tap("System")
+    tap("Back")
+    tap("Back")
+    signOut()
+  }
+
   func testSharing() throws {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent

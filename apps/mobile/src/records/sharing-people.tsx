@@ -30,6 +30,7 @@ type Props = {
   draft?: InviteDraft;
   edit: (draft: InviteDraft | undefined) => void;
   visibility: () => void;
+  guests: () => void;
   block: SendBlock;
   refresh: () => void;
   tab: Tab;
@@ -318,6 +319,13 @@ export function People(props: Props) {
             " (pois käytöstä, kun lista on piilotettu)",
           )}
       </Label>
+      <Button
+        kind="row"
+        icon="link"
+        testID="guest-links"
+        label={tr("Guest links", "Vieraslinkit")}
+        onPress={props.guests}
+      />
       <Invite {...props} />
       <Choices
         items={[

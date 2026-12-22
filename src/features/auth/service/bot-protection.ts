@@ -17,6 +17,7 @@ const verificationSchema = z.object({
 export const verifyAccountChallenge = async (
   data: FormData,
   action: AccountChallenge,
+  expectedHostname?: string,
 ) => {
   if (data.getAll("website").some((value) => value !== "")) {
     throw new AuthError(rejected);
@@ -65,7 +66,7 @@ export const verifyAccountChallenge = async (
   if (
     !result.success ||
     result.action !== action ||
-    result.hostname !== new URL(getBaseUrl()).hostname
+    result.hostname !== (expectedHostname ?? new URL(getBaseUrl()).hostname)
   ) {
     throw new AuthError(rejected);
   }

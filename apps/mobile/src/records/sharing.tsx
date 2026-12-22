@@ -1,6 +1,6 @@
+import { useSharingRead } from "./sharing-read";
 import {
   useEffect,
-  useEffectEvent,
   useImperativeHandle,
   useRef,
   useState,
@@ -33,7 +33,8 @@ import type { Controller } from "./artwork";
 import { postingErrorMessage } from "@/features/moderation/posting-rules";
 import { PostingRules } from "./posting-rules";
 import { ReportMenu } from "./report-menu";
-import { ShareRecord } from "./share";
+import { GuestLinks } from "./guest-links";
+import { SharePanel } from "./share-panel";
 import type { InvitationTarget } from "./links";
 import { ListSettingsEditor } from "./list-settings-editor";
 import { People, type InviteDraft } from "./sharing-people";
@@ -52,61 +53,6 @@ type Props = {
   exit: (listId?: string | null) => void;
   switchAccount: (id: string) => Promise<void>;
 };
-
-function useSharingRead<T>(
-  active: boolean,
-  key: string,
-  load: (signal: AbortSignal) => Promise<T>,
-  paused = false,
-) {
-  const [result, set] = useState<{
-    key: string;
-    value: T | "missing" | "offline";
-  }>();
-  const [revision, update] = useState(0);
-  const request = useEffectEvent(load);
-  if (!active && result) set(undefined);
-  useEffect(() => {
-    if (!active || paused) return;
-    const task = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function fetchLatest() {
-      timer = setTimeout(() => {
-        task.abort();
-        set({ key, value: "offline" });
-      }, 18000);
-      try {
-        const value = await request(task.signal);
-        if (task.signal.aborted) return;
-        set({ key, value });
-        clearTimeout(timer);
-        timer = setTimeout(fetchLatest, 30000);
-      } catch (error) {
-        clearTimeout(timer);
-        if (!task.signal.aborted)
-          set({
-            key,
-            value:
-              error instanceof RequestError && error.code === "not_found"
-                ? "missing"
-                : "offline",
-          });
-      }
-    }
-    void fetchLatest();
-    return () => {
-      clearTimeout(timer);
-      task.abort();
-    };
-  }, [active, key, revision, paused]);
-  return {
-    result: active && result?.key === key ? result.value : undefined,
-    refresh: () => {
-      set(undefined);
-      update((n) => n + 1);
-    },
-  };
-}
 
 export function IncomingInvitations({
   load,
@@ -179,6 +125,7 @@ export function SharingEditor(props: Props) {
   const { t, c } = useControls();
   const tr = (en: string, fi: string) => (t.locale === "fi" ? fi : en);
   const [screen, show] = useState<"share" | "people" | "visibility">("share");
+  const [guests, manageGuests] = useState(false);
   const [rulesRequired, requireRules] = useState(false);
   const [canPublish, allowPublication] = useState(false);
   const [members, memberPage] = useState(1);
@@ -189,7 +136,7 @@ export function SharingEditor(props: Props) {
   const [error, warn] = useState("");
   const [tab, select] = useState<"members" | "pending">("members");
   const { result, refresh } = useSharingRead<AccessDetails | InvitationDetail>(
-    active && screen !== "visibility" && !rulesRequired,
+    active && screen !== "visibility" && !rulesRequired && !guests,
     `${members}-${pending}`,
     (signal) =>
       target.kind === "invitation"
@@ -228,10 +175,22 @@ export function SharingEditor(props: Props) {
   }
   const visibilityRef = useRef<() => void>(null);
   useImperativeHandle(cancelRef, () =>
-    screen === "visibility" || rulesRequired
+    guests || screen === "visibility" || rulesRequired
       ? () => visibilityRef.current?.()
       : back,
   );
+  if (guests && target.kind === "sharing")
+    return (
+      <GuestLinks
+        controller={controller}
+        active={active}
+        busy={busy}
+        setBusy={setBusy}
+        listId={target.listId}
+        cancelRef={visibilityRef}
+        close={() => manageGuests(false)}
+      />
+    );
   if (rulesRequired || (screen === "visibility" && !canPublish))
     return (
       <PostingRules
@@ -506,16 +465,17 @@ export function SharingEditor(props: Props) {
                     testID="list-access"
                     onPress={() => show("people")}
                   />
-                  <ShareRecord
-                    standalone
+                  <SharePanel
+                    data={result}
                     origin={origin}
-                    locale={t.locale === "fi" ? "fi" : "en"}
-                    target={{ kind: "list", listId: result.id, page: 1 }}
-                    hidden={result.access === "HIDDEN"}
+                    controller={controller}
+                    guests={() => manageGuests(true)}
+                    visibility={() => show("visibility")}
                   />
                 </>
               ) : (
                 <People
+                  guests={() => manageGuests(true)}
                   block={controller.changeBlock}
                   refresh={refresh}
                   data={result}

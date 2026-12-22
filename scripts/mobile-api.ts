@@ -19,7 +19,10 @@ const env = {
   ...testEnvironment,
   WISHLIST_MODERATOR_ID: process.env.WISHLIST_TEST_MODERATOR_ID ?? "",
   GOOGLE_IOS_CLIENT_ID: process.env.WISHLIST_TEST_GOOGLE_IOS_CLIENT_ID ?? "",
+  // The Mac website performs the guest exchange. Only the phone's
+  // Turnstile widget runs on the paired gateway hostname.
   APP_URL: "https://127.0.0.1:3018",
+  WISHLIST_TEST_CHALLENGE_HOST: phoneHostname ?? "",
 };
 if (phoneHostname) {
   const keys = parseEnv(
@@ -34,7 +37,6 @@ if (phoneHostname) {
       throw new Error("Expected a complete development Turnstile key pair");
     env[field] = value;
   }
-  env.APP_URL = `https://${phoneHostname}:3019`;
 }
 assertTestDatabase(env);
 if (process.argv.includes("--admin")) {
@@ -75,6 +77,8 @@ const result = spawnSync(
   [
     "node_modules/next/dist/bin/next",
     "dev",
+    // Turbopack repeatedly sent chunk restarts to the local guest page.
+    "--webpack",
     "--hostname",
     "127.0.0.1",
     "--port",

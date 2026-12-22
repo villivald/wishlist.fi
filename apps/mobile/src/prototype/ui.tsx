@@ -315,6 +315,7 @@ export function Button({
   selected,
   disabled = false,
   compact = false,
+  paired = false,
   navigation = false,
 }: {
   label: string;
@@ -329,6 +330,7 @@ export function Button({
   selected?: boolean;
   disabled?: boolean;
   compact?: boolean;
+  paired?: boolean;
   navigation?: boolean;
 }) {
   const { c, t, contrast } = useControls();
@@ -373,7 +375,15 @@ export function Button({
                 ? "transparent"
                 : c.surface,
         },
-        primary && !compact && { minHeight: 50 },
+        primary && !compact && !paired && { minHeight: 50 },
+        // Each action needs at least half the row after the 3% gap.
+        // Wider native labels wrap the pair onto two full-width rows.
+        paired && {
+          minWidth: "48.5%",
+          flexGrow: 1,
+          flexShrink: 1,
+          paddingHorizontal: 10,
+        },
         compact && { borderRadius: 24, paddingHorizontal: 10 },
         kind === "plain" && { paddingHorizontal: 3 },
         row && { minHeight: 58 },

@@ -7,10 +7,23 @@ import { hashToken } from "@/utils/crypto";
 import { maxPage, pageSize, readPageCount } from "@/utils/pagination";
 import { guestTokenSchema } from "./schemas";
 
+// Only internal callers can pass an exchanged credential. Never accept a
+// client-supplied digest in place of a guest secret.
+export class GuestCredential {
+  readonly digest: string;
+  constructor(token: string) {
+    this.digest = hashToken(guestTokenSchema.parse(token));
+  }
+}
 const activeLink = (token: unknown): Prisma.GuestLinkWhereInput => {
   const parsed = guestTokenSchema.safeParse(token);
   return {
-    tokenHash: parsed.success ? hashToken(parsed.data) : "invalid",
+    tokenHash:
+      token instanceof GuestCredential
+        ? token.digest
+        : parsed.success
+          ? hashToken(parsed.data)
+          : "invalid",
     revokedAt: null,
     expiresAt: { gt: new Date() },
   };

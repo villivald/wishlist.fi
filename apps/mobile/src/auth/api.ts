@@ -1,4 +1,17 @@
 import {
+  cardRequest,
+  guestRead,
+  guestPage,
+  guestSession,
+  guestDetail,
+  linkChange,
+  linkPage,
+  createdLink,
+  type GuestSession,
+  type LinkChange,
+  type CardRequest,
+} from "@/mobile-api/v1/guest-contracts";
+import {
   accessDetails,
   sharingChange,
   incomingPage,
@@ -52,6 +65,7 @@ import { liveWebsite, testWebsite } from "../records/links";
 import {
   loadRecords,
   loadArtwork,
+  loadImageVariant,
   type ReadTarget,
   type Artwork,
 } from "../records/load";
@@ -177,12 +191,15 @@ export function createApi(
       redirect: "error",
       credentials: "omit",
       headers: {
-        Accept:
-          path === "media/suggestion"
-            ? "image/jpeg, image/png, image/webp"
-            : path.startsWith("media/")
-              ? "image/webp"
-              : "application/json",
+        Accept: path.endsWith("/sharing-card")
+          ? "image/png"
+          : path === "guest"
+            ? "application/json, image/webp"
+            : path === "media/suggestion"
+              ? "image/jpeg, image/png, image/webp"
+              : path.startsWith("media/")
+                ? "image/webp"
+                : "application/json",
         ...(!owner &&
           method === "GET" &&
           (path === "profile" ||
@@ -432,6 +449,134 @@ export function createApi(
         leaveRequest.parse(input),
       );
       if (response.status !== 204) throw new RequestError("connection");
+    },
+    async links(
+      listId: string,
+      page: number,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await get(
+        token,
+        signal,
+      )(`lists/${wishlistIdSchema.parse(listId)}/guest-links?page=${page}`);
+      const result = linkPage.parse(await response.json());
+      if (result.id !== listId || result.page !== page)
+        throw new RequestError("connection");
+      return result;
+    },
+    async manageLinks(
+      listId: string,
+      input: LinkChange,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        `lists/${wishlistIdSchema.parse(listId)}/guest-links`,
+        "POST",
+        signal,
+        token,
+        linkChange.parse(input),
+      );
+      if (input.action === "create" && response.status === 201)
+        return createdLink.parse(await response.json());
+      if (input.action !== "revoke" || response.status !== 204)
+        throw new RequestError("connection");
+    },
+    async card(
+      listId: string,
+      input: CardRequest,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        `lists/${wishlistIdSchema.parse(listId)}/sharing-card`,
+        "POST",
+        signal,
+        token,
+        cardRequest.parse(input),
+      );
+      if (response.headers.get("content-type") !== "image/png")
+        throw new RequestError("connection");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (
+        bytes.length < 24 ||
+        bytes.length > 4 * 1024 * 1024 ||
+        bytes[0] !== 137 ||
+        new DataView(bytes.buffer).getUint32(16) !== 1200 ||
+        new DataView(bytes.buffer).getUint32(20) !== 800
+      )
+        throw new RequestError("connection");
+      return bytes;
+    },
+    async openGuest(fragment: string, signal: AbortSignal) {
+      const response = await send(
+        "guest",
+        "POST",
+        signal,
+        undefined,
+        guestRead.parse({ action: "open", token: fragment }),
+      );
+      return guestSession.parse(await response.json());
+    },
+    async guestList(
+      { credential, listId }: GuestSession,
+      page: number,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        "guest",
+        "POST",
+        signal,
+        undefined,
+        guestRead.parse({ action: "list", credential, listId, page }),
+      );
+      const result = guestPage.parse(await response.json());
+      if (result.id !== listId || result.page !== page)
+        throw new RequestError("connection");
+      return result;
+    },
+    async guestWish(
+      { credential, listId }: GuestSession,
+      wishId: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        "guest",
+        "POST",
+        signal,
+        undefined,
+        guestRead.parse({ action: "wish", credential, listId, wishId }),
+      );
+      const result = guestDetail.parse(await response.json());
+      if (result.id !== wishId) throw new RequestError("connection");
+      return result;
+    },
+    guestImage(
+      { credential, listId }: GuestSession,
+      source: Artwork,
+      size: number,
+      signal: AbortSignal,
+    ) {
+      return loadImageVariant(
+        (imageId, width) => {
+          return send(
+            "guest",
+            "POST",
+            signal,
+            undefined,
+            guestRead.parse({
+              action: "image",
+              credential,
+              listId,
+              imageId,
+              width,
+            }),
+          );
+        },
+        source,
+        size,
+      );
     },
     async sharing(
       listId: string,

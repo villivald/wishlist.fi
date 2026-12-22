@@ -67,6 +67,25 @@ describe("account challenge verification", () => {
     },
   );
 
+  it("checks the paired widget hostname separately from the Mac website", async () => {
+    vi.stubEnv("APP_URL", "https://127.0.0.1:3018");
+    const result = {
+      success: true,
+      hostname: "wishlist-test.local",
+      action: "sign_up",
+    };
+    vi.stubGlobal("fetch", response(result));
+    await expect(
+      verifyAccountChallenge(form(), "sign_up", result.hostname),
+    ).resolves.toBeUndefined();
+    vi.stubGlobal("fetch", response(result));
+    await expect(verify()).rejects.toThrow("security check");
+    vi.stubGlobal("fetch", response({ ...result, hostname: "127.0.0.1" }));
+    await expect(
+      verifyAccountChallenge(form(), "sign_up", result.hostname),
+    ).rejects.toThrow("security check");
+  });
+
   it("accepts only provider success for the configured hostname and action", async () => {
     vi.stubGlobal(
       "fetch",

@@ -255,10 +255,22 @@ export async function loadRecords(
 
 // Only the session controller sends credentials. The image view receives bytes
 // through a temporary data URI, never an authenticated URL or a file on disk.
-export async function loadArtwork(get: Get, source: Artwork, size: number) {
+export function loadArtwork(get: Get, source: Artwork, size: number) {
+  return loadImageVariant(
+    (id, width) => get(`media/${id}${width ? `?w=${width}` : ""}`),
+    source,
+    size,
+  );
+}
+
+export async function loadImageVariant(
+  get: (id: string, width: number | null) => Promise<Response>,
+  source: Artwork,
+  size: number,
+) {
   const { id, variantWidths } = artwork.parse(source);
   const width = variantWidths.filter((w) => w >= size).sort((a, b) => a - b)[0];
-  const response = await get(`media/${id}${width ? `?w=${width}` : ""}`);
+  const response = await get(id, width ?? null);
   if (
     response.headers.get("content-type") !== "image/webp" ||
     Number(response.headers.get("content-length")) > MAX_IMAGE_BYTES

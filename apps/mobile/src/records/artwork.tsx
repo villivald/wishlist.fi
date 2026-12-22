@@ -79,7 +79,7 @@ export function Picture({
   avatarSize = 68,
 }: {
   source: Artwork;
-  controller: Reader;
+  controller: Pick<Reader, "artwork" | "preview">;
   size?: PictureSize;
   avatarSize?: number;
 }) {

@@ -23,7 +23,7 @@ import { AuthError } from "@/features/auth/service/security";
 import { Prisma } from "@/generated/prisma/client";
 import { invalidateSession, validateSession } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
-import { acceptsDeviceUser } from "./access";
+import { acceptsDeviceUser, mobileAccess } from "./access";
 import {
   emailLanguageRequest,
   passwordChangeRequest,
@@ -105,7 +105,11 @@ async function checkChallenge(token: string, action: AccountChallenge) {
   const form = new FormData();
   form.set("cf-turnstile-response", token);
   try {
-    await verifyAccountChallenge(form, action);
+    const phoneHost =
+      mobileAccess().mode === "test"
+        ? process.env.WISHLIST_TEST_CHALLENGE_HOST
+        : undefined;
+    await verifyAccountChallenge(form, action, phoneHost || undefined);
   } catch (error) {
     if (error instanceof AuthError) throw new ApiError(403, "challenge_failed");
     throw error;

@@ -77,23 +77,26 @@ const textPaths = (
     .join("");
 };
 
-export const sharingCardUrl = (id: string, locale: string) =>
-  new URL(
-    localizedPath(`/lists/${encodeURIComponent(id)}`, locale),
-    getBaseUrl(),
-  ).href;
+export const sharingCardUrl = (
+  id: string,
+  locale: string,
+  origin = getBaseUrl(),
+) =>
+  new URL(localizedPath(`/lists/${encodeURIComponent(id)}`, locale), origin)
+    .href;
 
 export async function renderSharingCard(
   list: { id: string; title: string; theme: string; visibility: string },
   locale: string,
   showcase = false,
+  origin = getBaseUrl(),
 ) {
   const t = createText(locale);
   const theme = resolveListTheme(list.theme);
   const palette = listThemes[theme];
   const link = showcase
     ? new URL("/premium", getBaseUrl()).href
-    : sharingCardUrl(list.id, locale);
+    : sharingCardUrl(list.id, locale, origin);
   const qr = await QRCode.toBuffer(link, {
     width: 280,
     margin: 4,

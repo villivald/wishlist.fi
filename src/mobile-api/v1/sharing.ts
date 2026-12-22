@@ -47,24 +47,24 @@ import {
 
 type Context<Key extends string> = { params: Promise<Record<Key, string>> };
 const missing = () => new ApiError(404, "not_found");
-function validId(id: string) {
+export function validId(id: string) {
   if (!wishlistIdSchema.safeParse(id).success)
     throw new ApiError(400, "invalid_request");
   return id;
 }
-function page(request: Request, key: string) {
+export function page(request: Request, key: string) {
   const parsed = pageQuery.safeParse(
     new URL(request.url).searchParams.get(key) ?? undefined,
   );
   if (!parsed.success) throw new ApiError(400, "invalid_request");
   return parsed.data;
 }
-async function actor(request: Request) {
+export async function actor(request: Request) {
   const { user, session } = await deviceSession(request);
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
   return { id: user.id, session: session.id, email: user.email };
 }
-async function change<T>(userId: string, operation: () => Promise<T>) {
+export async function change<T>(userId: string, operation: () => Promise<T>) {
   await limitSharing(userId);
   try {
     return await operation();

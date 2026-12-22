@@ -33,6 +33,17 @@ export function recordLink(
   return website(origin) + localized;
 }
 
+// Never pass guest secrets to the navigation queue or the router.
+export function parseGuestLink(value: string, origin: string) {
+  if (origin === liveWebsite || !value.startsWith(testWebsite + "/"))
+    return null;
+  const match = /^(en|fi)\/guest#([a-z2-7]{32})$/.exec(
+    value.slice(testWebsite.length + 1),
+  );
+  return match && isLocale(match[1])
+    ? { locale: match[1], token: match[2] }
+    : null;
+}
 export function parseRecordLink(value: string, origin: string): Arrival | null {
   const phone = phoneTestWebsite(origin);
   const prefix =

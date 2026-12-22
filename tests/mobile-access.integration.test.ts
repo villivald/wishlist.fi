@@ -10,6 +10,7 @@ import { POST as changeFavorite } from "@/app/api/v1/favorites/route";
 import { POST as exchange } from "@/app/api/v1/google/exchange/route";
 import { GET as google } from "@/app/api/v1/google/route";
 import { POST as start } from "@/app/api/v1/google/start/route";
+import { POST as guest } from "@/app/api/v1/guest/route";
 import {
   GET as invitation,
   POST as join,
@@ -17,6 +18,10 @@ import {
 import { GET as incoming } from "@/app/api/v1/invitations/route";
 import { POST as leave } from "@/app/api/v1/library/leave/route";
 import { GET as library } from "@/app/api/v1/library/route";
+import {
+  GET as links,
+  POST as manageLinks,
+} from "@/app/api/v1/lists/[listId]/guest-links/route";
 import { GET as list } from "@/app/api/v1/lists/[listId]/route";
 import {
   GET as settings,
@@ -26,6 +31,7 @@ import {
   GET as sharing,
   POST as manageSharing,
 } from "@/app/api/v1/lists/[listId]/sharing/route";
+import { POST as card } from "@/app/api/v1/lists/[listId]/sharing-card/route";
 import {
   GET as reviewWish,
   POST as manageWish,
@@ -212,6 +218,10 @@ async function closedRoutes(token: string, creation = false) {
       ? []
       : [lookup(request(token)), addList(post()), addWish(post(), context)]),
     suggest(post()),
+    guest(post()),
+    links(request(token), context),
+    manageLinks(post(), context),
+    card(post(), context),
     sharing(request(token), context),
     manageSharing(post(), context),
     incoming(request(token)),

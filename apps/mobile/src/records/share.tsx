@@ -5,6 +5,7 @@ import type { Locale } from "@/i18n/config";
 import { Button, styles, useControls } from "../prototype/ui";
 import {
   liveWebsite,
+  parseGuestLink,
   parseRecordLink,
   receiveLink,
   recordLink,
@@ -13,18 +14,24 @@ import {
 } from "./links";
 import { phoneTestWebsite } from "./test-links";
 
-export function promptForLink(origin: string, locale: Locale) {
+export function promptForLink(
+  origin: string,
+  locale: Locale,
+  openGuest: (token: string, locale: Locale) => void,
+) {
   const fi = locale === "fi";
   Alert.prompt(
     fi ? "Avaa linkki" : "Open link",
     fi
-      ? "Liitä Wishlistin testilinkki listaan, toiveeseen tai kutsuun."
-      : "Paste a Wishlist test link to a list, wish or invitation.",
+      ? "Liitä Wishlistin testilinkki listaan, toiveeseen tai kutsuun tai liitä vieraslinkki."
+      : "Paste a Wishlist test link for a list, wish, invitation or guest view.",
     [
       { text: fi ? "Peru" : "Cancel", style: "cancel" },
       {
         text: fi ? "Avaa" : "Open",
         onPress: (value?: string) => {
+          const guest = parseGuestLink(value ?? "", origin);
+          if (guest) return openGuest(guest.token, guest.locale);
           const link = parseRecordLink(value ?? "", origin);
           if (link) receiveLink(link);
           else
@@ -48,9 +55,11 @@ export function ShareRecord({
   locale,
   target,
   standalone = false,
+  children,
   hidden = false,
 }: {
   standalone?: boolean;
+  children?: React.ReactNode;
   hidden?: boolean;
   origin: string;
   locale: Locale;
@@ -59,12 +68,8 @@ export function ShareRecord({
   const { c } = useControls();
   const fi = locale === "fi";
   const [expanded, expand] = useState(standalone);
-  const [feedback, show] = useState("");
   const url = recordLink(origin, locale, target);
   const phone = phoneTestWebsite(origin);
-  const manual = fi
-    ? "Valitse linkki ja kopioi se."
-    : "Select the link and copy it manually.";
   const title =
     target.kind === "list"
       ? fi
@@ -73,26 +78,12 @@ export function ShareRecord({
       : fi
         ? "Jaa toive"
         : "Share wish";
-  async function copy() {
-    try {
-      if (await setStringAsync(url)) {
-        const message = fi ? "Linkki kopioitu" : "Link copied";
-        show(message);
-        AccessibilityInfo.announceForAccessibility(message);
-        return;
-      }
-    } catch {
-      /* The selectable address remains available below. */
-    }
-    show(manual);
-  }
   const trigger = (
     <Button
       label={title}
       icon="square.and.arrow.up"
       onPress={() => {
         expand(!expanded);
-        show("");
       }}
     />
   );
@@ -124,30 +115,86 @@ export function ShareRecord({
                   : "Test link. Open on the development Mac or paste in Wishlist Sessions."}
             </Text>
           )}
-          <Text selectable style={[styles.text, styles.body, { color: c.ink }]}>
-            {url}
-          </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Button
-              label={fi ? "Kopioi linkki" : "Copy link"}
-              icon="doc.on.doc"
-              onPress={() => void copy()}
-            />
-            <Button
-              label={fi ? "Jaa…" : "Share…"}
-              onPress={() => {
-                show("");
-                void Share.share({ url }).catch(() => show(manual));
-              }}
-            />
-          </View>
-          {!!feedback && (
-            <Text style={[styles.text, styles.note, { color: c.ink }]}>
-              {feedback}
-            </Text>
-          )}
+          {children}
+          <LinkActions url={url} locale={locale} primary={standalone} />
         </>
       )}
     </View>
+  );
+}
+export function LinkActions({
+  locale,
+  url,
+  primary = false,
+}: {
+  locale: Locale;
+  url: string;
+  primary?: boolean;
+}) {
+  const { c } = useControls();
+  const fi = locale === "fi";
+  const [feedback, show] = useState("");
+  const manual = fi
+    ? "Valitse linkki ja kopioi se."
+    : "Select the link and copy it manually.";
+  async function copy() {
+    try {
+      if (await setStringAsync(url)) {
+        const message = fi ? "Linkki kopioitu" : "Link copied";
+        show(message);
+        AccessibilityInfo.announceForAccessibility(message);
+        return;
+      }
+    } catch {
+      /* The selectable address remains available below. */
+    }
+    show(manual);
+  }
+  return (
+    <>
+      <Text selectable style={[styles.text, styles.body, { color: c.ink }]}>
+        {url}
+      </Text>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          rowGap: 8,
+          columnGap: primary ? "3%" : 8,
+        }}
+      >
+        <Button
+          compact={!primary}
+          paired={primary}
+          label={fi ? "Kopioi linkki" : "Copy link"}
+          icon="doc.on.doc"
+          onPress={() => void copy()}
+        />
+        <Button
+          compact={!primary}
+          paired={primary}
+          kind={primary ? "primary" : "outline"}
+          icon="square.and.arrow.up"
+          label={
+            primary
+              ? fi
+                ? "Jaa linkki"
+                : "Share link"
+              : fi
+                ? "Jaa…"
+                : "Share…"
+          }
+          onPress={() => {
+            show("");
+            void Share.share({ url }).catch(() => show(manual));
+          }}
+        />
+      </View>
+      {!!feedback && (
+        <Text style={[styles.text, styles.note, { color: c.ink }]}>
+          {feedback}
+        </Text>
+      )}
+    </>
   );
 }

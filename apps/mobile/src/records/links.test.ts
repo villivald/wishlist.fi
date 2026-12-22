@@ -3,6 +3,7 @@ import { redirectSystemPath } from "../app/+native-intent";
 import {
   listenForLinks,
   liveWebsite,
+  parseGuestLink,
   parseRecordLink,
   recordLink,
   testWebsite,
@@ -25,6 +26,21 @@ it("keeps invitation reviews on exact local website paths", () => {
     ).toBeNull();
   expect(parseRecordLink(liveWebsite + path, liveWebsite)).toBeNull();
   expect(parseRecordLink(testWebsite + path, liveWebsite)).toBeNull();
+});
+it("only accepts exact local guest fragments outside record navigation", () => {
+  const token = "b".repeat(32);
+  const url = testWebsite + "/fi/guest#" + token;
+  expect(parseGuestLink(url, testWebsite)).toEqual({ locale: "fi", token });
+  expect(parseRecordLink(url, testWebsite)).toBeNull();
+  expect(parseGuestLink(url, liveWebsite)).toBeNull();
+  for (const bad of [
+    url + "x",
+    url + "?list=1",
+    url.slice(0, -1),
+    url.replace("#", "?"),
+    url.replace(testWebsite, liveWebsite),
+  ])
+    expect(parseGuestLink(bad, testWebsite)).toBeNull();
 });
 const wish = { kind: "wish", listId: "list_1", wishId: "wish-1" } as const;
 const list = { kind: "list", listId: "list_1", page: 1 } as const;
