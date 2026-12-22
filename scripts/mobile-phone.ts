@@ -53,6 +53,8 @@ const server = createServer(
     const key = Buffer.from(String(headers["x-wishlist-test"] ?? ""));
     const paired =
       key.length === pairing.length && timingSafeEqual(key, pairing);
+    const manage =
+      /^\/api\/v1\/lists\/[\w-]{1,128}\/wishes\/[\w-]{1,128}\/manage$/;
     const readRecord =
       method === "GET" &&
       (/^\/api\/v1\/(?:lists|library|reservations|lists\/[\w-]{1,128}\/wishes)(?:\?page=[1-9]\d{0,4})?$/.test(
@@ -63,6 +65,12 @@ const server = createServer(
         ) ||
         /^\/api\/v1\/lists\/[\w-]{1,128}\/settings$/.test(url ?? "") ||
         /^\/api\/v1\/blocks(?:\?after=[\w-]{1,128})?$/.test(url ?? "") ||
+        /^\/api\/v1\/lists\/[\w-]{1,128}\/wishes\?page=[1-9]\d{0,4}&sort=(?:newest|oldest|priority|title)(?:&reserved=1)?(?:&fulfilled=1)?$/.test(
+          url ?? "",
+        ) ||
+        /^\/api\/v1\/lists\/[\w-]{1,128}\/wishes\/[\w-]{1,128}\/manage\?mode=(?:manage|move|copy)$/.test(
+          url ?? "",
+        ) ||
         pairedCollectionPath(url ?? "") ||
         /^\/api\/v1\/picks\?lang=(?:en|fi)$/.test(url ?? "") ||
         /^\/api\/v1\/people\?username=[\w-]{2,40}&page=[1-9]\d{0,3}&lang=(?:en|fi)$/.test(
@@ -74,7 +82,8 @@ const server = createServer(
     const writeRecord =
       (method === "GET" && url === "/api/v1/operations/current") ||
       (method === "POST" &&
-        (url === "/api/v1/media/suggestion" ||
+        (manage.test(url ?? "") ||
+          url === "/api/v1/media/suggestion" ||
           /^\/api\/v1\/lists\/[\w-]{1,128}\/settings$/.test(url ?? "") ||
           /^\/api\/v1\/lists(?:\/[\w-]{1,128}\/wishes(?:\/[\w-]{1,128}\/reservations)?)?$/.test(
             url ?? "",
@@ -150,6 +159,7 @@ const server = createServer(
           "referrer-policy",
           "retry-after",
           "x-wishlist-access",
+          "x-wishlist-fulfilled",
         ]) {
           const value = response.headers[name];
           if (value) outgoing.setHeader(name, value);

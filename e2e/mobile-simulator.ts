@@ -9,7 +9,11 @@ import { promisify } from "node:util";
 // development API. Discard the successful reply, then block receipt checks
 // until XCTest has seen the disconnected state. Never log request data.
 // Settings recover by rereading the saved version without a second POST.
-async function interruptedWrite(settings: boolean) {
+async function interruptedWrite(
+  mode: "cross-device" | "list-settings" | "wish-management",
+) {
+  const settings = mode !== "cross-device";
+  const path = mode === "wish-management" ? "/manage" : "/settings";
   const cert = readFileSync(".local/mobile/step-6-2/cert.pem");
   const key = readFileSync(".local/mobile/step-6-2/key.pem");
   let disconnected = false;
@@ -25,7 +29,7 @@ async function interruptedWrite(settings: boolean) {
     const lookup =
       method === "GET" &&
       (settings
-        ? url.endsWith("/settings")
+        ? url.split("?")[0].endsWith(path)
         : url === "/api/v1/operations/current");
     if (!settings && lookup && disconnected) {
       blocked = true;
@@ -35,7 +39,7 @@ async function interruptedWrite(settings: boolean) {
     const submit =
       method === "POST" &&
       (settings
-        ? !recovered && url.endsWith("/settings")
+        ? !recovered && url.split("?")[0].endsWith(path)
         : url.endsWith("/reservations"));
     if (submit) submissions++;
     const upstream = request(
@@ -107,6 +111,7 @@ export async function simulatorCheck(
     | "leave"
     | "list-settings"
     | "list-management"
+    | "wish-management"
     | "category-switches"
     | "search"
     | "verification"
@@ -120,9 +125,11 @@ export async function simulatorCheck(
   }).trim()}/libexec`;
   let failure: unknown;
   const relay =
-    (mode === "cross-device" || mode === "list-settings") &&
+    (mode === "cross-device" ||
+      mode === "list-settings" ||
+      mode === "wish-management") &&
     process.env.WISHLIST_SIMULATOR_CHECK === "interrupt"
-      ? await interruptedWrite(mode === "list-settings")
+      ? await interruptedWrite(mode)
       : undefined;
   if (relay && mode === "cross-device")
     queue.splice(2, 0, ["reconnect", async () => relay.reconnect()]);
@@ -154,7 +161,11 @@ export async function simulatorCheck(
         WISHLIST_CHECK_URL: `http://127.0.0.1:${address.port}/${run}`,
       },
       timeout:
-        mode === "categories" || mode === "list-management" ? 540000 : 200000,
+        mode === "categories" ||
+        mode === "list-management" ||
+        mode === "wish-management"
+          ? 540000
+          : 200000,
       maxBuffer: 16000000,
     };
     await promisify(execFile)(

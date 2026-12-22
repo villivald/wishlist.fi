@@ -76,6 +76,7 @@ export function WishForm({
 
   const imageSection = useRef<HTMLDetailsElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  const [preparing, setPreparing] = useState(false);
   const [image, setImage] = useState<SelectedImage | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
   const previewUrl = image?.previewUrl;
@@ -153,7 +154,7 @@ export function WishForm({
             : null;
         if (section) section.open = true;
       }}
-      aria-busy={pending}
+      aria-busy={pending || preparing}
     >
       <ActionFeedback state={state} />
 
@@ -198,6 +199,12 @@ export function WishForm({
                   <input type="hidden" name="removeImage" value="on" />
                 )}
                 <ImagePicker
+                  preparing={preparing}
+                  setPreparing={(busy) => {
+                    if (busy && imageSection.current)
+                      imageSection.current.open = true;
+                    setPreparing(busy);
+                  }}
                   value={image}
                   onChange={(value) => {
                     if (imageSection.current) imageSection.current.open = true;
@@ -318,7 +325,11 @@ export function WishForm({
           </div>
         </fieldset>
         <div className={styles.actions}>
-          <button type="submit" disabled={pending} className={styles.button}>
+          <button
+            type="submit"
+            disabled={pending || preparing}
+            className={styles.button}
+          >
             {pending ? t("Saving…") : wish ? t("Save changes") : t("Add wish")}
           </button>
           <Link href={wish ? wishPath(listId, wish.id) : listPath(listId)}>

@@ -46,6 +46,7 @@ export function Card({
   status,
   source,
   onPress,
+  copy,
   tile = false,
   tone = 0,
   person = false,
@@ -58,6 +59,7 @@ export function Card({
   status?: string;
   source?: number | { uri?: string };
   onPress: () => void;
+  copy?: () => void;
   tile?: boolean;
   tone?: number;
   person?: boolean;
@@ -85,6 +87,15 @@ export function Card({
         .filter(Boolean)
         .join(", ")}
       {...trigger}
+      onLongPress={copy}
+      accessibilityActions={
+        copy
+          ? [{ name: "copy", label: tr("Copy wish", "Kopioi toive") }]
+          : undefined
+      }
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "copy") copy?.();
+      }}
       style={({ pressed }) => [
         styles.panel,
         !wide && styles.split,

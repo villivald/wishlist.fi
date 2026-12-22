@@ -27,6 +27,7 @@ import {
 } from "@/mobile-api/v1/records";
 import { listThemes } from "@/features/premium/themes";
 import { ThemeChoices } from "../theme-choices";
+import { usePhotoPicker } from "./photo";
 import { CoverField, Visibility, ReviewChanges } from "./list-controls";
 import { RequestError } from "../auth/api";
 import {
@@ -76,6 +77,7 @@ export function ListSettingsEditor({
   const { height, fontScale } = useWindowDimensions();
   const inline = fontScale > 1.55 || height < 600;
   const { bind, report, scrollRef } = useFormFields();
+  const picker = usePhotoPicker();
   const [draft, edit] = useState<Draft>();
   const [error, setError] = useState("");
   const [pending, check] = useState<SettingsSave>();
@@ -344,8 +346,8 @@ export function ListSettingsEditor({
                   "Muutos edellyttää listan omistajalta Premiumia.",
                 )
               : tr(
-                  "Check the fields and choose a JPEG, PNG or WebP up to 3 MB.",
-                  "Tarkista tiedot ja valitse enintään 3 Mt:n JPEG-, PNG- tai WebP-kuva.",
+                  "Check the fields and try a different photo or remove it.",
+                  "Tarkista tiedot ja kokeile toista kuvaa tai poista kuva.",
                 )),
       );
     } finally {
@@ -386,7 +388,14 @@ export function ListSettingsEditor({
             : t("Save changes")
         }
         busy={busy}
-        disabled={!dirty || !!pending || !!conflict || !latest || restricted}
+        disabled={
+          picker.picking ||
+          !dirty ||
+          !!pending ||
+          !!conflict ||
+          !latest ||
+          restricted
+        }
         onPress={save}
       />
     </>
@@ -516,16 +525,19 @@ export function ListSettingsEditor({
                   choose={(theme) => edit({ ...input, theme })}
                 />
                 <CoverField
+                  picker={picker}
                   controller={controller}
                   current={input.base.image}
                   selection={input.cover}
-                  change={(cover) => edit({ ...input, cover })}
+                  change={(cover) =>
+                    edit((current) => ({ ...(current ?? input), cover }))
+                  }
                 />
                 <Button
                   testID="delete-list"
                   kind="danger"
                   label={t("Delete list")}
-                  disabled={busy || !!conflict}
+                  disabled={picker.picking || busy || !!conflict}
                   onPress={confirmDelete}
                 />
               </View>

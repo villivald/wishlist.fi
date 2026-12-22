@@ -1,3 +1,5 @@
+import { WishManager } from "./wish-manager";
+import type { WishTarget } from "./wish-edit";
 import { postingErrorMessage } from "@/features/moderation/posting-rules";
 import { PostingRules } from "./posting-rules";
 import { uuid } from "expo";
@@ -108,6 +110,7 @@ function WorkspaceScreens({
   const ownerRead = ownerMode === "read";
   const [editor, edit] = useState<
     | EditorTarget
+    | WishTarget
     | { kind: "settings"; listId: string }
     | { kind: "profile"; profile: Profile }
     | { kind: "password" }
@@ -176,8 +179,8 @@ function WorkspaceScreens({
                   )
                 : code === "invalid_request" || code === "too_large"
                   ? tr(
-                      "Check the fields and choose a JPEG, PNG or WebP up to 3 MB, or remove the photo.",
-                      "Tarkista tiedot ja valitse enintään 3 Mt:n JPEG-, PNG- tai WebP-kuva tai poista kuva.",
+                      "Check the fields and try a different photo or remove it.",
+                      "Tarkista tiedot ja kokeile toista kuvaa tai poista kuva.",
                     )
                   : tr(
                       "This item may have changed or you may have lost access. Check the latest details.",
@@ -358,6 +361,35 @@ function WorkspaceScreens({
                   close={() => edit(undefined)}
                   cancelRef={cancelRef}
                   active={!checking && visible && !blocked}
+                />
+              ) : editor?.kind === "manageWish" ? (
+                <WishManager
+                  target={editor}
+                  controller={controller}
+                  active={!checking && visible && !blocked}
+                  busy={savingEditor}
+                  setBusy={setSavingEditor}
+                  cancelRef={cancelRef}
+                  close={() => edit(undefined)}
+                  finish={(destination) => {
+                    edit(undefined);
+                    read.cancel();
+                    if (destination) {
+                      nav.afterWish(
+                        editor.wishId,
+                        destination === "list"
+                          ? { kind: "list", listId: editor.listId, page: 1 }
+                          : { kind: "wish", ...destination },
+                      );
+                      rebuildStack((n) => n + 1);
+                    } else if (editor.mode !== "copy") {
+                      nav.show({
+                        kind: "wish",
+                        listId: editor.listId,
+                        wishId: editor.wishId,
+                      });
+                    }
+                  }}
                 />
               ) : editor?.kind === "settings" ? (
                 <ListSettingsEditor

@@ -45,6 +45,7 @@ import {
   wishDetails,
   wishesPage,
 } from "./records";
+import { wishSort } from "./wish-actions";
 
 type Context<Keys extends string> = { params: Promise<Record<Keys, string>> };
 const missing = () => new ApiError(404, "not_found");
@@ -272,18 +273,51 @@ function presentWish(wish: Wish) {
 export const wishes = viewingEndpoint(
   async (user, request, { params }: Context<"listId">) => {
     const listId = id((await params).listId);
+    const query = new URL(request.url).searchParams;
+    const sort = wishSort.safeParse(query.get("sort") ?? "newest");
+    const filtered = ["sort", "fulfilled", "reserved"].some((key) =>
+      query.has(key),
+    );
+    if (
+      !sort.success ||
+      (filtered && mobileAccess().mode !== "test") ||
+      ["fulfilled", "reserved"].some(
+        (key) => query.has(key) && query.get(key) !== "1",
+      )
+    )
+      throw new ApiError(400, "invalid_request");
+    const fulfilled = query.has("fulfilled");
     const { wishes, ...paging } = await readCurrentWishes(
       listId,
       user,
       page(request),
+      {
+        sort: sort.data,
+        fulfilled,
+        reserved: query.has("reserved"),
+      },
     );
-    // An inaccessible parent must not look like a readable empty collection.
-    if (!(await readWishlist(listId, user))) throw missing();
-    return json(
+    const parent = await readWishlist(listId, user);
+    if (!parent || (fulfilled && !parent.canManage)) throw missing();
+    const response = json(
       wishesPage.parse({ ...paging, items: wishes.map(presentWish) }),
     );
+    if (filtered && !fulfilled && parent.canManage) {
+      const count = await prisma.wish.count({
+        where: {
+          wishlistId: listId,
+          fulfilledAt: { not: null },
+          wishlist: {
+            memberships: { some: { userId: user ?? "", role: "ADMIN" } },
+            archivedAt: null,
+          },
+        },
+      });
+      response.headers.set("X-Wishlist-Fulfilled", String(count));
+    }
+    return response;
   },
-  "page",
+  ["page", "sort", "fulfilled", "reserved"],
 );
 
 export const wish = viewingEndpoint(

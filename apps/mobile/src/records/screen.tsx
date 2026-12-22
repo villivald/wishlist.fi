@@ -1,3 +1,5 @@
+import type { WishTarget } from "./wish-edit";
+import { WishFilters } from "./wish-filters";
 import { Image, type ImageRef } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import { SymbolView } from "expo-symbols";
@@ -58,7 +60,9 @@ type Props = {
   logo?: ImageRef | null;
   ownerMode?: OwnerMode;
   origin: string;
-  edit?: (target: EditorTarget | { kind: "settings"; listId: string }) => void;
+  edit?: (
+    target: EditorTarget | WishTarget | { kind: "settings"; listId: string },
+  ) => void;
 
   disabled?: boolean;
   target: Destination;
@@ -327,8 +331,10 @@ export function RecordsScreen({
             )}
           </Panel>
         );
+      if (target.kind === "list" && target.onlyReserved)
+        return body(tr("No reserved wishes.", "Ei varattuja toiveita."));
       return body(
-        data.list?.canManage && edit
+        data.kind === "list" && data.list.canManage && edit
           ? tr(
               "Add your first wish above. A title is enough.",
               "Lisää ensimmäinen toiveesi yllä. Pelkkä nimi riittää.",
@@ -385,7 +391,38 @@ export function RecordsScreen({
       />
     );
   }
-  const reservation = reservationAction();
+  const copy =
+    !ownerMode && edit && !unverified
+      ? (listId: string, wishId: string) =>
+          edit({ kind: "manageWish", mode: "copy", listId, wishId })
+      : undefined;
+  const managing =
+    !ownerMode &&
+    edit &&
+    typeof result === "object" &&
+    result.kind === "wish" &&
+    result.wish.management
+      ? result.wish
+      : undefined;
+  const reservation =
+    managing && edit ? (
+      <Button
+        kind="primary"
+        icon="pencil"
+        testID="edit-wish"
+        label={t("Edit wish")}
+        onPress={() =>
+          edit({
+            kind: "manageWish",
+            mode: "edit",
+            listId: managing.wishlist.id,
+            wishId: managing.id,
+          })
+        }
+      />
+    ) : (
+      reservationAction()
+    );
   function listCards(items: readonly ListRow[]) {
     return items.map((list, index) => {
       if ("hidden" in list)
@@ -455,7 +492,7 @@ export function RecordsScreen({
           (target.kind === "browse" || target.kind === "favorites") && (
             <Collection
               data={data.collection}
-              {...{ target, controller, nav, price }}
+              {...{ target, controller, nav, price, copy }}
             />
           )
         );
@@ -485,6 +522,7 @@ export function RecordsScreen({
                   )}
                   <Card
                     id={id}
+                    copy={copy ? () => copy(wishlist.id, wish.id) : undefined}
                     name={wish.title}
                     media={picture(wish.image)}
                     info={[wishlist.title, price(wish)]
@@ -529,6 +567,39 @@ export function RecordsScreen({
           list.access === "PUBLIC" &&
           !ownerMode &&
           (!list.canManage || (target.kind === "list" && !!target.from));
+        const grid = (items: Wish[]) => (
+          <Grid>
+            {items.map((wish, index) => (
+              <Card
+                tile
+                id={wish.id}
+                copy={copy ? () => copy(list.id, wish.id) : undefined}
+                key={wish.id}
+                name={wish.title}
+                tone={index}
+                info={meta(wish)}
+                media={picture(wish.image, "wishTile")}
+                status={
+                  wish.reservation.state === "available" ||
+                  wish.reservation.state === "disabled"
+                    ? undefined
+                    : status(wish.reservation.state)
+                }
+                onPress={() =>
+                  nav.open({
+                    kind: "wish",
+                    listId: list.id,
+                    wishId: wish.id,
+                    from:
+                      !wish.management && target.kind === "list"
+                        ? target.from
+                        : undefined,
+                  })
+                }
+              />
+            ))}
+          </Grid>
+        );
         const settings =
           list.canManage && !ownerMode && edit ? (
             <Button
@@ -644,39 +715,56 @@ export function RecordsScreen({
                 target={{ kind: "list", listId: list.id, page: 1 }}
               />
             )}
+            {!ownerMode && target.kind === "list" && (
+              <WishFilters target={target} change={nav.show} />
+            )}
             {!!data.collection.items.length && (
               <Label kind="title">
                 {publicView ? t("Wishes") : t("Current wishes")}
               </Label>
             )}
-            <Grid>
-              {data.collection.items.map((wish, index) => (
-                <Card
-                  tile
-                  id={wish.id}
-                  key={wish.id}
-                  name={wish.title}
-                  tone={index}
-                  info={meta(wish)}
-                  media={picture(wish.image, "wishTile")}
-                  status={
-                    wish.reservation.state === "available" ||
-                    wish.reservation.state === "disabled"
-                      ? undefined
-                      : status(wish.reservation.state)
-                  }
-                  onPress={() =>
-                    nav.open({
-                      kind: "wish",
-                      listId: list.id,
-                      wishId: wish.id,
-                      from: target.kind === "list" ? target.from : undefined,
-                    })
-                  }
-                />
-              ))}
-            </Grid>
+            {grid(data.collection.items)}
             {page(data)}
+            {!ownerMode &&
+              target.kind === "list" &&
+              list.canManage &&
+              !target.onlyReserved &&
+              !!data.fulfilledCount && (
+                <>
+                  <Button
+                    testID="fulfilled-wishes"
+                    label={
+                      target.fulfilledPage
+                        ? tr(
+                            `Hide fulfilled wishes (${data.fulfilledCount})`,
+                            `Piilota toteutuneet toiveet (${data.fulfilledCount})`,
+                          )
+                        : tr(
+                            `Show fulfilled wishes (${data.fulfilledCount})`,
+                            `Näytä toteutuneet toiveet (${data.fulfilledCount})`,
+                          )
+                    }
+                    onPress={() =>
+                      nav.show({
+                        ...target,
+                        fulfilledPage: target.fulfilledPage ? undefined : 1,
+                      })
+                    }
+                  />
+                  {data.fulfilled && (
+                    <>
+                      {grid(data.fulfilled.items)}
+                      <Pagination
+                        page={data.fulfilled.page}
+                        totalPages={data.fulfilled.totalPages}
+                        go={(fulfilledPage) =>
+                          nav.show({ ...target, fulfilledPage })
+                        }
+                      />
+                    </>
+                  )}
+                </>
+              )}
             {publicView && (
               <ShareRecord
                 origin={origin}
@@ -703,6 +791,13 @@ export function RecordsScreen({
         const { reservation: booking, externalUrl: productUrl } = wish;
         const mine = booking.state === "mine" || booking.state === "group";
         const info = meta(wish);
+        const manage = (mode: WishTarget["mode"]) =>
+          edit?.({
+            kind: "manageWish",
+            mode,
+            listId: wish.wishlist.id,
+            wishId: wish.id,
+          });
         return (
           <>
             {report ? (
@@ -794,6 +889,61 @@ export function RecordsScreen({
                   }}
                 />
               )}
+            {managing && reservationAction()}
+            {managing && wish.management && (
+              <>
+                <Button
+                  testID="fulfill-wish"
+                  label={
+                    wish.management.fulfilled
+                      ? t("Reopen wish")
+                      : t("Mark as fulfilled")
+                  }
+                  onPress={() =>
+                    manage(wish.management?.fulfilled ? "reopen" : "fulfill")
+                  }
+                />
+                <Button
+                  testID="hide-wish"
+                  label={
+                    wish.management.hidden
+                      ? tr("Show wish", "Näytä toive")
+                      : tr("Hide wish", "Piilota toive")
+                  }
+                  onPress={() =>
+                    manage(wish.management?.hidden ? "unhide" : "hide")
+                  }
+                />
+              </>
+            )}
+            {copy && !data.wishOnly && (
+              <Row>
+                <Button
+                  compact
+                  testID="copy-wish"
+                  icon="doc.on.doc"
+                  label={tr("Copy wish", "Kopioi toive")}
+                  onPress={() => manage("copy")}
+                />
+                {managing && (
+                  <Button
+                    compact
+                    testID="move-wish"
+                    icon="arrow.right"
+                    label={t("Move wish")}
+                    onPress={() => manage("move")}
+                  />
+                )}
+              </Row>
+            )}
+            {managing && (
+              <Button
+                kind="danger"
+                testID="delete-wish"
+                label={t("Delete wish")}
+                onPress={() => manage("delete")}
+              />
+            )}
             {!ownerMode && booking.state === "mine" && (
               <>
                 <Button

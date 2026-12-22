@@ -10,8 +10,9 @@ import {
 } from "react";
 import shell from "@/components/shell.module.css";
 import { useText } from "@/i18n/use-text";
-import { MAX_IMAGE_BYTES, type MediaImage as ImageDetails } from "../types";
+import { MediaError, type MediaImage as ImageDetails } from "../types";
 import { suggestionUrl } from "../utils/image-suggestion";
+import { prepareUpload } from "../utils/prepare-upload";
 import { ImagePreview } from "./image-preview";
 import { ImageSuggestion } from "./image-suggestion";
 import { ImageUploadGuidance } from "./image-upload-guidance";
@@ -30,6 +31,8 @@ export function ImagePicker({
   value,
   onChange,
   resetKey,
+  preparing,
+  setPreparing,
   productUrl,
   listId,
   creating = true,
@@ -40,6 +43,8 @@ export function ImagePicker({
   value: SelectedImage | null;
   onChange: (image: SelectedImage | null) => void;
   resetKey: number;
+  preparing: boolean;
+  setPreparing: (busy: boolean) => void;
   productUrl: string;
   listId: string;
   creating?: boolean;
@@ -80,27 +85,46 @@ export function ImagePicker({
     }
   }, [file, resetKey]);
 
-  const select = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
-    const message = file
-      ? file.size > MAX_IMAGE_BYTES
-        ? "Choose an image up to 3 MB."
-        : !["image/jpeg", "image/png", "image/webp"].includes(file.type)
-          ? "Choose a JPEG, PNG, or WebP image."
-          : ""
-      : "";
-
-    event.currentTarget.setCustomValidity(t.message(message));
-    setError(message);
-    if (file && !message) {
+  const select = async (event: ChangeEvent<HTMLInputElement>) => {
+    const field = event.currentTarget;
+    const source = field.files?.[0];
+    if (!source) return;
+    // Never let the original enter a form submission, including Enter on a text field.
+    field.value = "";
+    field.setCustomValidity(t("Preparing image…"));
+    setPreparing(true);
+    setError("");
+    try {
+      const prepared = await prepareUpload(source);
+      if (field !== input.current) return;
+      const transfer = new DataTransfer();
+      transfer.items.add(prepared);
+      field.files = transfer.files;
+      field.setCustomValidity("");
       setSkippedUrl(url);
       focusSelection.current = true;
+      onChange({
+        file: prepared,
+        alt: value?.alt ?? "",
+        previewUrl: URL.createObjectURL(prepared),
+      });
+    } catch (reason) {
+      if (field !== input.current) return;
+      const message =
+        reason instanceof MediaError
+          ? reason.message
+          : "Couldn’t resize this image. Choose a smaller one.";
+      if (file) {
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        field.files = transfer.files;
+      }
+      field.setCustomValidity(file ? "" : t.message(message));
+      setError(message);
+      uploadButton.current?.focus();
+    } finally {
+      setPreparing(false);
     }
-    onChange(
-      file && !message
-        ? { file, alt: value?.alt ?? "", previewUrl: URL.createObjectURL(file) }
-        : null,
-    );
   };
 
   const clear = () => {
@@ -136,6 +160,7 @@ export function ImagePicker({
                 className={
                   removing ? shell["secondary-button"] : styles["quiet-button"]
                 }
+                disabled={preparing}
                 onClick={onToggleRemoval}
               >
                 {!removing && <Trash2 size={16} aria-hidden="true" />}
@@ -153,7 +178,7 @@ export function ImagePicker({
           </span>
         </p>
       )}
-      {!value && url && skippedUrl !== url && (
+      {!preparing && !value && url && skippedUrl !== url && (
         <ImageSuggestion
           key={url}
           url={url}
@@ -188,6 +213,7 @@ export function ImagePicker({
             <button
               type="button"
               className={styles["quiet-button"]}
+              disabled={preparing}
               onClick={clear}
             >
               {t("Remove selected image")}
@@ -219,6 +245,7 @@ export function ImagePicker({
             <input
               id={`${id}-alt`}
               name="imageAlt"
+              readOnly={preparing}
               maxLength={300}
               value={value.alt}
               onChange={(event) =>
@@ -259,13 +286,14 @@ export function ImagePicker({
           ref={uploadButton}
           type="button"
           className={`${shell["secondary-button"]} ${styles["upload-button"]}`}
-          disabled={!ready}
+          disabled={!ready || preparing}
           onClick={() => input.current?.click()}
           aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
         >
           <Upload size={18} aria-hidden="true" />
           {t("Choose image")}
         </button>
+        {preparing && <p role="status">{t("Preparing image…")}</p>}
         <ImageUploadGuidance kind="wish" id={`${id}-help`} compact />
         {error && (
           <p id={`${id}-error`} role="alert" className={shell["error-text"]}>
@@ -276,6 +304,7 @@ export function ImagePicker({
           <button
             type="button"
             className={styles["quiet-button"]}
+            disabled={preparing}
             onClick={clear}
           >
             {t("Remove selected image")}

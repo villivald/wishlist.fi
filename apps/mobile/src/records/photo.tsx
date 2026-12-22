@@ -1,9 +1,13 @@
-import { File } from "expo-file-system";
+import { requireNativeModule } from "expo";
+import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import * as Picker from "expo-image-picker";
 import { useEffect, useState } from "react";
 import { AccessibilityInfo } from "react-native";
-import { MAX_IMAGE_BYTES } from "@/features/media/types";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_SOURCE_IMAGE_BYTES,
+} from "@/features/media/types";
 import { suggestionRequest } from "@/mobile-api/v1/changes";
 import { RequestError } from "../auth/api";
 import { Button, Field, Label, Panel, Row, useControls } from "../prototype/ui";
@@ -21,37 +25,108 @@ function dataUrl(blob: Blob) {
   });
 }
 
-export async function choosePhoto(): Promise<Selection | undefined> {
-  const result = await Picker.launchImageLibraryAsync({
-    mediaTypes: ["images"],
-    quality: 0.85,
-    preferredAssetRepresentationMode:
-      Picker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-  });
-  if (result.canceled) return;
-  const uri = result.assets[0].uri;
-  const file = new File(uri);
-  if (!file.size || file.size > MAX_IMAGE_BYTES) throw new Error();
-  return { file, uri, alt: "" };
+export function usePhotoPicker() {
+  const { t } = useControls();
+  const fi = t.locale === "fi";
+  const [picking, setPicking] = useState(false);
+  const [error, fail] = useState("");
+  async function pick(change: (photo: Selection) => void) {
+    if (picking) return;
+    setPicking(true);
+    fail("");
+    try {
+      // Current representation with quality 1 lets iOS copy the original
+      // to the picker's cache without rendering a full-resolution bitmap.
+      const result = await Picker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        quality: 1,
+        preferredAssetRepresentationMode:
+          Picker.UIImagePickerPreferredAssetRepresentationMode.Current,
+      });
+      if (result.canceled) return;
+      const { uri: original, width, height } = result.assets[0];
+      const source = new File(original);
+      try {
+        if (source.size > MAX_SOURCE_IMAGE_BYTES) {
+          fail(t("Choose an image up to 20 MB."));
+          return;
+        }
+        if (width > 16384 || height > 16384 || width * height > 64000000) {
+          fail(
+            t("Choose a photo up to 64 megapixels and 16,384 pixels per side."),
+          );
+          return;
+        }
+        if (!source.size) throw new Error();
+        const processor = requireNativeModule<{
+          prepare(uri: string, limit: number): Promise<string>;
+        }>("WishlistPhoto");
+        const uri = await processor.prepare(source.uri, MAX_IMAGE_BYTES);
+        const file = new File(uri);
+        if (!file.size || file.size > MAX_IMAGE_BYTES) throw new Error();
+        change({ file, uri, alt: "" });
+      } finally {
+        // Only the picker's temporary copy belongs to us.
+        if (source.uri.startsWith(Paths.cache.uri.replace(/\/?$/, "/"))) {
+          try {
+            source.delete();
+          } catch {
+            /* iOS may have evicted it already. */
+          }
+        }
+      }
+    } catch {
+      fail(
+        fi
+          ? "Kuvan käsittely epäonnistui. Valitse toinen HEIC-, JPEG-, PNG- tai WebP-kuva."
+          : "Couldn’t prepare this photo. Choose another still HEIC, JPEG, PNG or WebP image.",
+      );
+    } finally {
+      setPicking(false);
+    }
+  }
+  return { picking, pick, error };
+}
+export type PhotoPicker = ReturnType<typeof usePhotoPicker>;
+
+export function PhotoHint({ picker }: { picker: PhotoPicker }) {
+  const { t } = useControls();
+  const fi = t.locale === "fi";
+  return picker.error ? (
+    <Label kind="error">{picker.error}</Label>
+  ) : (
+    <Label kind="note">
+      {picker.picking
+        ? fi
+          ? "Kuvaa valmistellaan…"
+          : "Preparing photo…"
+        : fi
+          ? "Enintään 20 Mt. Suuret kuvat pienennetään automaattisesti."
+          : "Up to 20 MB. Large photos are resized automatically."}
+    </Label>
+  );
 }
 
 export function PhotoField({
+  picker,
   listId,
   url,
   controller,
   selected,
+  replacing,
   change,
 }: {
+  picker: PhotoPicker;
   listId: string;
   url: string;
   controller: Controller;
   selected?: Selection;
+  replacing?: boolean;
   change: (photo?: Selection) => void;
 }) {
   const { t } = useControls();
   const tr = (en: string, fi: string) => (t.locale === "fi" ? fi : en);
-  const [picking, setPicking] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { picking } = picker;
   const [dismissed, dismiss] = useState("");
   const [preview, setPreview] = useState<Preview>();
   const [limit, setLimit] = useState(0);
@@ -99,22 +174,6 @@ export function PhotoField({
   }, [canSuggest, controller, listId, loading, url, limit, preview?.url]);
   const result = canSuggest && preview?.url === url ? preview : undefined;
   const picture = selected ?? result?.photo;
-  async function pick() {
-    if (picking) return;
-    setPicking(true);
-    setFailed(false);
-    try {
-      const selection = await choosePhoto();
-      if (!selection) return;
-      change(selection);
-
-      dismiss(url);
-    } catch {
-      setFailed(true);
-    } finally {
-      setPicking(false);
-    }
-  }
   return (
     <>
       <Label kind="bold">{t("Image (optional)")}</Label>
@@ -136,6 +195,7 @@ export function PhotoField({
           {selected ? (
             <>
               <Field
+                editable={!picking}
                 key={selected.uri}
                 label={tr(
                   "Image description (optional)",
@@ -146,7 +206,12 @@ export function PhotoField({
                 onChangeText={(alt) => change({ ...selected, alt })}
               />
               <Button
-                label={tr("Remove photo", "Poista kuva")}
+                label={
+                  replacing
+                    ? tr("Discard replacement", "Hylkää uusi kuva")
+                    : tr("Remove photo", "Poista kuva")
+                }
+                disabled={picking}
                 onPress={() => {
                   dismiss(url);
                   change();
@@ -198,18 +263,21 @@ export function PhotoField({
           />
         </Row>
       )}
-      {failed && (
-        <Label kind="error">
-          {tr(
-            "Choose a JPEG, PNG or WebP up to 3 MB.",
-            "Valitse enintään 3 Mt:n JPEG-, PNG- tai WebP-kuva.",
-          )}
-        </Label>
-      )}
+      <PhotoHint picker={picker} />
       <Button
         icon="photo"
-        label={tr("Choose a photo", "Valitse kuva")}
-        onPress={pick}
+        testID="choose-wish-photo"
+        label={
+          replacing
+            ? tr("Replace image", "Vaihda kuva")
+            : tr("Choose a photo", "Valitse kuva")
+        }
+        onPress={() =>
+          void picker.pick((photo) => {
+            dismiss(url);
+            change(photo);
+          })
+        }
         busy={picking}
       />
     </>

@@ -2,7 +2,12 @@ import type { Locale } from "@/i18n/config";
 import { useEffect, useState, useRef } from "react";
 import type { Reader } from "./artwork";
 import type { TabRead } from "./tab-read";
-import { ownRowsDuringSwitch, type Content, type ReadTarget } from "./load";
+import {
+  screenKey,
+  ownRowsDuringSwitch,
+  type Content,
+  type ReadTarget,
+} from "./load";
 export function useRecords(
   controller: Reader,
   target: ReadTarget,
@@ -13,7 +18,23 @@ export function useRecords(
     target: ReadTarget;
     value?: Content | "missing" | "offline";
   }>(() => ({ target, value: tabRead?.initial(target) }));
-  const result = response.target === target ? response.value : undefined;
+  // Sorting or opening the fulfilled section should not replace the list
+  // header. Only retain the mounted page during a same-list filter change.
+  const lastList = response.target;
+  const filtering =
+    lastList.kind === "list" &&
+    target.kind === "list" &&
+    screenKey(lastList) === screenKey(target) &&
+    (lastList.sort !== target.sort ||
+      lastList.onlyReserved !== target.onlyReserved ||
+      lastList.fulfilledPage !== target.fulfilledPage);
+  const result =
+    response.target === target ||
+    (filtering &&
+      typeof response.value === "object" &&
+      response.value.kind === "list")
+      ? response.value
+      : undefined;
   const previous = useRef(target);
   const [revision, setRevision] = useState(0);
   useEffect(() => {

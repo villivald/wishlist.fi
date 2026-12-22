@@ -38,6 +38,8 @@ export function useNavigation(first?: PublicTarget | "visitor") {
       dispatch({ type: "open", target: { kind: "account", section } }),
     shared: (value: boolean) => dispatch({ type: "shared", value }),
     home: () => dispatch({ type: "open", target: { kind: "home" } }),
+    afterWish: (wishId: string, target: RecordTarget) =>
+      dispatch({ type: "afterWish", wishId, target }),
     show: (target: RecordTarget) => dispatch({ type: "saved", target }),
     back:
       stack.length > 1

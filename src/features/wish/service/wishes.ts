@@ -33,6 +33,9 @@ import {
 
 export class WishError extends Error {}
 
+// Run an optional review against locked rows before applying a client edit.
+export type WishReview = (tx: Prisma.TransactionClient) => Promise<void>;
+
 const wishFields = {
   image: imageSelection,
   id: true,
@@ -198,17 +201,23 @@ export const readCurrentWishes = async (
   listId: string,
   userId: string | null,
   page: number,
+  options: {
+    sort?: keyof typeof orderings;
+    fulfilled?: boolean;
+    reserved?: boolean;
+  } = {},
 ) => {
   const where = {
     wishlistId: listId,
     ...readableWishes(userId, true),
     wishlist: readableLists(userId),
-    fulfilledAt: null,
+    fulfilledAt: options.fulfilled ? { not: null } : null,
+    ...(options.reserved && { reservations: { some: { endedAt: null } } }),
   } satisfies Prisma.WishWhereInput;
   const results = await prisma.wish.findMany({
     where,
     select: detailFields(userId),
-    orderBy: orderings.newest,
+    orderBy: orderings[options.sort ?? "newest"],
     skip: (page - 1) * pageSize,
     take: pageSize + 1,
   });
@@ -324,6 +333,7 @@ export const updateWish = async (
   wishId: string,
   input: unknown,
   image?: { bytes: Buffer; alt: string } | null,
+  review?: WishReview,
 ) => {
   const data = wishSchema.parse(input);
   if (image) checkPost(data);
@@ -339,6 +349,7 @@ export const updateWish = async (
 
   await prisma.$transaction(async (tx) => {
     const current = await lockManagedWish(tx, userId, listId, wishId);
+    await review?.(tx);
     await checkPosting(tx, userId, data);
     if (image === undefined && current.image)
       await checkImages(tx, [current.image]);
@@ -361,11 +372,13 @@ export const transitionWish = async (
   listId: string,
   wishId: string,
   value: unknown,
+  review?: WishReview,
 ) => {
   const transition = wishTransitionSchema.parse(value);
 
   await prisma.$transaction(async (tx) => {
     const wish = await lockManagedWish(tx, userId, listId, wishId);
+    await review?.(tx);
 
     if (transition === "unhide" || transition === "reopen")
       await checkExistingWish(tx, userId, wishId);
@@ -394,9 +407,11 @@ export const deleteWish = async (
   userId: string,
   listId: string,
   wishId: string,
+  review?: WishReview,
 ) => {
   await prisma.$transaction(async (tx) => {
     await lockManagedWish(tx, userId, listId, wishId);
+    await review?.(tx);
     await tx.wish.delete({ where: { id: wishId } });
   });
 };

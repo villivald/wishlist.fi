@@ -584,12 +584,14 @@ export function Field({
 export function Choices<T extends string>({
   items,
   counts,
+  twoColumns = false,
   spokenLabel,
   selected,
   choose,
   disabled = false,
 }: {
   disabled?: boolean;
+  twoColumns?: boolean;
   spokenLabel?: (item: T, label: string) => string;
   // null reserves badge space while Favorites is loading.
   counts?: Partial<Record<T, number>> | null;
@@ -599,12 +601,14 @@ export function Choices<T extends string>({
 }) {
   const { c, t } = useControls();
   const { width, fontScale } = useWindowDimensions();
-  const stack = width / fontScale < (counts !== undefined ? 365 : 330);
+  const stack =
+    width / fontScale < (twoColumns ? 280 : counts !== undefined ? 365 : 330);
   return (
     <View
       style={[
         styles.segment,
         { backgroundColor: c.tray, flexDirection: stack ? "column" : "row" },
+        twoColumns && !stack && { flexWrap: "wrap" },
       ]}
     >
       {items.map(([id, text]) => (
@@ -622,7 +626,8 @@ export function Choices<T extends string>({
           style={({ pressed }) => [
             styles.choice,
             { flexDirection: "row", gap: 4, flexWrap: "wrap" },
-            !stack && { flex: 1 },
+            !stack &&
+              (twoColumns ? { flexBasis: "48%", flexGrow: 1 } : { flex: 1 }),
             {
               backgroundColor: id === selected ? c.ink : "transparent",
               opacity: pressed ? 0.6 : 1,

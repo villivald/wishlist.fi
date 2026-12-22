@@ -1,5 +1,4 @@
 import { Image } from "expo-image";
-import { useState } from "react";
 import type { ListAccess } from "@/features/wishlist/list-access";
 import type { ListReview, ListSettings } from "@/mobile-api/v1/records";
 import {
@@ -12,7 +11,7 @@ import {
   useControls,
 } from "../prototype/ui";
 import { Picture, type Controller } from "./artwork";
-import { choosePhoto, type Selection } from "./photo";
+import { PhotoHint, type PhotoPicker, type Selection } from "./photo";
 import type { Draft } from "./list-settings";
 
 export function Visibility({
@@ -80,50 +79,32 @@ export function Visibility({
 }
 
 export function CoverField({
+  picker,
   controller,
   current,
   selection,
   change,
 }: {
   controller: Controller;
+  picker: PhotoPicker;
   current?: ListSettings["image"];
   selection?: Selection | null;
   change: (value?: Selection | null) => void;
 }) {
   const { t } = useControls();
   const fi = t.locale === "fi";
-  const [picking, setPicking] = useState(false);
-  const [failed, fail] = useState(false);
+  const { picking } = picker;
   const existing = selection === undefined ? current : null;
-  async function pick() {
-    if (picking) return;
-    setPicking(true);
-    fail(false);
-    try {
-      const photo = await choosePhoto();
-      if (photo) change(photo);
-    } catch {
-      fail(true);
-    } finally {
-      setPicking(false);
-    }
-  }
   return (
     <>
       <Button
         testID="choose-cover"
         icon="photo"
         label={fi ? "Valitse kansikuva" : "Choose a cover photo"}
-        onPress={() => void pick()}
+        onPress={() => void picker.pick(change)}
         busy={picking}
       />
-      {failed && (
-        <Label kind="error">
-          {fi
-            ? "Valitse enintään 3 Mt:n JPEG-, PNG- tai WebP-kuva."
-            : "Choose a JPEG, PNG or WebP up to 3 MB."}
-        </Label>
-      )}
+      <PhotoHint picker={picker} />
       {(existing || selection) && (
         <Panel>
           {existing && (
@@ -154,6 +135,7 @@ export function CoverField({
           {selection ? (
             <Field
               testID="cover-description"
+              editable={!picking}
               key={selection.uri}
               label={
                 fi
@@ -169,6 +151,7 @@ export function CoverField({
           )}
           <Button
             testID="remove-cover"
+            disabled={picking}
             label={fi ? "Poista kansikuva" : "Remove cover photo"}
             onPress={() => change(current ? null : undefined)}
           />
@@ -178,6 +161,7 @@ export function CoverField({
         <Button
           kind="plain"
           label={fi ? "Palauta nykyinen kansikuva" : "Restore current cover"}
+          disabled={picking}
           onPress={() => change(undefined)}
         />
       )}

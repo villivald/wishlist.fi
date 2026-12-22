@@ -16,6 +16,10 @@ import {
   GET as settings,
   POST as editList,
 } from "@/app/api/v1/lists/[listId]/settings/route";
+import {
+  GET as reviewWish,
+  POST as manageWish,
+} from "@/app/api/v1/lists/[listId]/wishes/[wishId]/manage/route";
 import { DELETE as cancel } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/[reservationId]/route";
 import { POST as reserve } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/route";
 import { GET as wish } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/route";
@@ -167,6 +171,8 @@ async function closedRoutes(token: string, creation = false) {
     library(request(token)),
     settings(request(token), context),
     editList(post(), context),
+    reviewWish(request(token), context),
+    manageWish(post(), context),
     leave(post()),
     profile(request(token)),
     saveProfile(post()),

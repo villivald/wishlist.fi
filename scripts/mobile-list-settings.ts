@@ -23,6 +23,7 @@ const membership = { userId: member, wishlistId: run };
 const browser = await chromium.launch();
 const passwordHash = await hashPassword(accounts.member.password);
 let created = false;
+let wishImageId: string | undefined;
 try {
   await db.user.createMany({
     data: [member, owner].map((id) => ({
@@ -90,7 +91,86 @@ try {
     await expect(page.getByLabel("Allow reservations")).toBeChecked();
     return field;
   };
-  if (process.argv.includes("--management")) {
+  if (process.argv.includes("--wishes")) {
+    // Keep Next's development reloads from racing the explicit photo check.
+    await page.routeWebSocket(/\/_next\/hmr\b/, () => undefined);
+    const destination = "d" + run;
+    await db.wishlist.create({
+      data: {
+        id: destination,
+        title: "Birthday",
+        ownerId: member,
+        memberships: { create: { userId: member, role: "ADMIN" } },
+      },
+    });
+    const source = () => db.wish.findUniqueOrThrow({ where: { id: run } });
+    const active = () =>
+      db.reservation.count({ where: { wishId: run, endedAt: null } });
+    await simulatorCheck(
+      run,
+      {
+        async edited() {
+          const wish = await source();
+          assert.equal(wish.title, "A picnic day");
+          assert.equal(wish.authorId, owner);
+          assert.equal(await active(), 1);
+          await page.goto(`${origin}/en/lists/${run}/wishes/${run}`);
+          await expect(
+            page.getByRole("heading", { name: wish.title, exact: true }),
+          ).toBeVisible();
+        },
+        async photo() {
+          const media = await db.media.findUniqueOrThrow({
+            where: { wishId: run },
+          });
+          wishImageId = media.id;
+          assert.equal(media.alt, "A picnic day");
+          if (process.env.WISHLIST_LARGE_PHOTO === "1") {
+            assert.deepEqual([media.width, media.height], [1200, 1600]);
+          }
+          await page.reload();
+          await expect(
+            page
+              .getByRole("img", { name: "A picnic day", exact: true })
+              .first(),
+          ).toBeVisible();
+        },
+        async removed() {
+          assert.equal(await db.media.count({ where: { wishId: run } }), 0);
+        },
+        async fulfilled() {
+          assert((await source()).fulfilledAt);
+          assert.equal(await active(), 0);
+        },
+        async reopened() {
+          assert.equal((await source()).fulfilledAt, null);
+          assert.equal(await active(), 0);
+        },
+        async copied() {
+          assert.equal(
+            await db.wish.count({
+              where: { wishlistId: destination, title: "A picnic day" },
+            }),
+            1,
+          );
+        },
+        async moved() {
+          assert.equal((await source()).wishlistId, destination);
+        },
+        async deleted() {
+          assert.equal(await db.wish.count({ where: { id: run } }), 0);
+          assert.equal(
+            await db.wish.count({ where: { wishlistId: destination } }),
+            1,
+          );
+        },
+      },
+      "wish-management",
+    );
+    console.log(
+      "Passed wish editing, filtering, fulfillment, reopening, copying, moving and deletion.",
+    );
+  } else if (process.argv.includes("--management")) {
     await db.premiumGrant.create({
       data: {
         userId: owner,
@@ -262,7 +342,18 @@ try {
   }
 } finally {
   await browser.close();
+  if (wishImageId) {
+    const image = await db.media.findUnique({ where: { id: wishImageId } });
+    if (image?.provider === "LOCAL") {
+      const { mediaStorage } =
+        await import("../src/features/media/service/storage");
+      await db.media.delete({ where: { id: wishImageId } });
+      for (const path of imageStoragePaths(image))
+        await mediaStorage.delete("LOCAL", path);
+    }
+  }
   if (created) {
+    await db.wishlist.deleteMany({ where: { id: "d" + run, ownerId: member } });
     await db.wishlist.deleteMany({ where: { id: run, ownerId: owner } });
     await db.user.deleteMany({ where: { id: { in: [member, owner] } } });
   }

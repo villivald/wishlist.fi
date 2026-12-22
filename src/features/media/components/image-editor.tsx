@@ -6,10 +6,11 @@ import { notifyFormSaved } from "@/i18n/form-changes";
 import { useRouter } from "@/i18n/navigation";
 import { useText } from "@/i18n/use-text";
 import {
-  MAX_IMAGE_BYTES,
+  MediaError,
   type MediaImage as ImageDetails,
   type MediaTarget,
 } from "../types";
+import { prepareUpload } from "../utils/prepare-upload";
 import { ImageUploadGuidance } from "./image-upload-guidance";
 import styles from "./media.module.css";
 import { MediaImage } from "./media-image";
@@ -52,21 +53,14 @@ export function ImageEditor({
       "remove";
     const file = values.get("image");
 
-    if (
-      !remove &&
-      (!(file instanceof File) || !file.size || file.size > MAX_IMAGE_BYTES)
-    ) {
-      setFeedback({
-        error: true,
-        message: "Choose an image up to 3 MB.",
-      });
-      return;
-    }
-
     setPending(true);
     setFeedback(null);
 
     try {
+      if (!remove && (!(file instanceof File) || !file.size))
+        throw new MediaError("Choose a valid, still JPEG, PNG or WebP image.");
+      const body =
+        !remove && file instanceof File ? await prepareUpload(file) : undefined;
       const query = new URLSearchParams({
         ...target,
       });
@@ -77,7 +71,7 @@ export function ImageEditor({
             String(values.get("alt") ?? "").trim() || fallbackAlt || "",
           ),
         },
-        body: remove ? undefined : (file as File),
+        body,
       });
       const result = await response.json();
       setFeedback(
@@ -94,11 +88,13 @@ export function ImageEditor({
         form.reset();
         router.refresh();
       }
-    } catch {
+    } catch (reason) {
       setFeedback({
         error: true,
         message:
-          "The image could not be updated. Check your connection and try again.",
+          reason instanceof MediaError
+            ? reason.message
+            : "The image could not be updated. Check your connection and try again.",
       });
     } finally {
       setPending(false);

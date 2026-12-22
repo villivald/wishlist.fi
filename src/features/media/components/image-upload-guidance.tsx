@@ -18,7 +18,7 @@ export function ImageUploadGuidance({
     return (
       <div className={shell["image-guidance"]}>
         <p id={id} className={shell["field-help"]}>
-          {t("JPEG, PNG or WebP. Up to 3 MB.")}
+          {t("JPEG, PNG or WebP. Up to 20 MB.")}
         </p>
         <details className={shell["image-limits"]}>
           <summary>{t("Image guidance")}</summary>
@@ -29,7 +29,7 @@ export function ImageUploadGuidance({
           </p>
           <p className={shell["field-help"]}>
             {t(
-              "Use a still image up to 20 megapixels and 8,192 pixels per side. If an image is too large, resize it before uploading.",
+              "Use a still image up to 64 megapixels and 16,384 pixels per side. Your original is unchanged.",
             )}
           </p>
         </details>
@@ -38,7 +38,9 @@ export function ImageUploadGuidance({
   return (
     <div className={shell["image-guidance"]}>
       <p id={id} className={shell["field-help"]}>
-        {t("JPEG, PNG, or WebP, up to 3 MB. Images are resized automatically.")}{" "}
+        {t(
+          "JPEG, PNG or WebP up to 20 MB. Large images are resized automatically.",
+        )}{" "}
         {creating && t("The image is saved when you add the wish.")}
       </p>
       <p className={shell["field-help"]}>
@@ -54,7 +56,7 @@ export function ImageUploadGuidance({
         <summary>{t("Image limits")}</summary>
         <p className={shell["field-help"]}>
           {t(
-            "Use a still image up to 20 megapixels and 8,192 pixels per side. If an image is too large, resize it before uploading.",
+            "Use a still image up to 64 megapixels and 16,384 pixels per side. Your original is unchanged.",
           )}
         </p>
       </details>

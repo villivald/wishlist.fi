@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["WishlistPhotoModule"],
+    "podspecPath": "apple/WishlistPhoto.podspec"
+  }
+}

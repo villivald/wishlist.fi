@@ -30,7 +30,7 @@ import {
   useFormFields,
 } from "../prototype/ui";
 import { Picture, type Controller } from "./artwork";
-import { choosePhoto, type Selection } from "./photo";
+import { PhotoHint, usePhotoPicker, type Selection } from "./photo";
 import {
   fields,
   same,
@@ -71,12 +71,9 @@ export function ProfileEditor({
     useState<Parameters<Controller["saveProfile"]>[0]>();
   const [badge, setBadge] = useState(profile.showPremiumBadge);
   const [photo, setPhoto] = useState<Selection | null>();
-  const [picking, setPicking] = useState(false);
+  const picker = usePhotoPicker();
+  const { picking } = picker;
   const image = photo === undefined ? base.image : photo;
-  const photoError = tr(
-    "Choose a still JPEG, PNG or WebP up to 3 MB and 20 megapixels.",
-    "Valitse enintään 3 Mt:n ja 20 megapikselin JPEG-, PNG- tai WebP-kuva.",
-  );
   const task = useRef<AbortController | null>(null);
   const suggestion = suggestUsername(base.email);
   const dirty =
@@ -87,18 +84,10 @@ export function ProfileEditor({
   async function pick() {
     if (locked) return;
     Keyboard.dismiss();
-    setPicking(true);
-    try {
-      const selection = await choosePhoto();
-      if (selection) {
-        setPhoto(selection);
-        setError(undefined);
-      }
-    } catch {
-      Alert.alert(photoError);
-    } finally {
-      setPicking(false);
-    }
+    await picker.pick((photo) => {
+      setPhoto(photo);
+      setError(undefined);
+    });
   }
   const discard = tr("Discard", "Hylkää");
   function cancel() {
@@ -277,7 +266,10 @@ export function ProfileEditor({
           setUncertain(undefined);
           Alert.alert(
             photo
-              ? photoError
+              ? tr(
+                  "Check your profile details and try a different photo.",
+                  "Tarkista profiilisi tiedot ja kokeile toista kuvaa.",
+                )
               : tr(
                   "Check your profile details.",
                   "Tarkista profiilisi tiedot.",
@@ -386,6 +378,7 @@ export function ProfileEditor({
             disabled={locked}
             onPress={() => void pick()}
           />
+          <PhotoHint picker={picker} />
           {photo && (
             <Field
               {...bind("alt")}

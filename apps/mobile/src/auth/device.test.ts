@@ -60,6 +60,8 @@ function setup() {
     postingRules: vi.fn(),
     blocks: vi.fn(),
     changeBlock: vi.fn(),
+    reviewWish: vi.fn(),
+    changeWish: vi.fn(),
     listSettings: vi.fn(),
     changeSettings: vi.fn(),
     leaveList: vi.fn(),

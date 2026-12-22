@@ -1,3 +1,4 @@
+import { wishSort, type WishSort } from "@/mobile-api/v1/wish-actions";
 import type { CollectionQuery } from "@/mobile-api/v1/collection-query";
 import { encodeBase64 } from "@oslojs/encoding";
 import type { z } from "zod";
@@ -38,7 +39,14 @@ export type Destination =
   | CollectionTarget
   | { kind: "lists"; page: number; shared?: boolean }
   | { kind: "reservations"; page: number }
-  | ({ kind: "list"; listId: string; page: number } & DiscoverySource)
+  | ({
+      kind: "list";
+      listId: string;
+      page: number;
+      sort?: WishSort;
+      onlyReserved?: boolean;
+      fulfilledPage?: number;
+    } & DiscoverySource)
   | ({ kind: "wish"; listId: string; wishId: string } & DiscoverySource);
 export type ReadTarget =
   | Destination
@@ -49,6 +57,14 @@ export function screenKey(target: Destination) {
   // A new native text field on every query would discard the keyboard and
   // any partially composed characters. The result is keyed separately.
   // The shared filter updates the rows on the same My lists page.
+  if (target.kind === "list")
+    return JSON.stringify([
+      target.kind,
+      target.listId,
+      target.from,
+      target.previewLocale,
+      target.page,
+    ]);
   if (target.kind === "lists") return `lists-${target.page}`;
   return target.kind === "favorites" || target.kind === "browse"
     ? target.kind
@@ -181,17 +197,45 @@ export async function loadRecords(
   }
   if (kind === "list") {
     const id = wishlistIdSchema.parse(target.listId);
-    const [list, collection] = await Promise.all([
+    const order = locale
+      ? `&sort=${wishSort.parse(target.sort ?? "newest")}`
+      : "";
+    const path = `lists/${id}/wishes?page=`;
+    const [list, current, fulfilled] = await Promise.all([
       get(`lists/${id}${detailQuery(target.from)}`).then(async (response) => ({
         ...listDetails.parse(await response.json()),
         canAddOwnerWish:
           response.headers.get("X-Wishlist-Owner-Create") === "wish",
       })),
-      read(get, `lists/${id}/wishes?page=${page}`, wishesPage),
+      get(
+        `${path}${page}${order}${locale && target.onlyReserved ? "&reserved=1" : ""}`,
+      ).then(async (response) => ({
+        collection: wishesPage.parse(await response.json()),
+        count: Number(response.headers.get("X-Wishlist-Fulfilled") ?? 0),
+      })),
+      locale && target.fulfilledPage && !target.onlyReserved
+        ? read(
+            get,
+            `${path}${pageQuery.parse(String(target.fulfilledPage))}${order}&fulfilled=1`,
+            wishesPage,
+          )
+        : undefined,
     ]);
-    if (list.id !== id || collection.page !== page)
+    const { collection, count } = current;
+    if (
+      list.id !== id ||
+      collection.page !== page ||
+      (fulfilled &&
+        (!list.canManage || fulfilled.page !== target.fulfilledPage))
+    )
       throw new Error("Unexpected list");
-    return { kind, list, collection } as const;
+    return {
+      kind,
+      list,
+      collection,
+      ...(list.canManage && count > 0 && { fulfilledCount: count }),
+      ...(fulfilled && { fulfilled }),
+    } as const;
   }
   if (kind === "lists") {
     const collection = target.shared

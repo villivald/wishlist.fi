@@ -21,7 +21,7 @@ import {
   wishTransferOperation,
 } from "../transfer";
 import { readableWishes } from "./access";
-import { WishError } from "./wishes";
+import { WishError, type WishReview } from "./wishes";
 
 const destinationAccess = (
   userId: string,
@@ -67,6 +67,7 @@ export const transferWishes = async (
   operation: WishTransferOperation,
   destinations: unknown[],
   requestId?: string,
+  review?: WishReview,
 ) => {
   wishlistIdSchema.parse(sourceListId);
   wishlistIdSchema.parse(wishId);
@@ -191,6 +192,7 @@ export const transferWishes = async (
     });
     if (!source) throw new WishError(unavailableSource);
     await verifyDestinations(tx);
+    await review?.(tx);
     const { image, reservations, ...details } = source;
     await checkPosting(tx, userId, details);
     if (image) await checkImages(tx, [image]);

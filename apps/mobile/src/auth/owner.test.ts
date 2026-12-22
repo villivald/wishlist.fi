@@ -138,6 +138,8 @@ describe.each([
         api.blocks(undefined, token, signal),
         api.listSettings(wish.listId, token, signal),
         api.changeSettings(wish.listId, listEdit, token, signal),
+        api.reviewWish(wish, "manage", token, signal),
+        api.changeWish(wish, listEdit, token, signal),
         api.leaveList(
           {
             membershipId: "row",
@@ -302,6 +304,8 @@ it.each([testWebsite, liveWebsite])(
     for (const action of [
       api.listSettings(wish.listId, token, signal),
       api.changeSettings(wish.listId, listEdit, token, signal),
+      api.reviewWish(wish, "manage", token, signal),
+      api.changeWish(wish, listEdit, token, signal),
       api.change(
         { kind: "list", input, photo: { file: new Blob(["x"]), alt: "Cover" } },
         randomUUID(),

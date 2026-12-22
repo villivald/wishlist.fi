@@ -553,6 +553,154 @@ extension Sessions {
     signOut()
   }
 
+  func testWishManagement() throws {
+    prepare()
+    let run = URL(string: "CHECK_URL")!.lastPathComponent
+    login("list" + String(run.prefix(8)))
+    let toggle = app.switches["Show lists shared with me"]
+    wait(toggle)
+    toggle.tap()
+    func choose(_ id: String) {
+      let button = app.buttons[id].firstMatch
+      wait(button)
+      for _ in 0..<6 {
+        if button.isHittable { break }
+        if button.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+      }
+      button.tap()
+    }
+    choose("record-" + run)
+    choose("sort-wishes")
+    let reserved = app.switches["reserved-filter"]
+    wait(reserved)
+    reserved.tap()
+    wait(app.buttons["record-" + run])
+    capture("Reserved wishes")
+    choose("record-" + run)
+    choose("edit-wish")
+    let title = app.textFields["edit-title"]
+    wait(title)
+    XCTAssertEqual(title.value as? String, "A picnic")
+    capture("Edit wish")
+    try auditProfile()
+    title.tap()
+    enter(" day", into: title)
+    tap("save-wish")
+    wait(app.staticTexts["A picnic day"])
+    checkpoint("edited")
+    choose("edit-wish")
+    wait(title)
+    choose("choose-wish-photo")
+    let sample = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,")).firstMatch
+    wait(sample, 10)
+    #if LARGE_PHOTO
+    // Imported photos may have a different accessibility prefix from Apple's samples.
+    let tiles = app.descendants(matching: .any).allElementsBoundByAccessibilityElement.filter {
+      let rect = $0.frame
+      return rect.width >= 80 && rect.width < app.frame.width / 2 &&
+        abs(rect.width - rect.height) <= 2 && rect.minY > 0 && rect.minY < app.frame.height
+    }
+    let newest = try XCTUnwrap(tiles.min {
+      ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX)
+    })
+    newest.tap()
+    #else
+    sample.tap()
+    #endif
+    wait(app.staticTexts["Selected photo"])
+    tap("save-wish")
+    wait(app.buttons["edit-wish"], 20)
+    checkpoint("photo")
+    choose("edit-wish")
+    choose("Remove photo")
+    choose("Undo removal")
+    tap("Cancel")
+    choose("edit-wish")
+    choose("Remove photo")
+    tap("save-wish")
+    wait(app.buttons["edit-wish"])
+    checkpoint("removed")
+    tap("Account")
+    tap("Language and appearance")
+    tap("Dark")
+    tap("Suomi")
+    tap("Takaisin")
+    tap("Takaisin")
+    choose("edit-wish")
+    wait(title)
+    capture("Edit wish in Finnish")
+    try auditProfile()
+    choose("Tärkeys 2/5")
+    let first = app.buttons["Tärkeys 1/5"].firstMatch
+    let last = app.buttons["Tärkeys 5/5"].firstMatch
+    wait(first)
+    wait(last)
+    XCTAssertEqual(first.frame.midY, last.frame.midY, accuracy: 1)
+    XCTAssertGreaterThanOrEqual(last.frame.width, 44)
+    capture("Finnish priority")
+    choose("Ei tärkeysastetta")
+    tap("Peruuta")
+    tap("Takaisin")
+    choose("sort-wishes")
+    let oldest = app.buttons["Vanhimmat"].firstMatch
+    let priority = app.buttons["Tärkeys"].firstMatch
+    wait(oldest)
+    wait(priority)
+    XCTAssertLessThanOrEqual(oldest.frame.maxY, priority.frame.minY)
+    XCTAssertLessThanOrEqual(oldest.frame.height, 45)
+    capture("Finnish wish sorting")
+    choose("sort-wishes")
+    choose("record-" + run)
+    tap("Tili")
+    tap("Kieli ja ulkoasu")
+    tap("English")
+    tap("System")
+    tap("Back")
+    tap("Back")
+    choose("move-wish")
+    wait(app.staticTexts["End the reservation before moving this wish."])
+    tap("Cancel")
+    choose("fulfill-wish")
+    tap("confirm-wish")
+    wait(app.buttons["edit-wish"])
+    checkpoint("fulfilled")
+    tap("Back")
+    choose("sort-wishes")
+    wait(reserved)
+    reserved.tap()
+    choose("fulfilled-wishes")
+    choose("record-" + run)
+    choose("fulfill-wish")
+    tap("confirm-wish")
+    wait(app.buttons["edit-wish"])
+    checkpoint("reopened")
+    choose("copy-wish")
+    let destination = "destination-d" + run
+    wait(app.switches[destination])
+    app.switches[destination].tap()
+    capture("Copy wish")
+    tap("confirm-wish")
+    wait(app.alerts.buttons["Copy wish"])
+    app.alerts.buttons["Copy wish"].tap()
+    wait(app.buttons["edit-wish"])
+    checkpoint("copied")
+    choose("move-wish")
+    choose(destination)
+    tap("confirm-wish")
+    wait(app.alerts.buttons["Move wish"])
+    app.alerts.buttons["Move wish"].tap()
+    wait(app.buttons["edit-wish"])
+    checkpoint("moved")
+    choose("delete-wish")
+    wait(app.buttons["confirm-wish"])
+    tap("Cancel")
+    choose("delete-wish")
+    tap("confirm-wish")
+    wait(app.buttons["list-settings"])
+    checkpoint("deleted")
+    signOut()
+  }
+
   func testListManagement() throws {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent

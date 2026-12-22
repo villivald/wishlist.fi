@@ -397,6 +397,22 @@ export function deviceSession(
       authorizedRequest(signal, (key) => api.postingRules(accept, key, signal)),
     blocks: (after: string | undefined, signal: AbortSignal) =>
       authorizedRequest(signal, (key) => api.blocks(after, key, signal)),
+    reviewWish: (
+      address: Parameters<typeof api.reviewWish>[0],
+      mode: Parameters<typeof api.reviewWish>[1],
+      signal: AbortSignal,
+    ) =>
+      authorizedRequest(signal, (key) =>
+        api.reviewWish(address, mode, key, signal),
+      ),
+    changeWish: (
+      address: Parameters<typeof api.changeWish>[0],
+      input: Parameters<typeof api.changeWish>[1],
+      signal: AbortSignal,
+    ) =>
+      authorizedRequest(signal, (key) =>
+        api.changeWish(address, input, key, signal),
+      ),
     listSettings: (id: string, signal: AbortSignal) =>
       authorizedRequest(signal, (key) => api.listSettings(id, key, signal)),
     changeSettings: (

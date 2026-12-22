@@ -1,4 +1,12 @@
 import {
+  wishAddress,
+  wishCommand,
+  wishReview,
+  transferred,
+  type WishCommand,
+  type WishAddress,
+} from "@/mobile-api/v1/wish-actions";
+import {
   postingStatus,
   postingVersion,
 } from "@/features/moderation/posting-rules";
@@ -316,6 +324,57 @@ export function createApi(
         token,
       );
       return blockedPage.parse(await response.json());
+    },
+    async reviewWish(
+      address: WishAddress,
+      mode: "manage" | "copy" | "move",
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const { listId, wishId } = wishAddress.parse(address);
+      const response = await get(
+        token,
+        signal,
+      )(`lists/${listId}/wishes/${wishId}/manage?mode=${mode}`);
+      const result = wishReview.parse(await response.json());
+      if (
+        result.listId !== listId ||
+        result.wishId !== wishId ||
+        !!result.fields !== (mode === "manage")
+      )
+        throw new RequestError("connection");
+      return result;
+    },
+    async changeWish(
+      address: WishAddress,
+      input: WishCommand & { photo?: Photo },
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const { listId, wishId } = wishAddress.parse(address);
+      const { photo, ...fields } = input;
+      const data = wishCommand.parse(fields);
+      const response = await send(
+        `lists/${listId}/wishes/${wishId}/manage`,
+        "POST",
+        signal,
+        token,
+        photo ? withPhoto("wish", data, photo) : data,
+      );
+      if (data.action === "copy" || data.action === "move") {
+        const results = transferred.parse(await response.json());
+        if (
+          results.length !== data.destinations.length ||
+          results.some(
+            (item, index) =>
+              item.listId !== data.destinations[index][0] ||
+              (data.action === "move" && item.wishId !== wishId),
+          )
+        )
+          throw new RequestError("connection");
+        return results;
+      }
+      if (response.status !== 204) throw new RequestError("connection");
     },
     async listSettings(listId: string, token: string, signal: AbortSignal) {
       const response = await get(

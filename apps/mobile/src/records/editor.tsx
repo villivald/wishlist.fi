@@ -1,5 +1,13 @@
+import type { WishReviewData } from "@/mobile-api/v1/wish-actions";
+import type { WishDraft, EditCommand } from "./wish-edit";
+import { Picture } from "./artwork";
 import { useRecords } from "./use-records";
-import { useImperativeHandle, useState, type Ref } from "react";
+import {
+  useImperativeHandle,
+  useState,
+  type Ref,
+  useLayoutEffect,
+} from "react";
 import {
   Alert,
   Keyboard,
@@ -20,7 +28,6 @@ import {
   Field,
   Label,
   Panel,
-  Row,
   Toggle,
   styles,
   useControls,
@@ -30,10 +37,10 @@ import { CoverField, Visibility } from "./list-controls";
 import { ThemeChoices } from "../theme-choices";
 import type { Controller } from "./artwork";
 import type { Change } from "./changes";
-import { PhotoField, type Selection } from "./photo";
+import { usePhotoPicker, PhotoField, type Selection } from "./photo";
 
 export type EditorTarget = { kind: "list" } | { kind: "wish"; listId: string };
-const priorities = ["", "1", "2", "3", "4", "5"] as const;
+const priorities = ["1", "2", "3", "4", "5"] as const;
 // Mount separately so an old private list title cannot survive a return from
 // another app. The form itself holds only the user's own unsaved inputs.
 function ParentTitle({
@@ -70,6 +77,7 @@ export function Editor({
   controller,
   close,
   submit,
+  existing,
 }: {
   cancelRef: Ref<() => void>;
   privateOnly: boolean;
@@ -77,40 +85,78 @@ export function Editor({
   active: boolean;
   controller: Controller;
   close: () => void;
-  submit: (value: Change) => void;
+  submit?: (value: Change) => void;
+  existing?: {
+    base: WishReviewData;
+    initial?: WishDraft;
+    save: (input: EditCommand) => void;
+    remember: (value: WishDraft) => void;
+  };
 }) {
   const { t, c } = useControls();
   const tr = (en: string, fi: string) => (t.locale === "fi" ? fi : en);
   const { height, fontScale } = useWindowDimensions();
   const inline = fontScale > 1.55 || height < 600;
   const { bind, report, scrollRef } = useFormFields();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const original = existing?.base.fields;
+  const start = existing?.initial?.fields ?? original;
+  const [title, setTitle] = useState(start?.title ?? "");
+  const [description, setDescription] = useState(start?.description ?? "");
   const [access, setAccess] = useState<ListAccess>("PUBLIC");
   const [reservationsEnabled, enable] = useState(true);
   const [theme, setTheme] = useState<ListThemeId>("classic");
-  const [externalUrl, setUrl] = useState("");
-  const [price, setPrice] = useState("");
-  const [currency, setCurrency] = useState<WishCurrency>("EUR");
-  const [priority, setPriority] = useState<(typeof priorities)[number]>("");
-  const [hidden, hide] = useState(false);
-  const [photo, select] = useState<Selection>();
+  const [externalUrl, setUrl] = useState(start?.externalUrl ?? "");
+  const [price, setPrice] = useState(start?.price ?? "");
+  const [currency, setCurrency] = useState<WishCurrency>(
+    start?.currency || "EUR",
+  );
+  const [priority, setPriority] = useState<"" | (typeof priorities)[number]>(
+    start?.priority ?? "",
+  );
+  const [hidden, hide] = useState(start?.hidden ?? false);
+  const picker = usePhotoPicker();
+  const [photo, select] = useState<Selection | undefined>(
+    existing?.initial?.photo,
+  );
+  const [remove, setRemove] = useState(existing?.initial?.remove ?? false);
+  const input = {
+    title,
+    description,
+    externalUrl,
+    price,
+    currency,
+    priority,
+    hidden,
+  };
+  useLayoutEffect(() => {
+    existing?.remember({ fields: input, photo, remove });
+  });
   const [invalid, setInvalid] = useState("");
   const list = target.kind === "list";
-  const name = list ? t("Create list") : t("Add wish");
+  const name = existing
+    ? t("Edit wish")
+    : list
+      ? t("Create list")
+      : t("Add wish");
   function cancel() {
     if (
-      !title &&
-      !description &&
-      !price &&
-      !photo &&
-      !externalUrl &&
-      !hidden &&
-      !priority &&
-      currency === "EUR" &&
-      reservationsEnabled &&
-      theme === "classic" &&
-      access === "PUBLIC"
+      original
+        ? !photo &&
+          !remove &&
+          Object.entries(input).every(
+            ([key, value]) => original[key as keyof typeof original] === value,
+          )
+        : !title &&
+          !description &&
+          !price &&
+          !photo &&
+          !externalUrl &&
+          !hidden &&
+          !priority &&
+          currency === "EUR" &&
+          reservationsEnabled &&
+          theme === "classic" &&
+          access === "PUBLIC"
     ) {
       close();
       return;
@@ -140,15 +186,6 @@ export function Editor({
     ),
   };
   function save() {
-    const input = {
-      title,
-      description,
-      externalUrl,
-      price,
-      currency,
-      priority,
-      hidden,
-    };
     const fields = privateOnly
       ? {
           title,
@@ -171,7 +208,40 @@ export function Editor({
       return;
     }
     Keyboard.dismiss();
-    submit(
+    if (existing) {
+      const changed = hidden !== existing.base.hidden;
+      const apply = () =>
+        existing.save({
+          ...input,
+          version: existing.base.version,
+          action: "save",
+          photoAction: photo ? "replace" : remove ? "remove" : "keep",
+          photo,
+          confirmed: changed,
+        });
+      if (!changed) apply();
+      else
+        Alert.alert(
+          hidden
+            ? tr("Hide wish?", "Piilotetaanko toive?")
+            : tr("Show wish?", "Näytetäänkö toive?"),
+          hidden
+            ? tr(
+                "Only list admins will see this wish. Any active reservation will end.",
+                "Vain listan ylläpitäjät näkevät toiveen. Mahdollinen varaus päättyy.",
+              )
+            : tr(
+                "The list’s visibility still applies. Previous reservations will stay ended.",
+                "Listan näkyvyys on edelleen voimassa. Aiemmat varaukset eivät palaudu.",
+              ),
+          [
+            { text: t("Cancel"), style: "cancel" },
+            { text: t("Save changes"), onPress: apply },
+          ],
+        );
+      return;
+    }
+    submit?.(
       target.kind === "list"
         ? { kind: "list", input: fields, photo }
         : { kind: "wish", listId: target.listId, input, photo },
@@ -181,13 +251,21 @@ export function Editor({
     <Button
       kind="primary"
       testID={list ? "save-list" : "save-wish"}
-      label={list ? name : tr("Save wish", "Tallenna toive")}
+      label={
+        existing
+          ? t("Save changes")
+          : list
+            ? name
+            : tr("Save wish", "Tallenna toive")
+      }
+      disabled={picker.picking}
       onPress={save}
     />
   );
   const notes = (
     <Field
       multiline
+      defaultValue={description}
       label={t("Description (optional)")}
       maxLength={list ? 2000 : 4000}
       onChangeText={setDescription}
@@ -218,12 +296,17 @@ export function Editor({
           <Label kind="heading">{name}</Label>
           {target.kind === "wish" && (
             <>
-              {active && (
-                <ParentTitle controller={controller} listId={target.listId} />
+              {existing ? (
+                <Label kind="note">{existing.base.listTitle}</Label>
+              ) : (
+                active && (
+                  <ParentTitle controller={controller} listId={target.listId} />
+                )
               )}
               <Field
                 label={t("Product link (optional)")}
                 {...bind("externalUrl")}
+                defaultValue={externalUrl}
                 placeholder="https://"
                 autoCorrect={false}
                 autoCapitalize="none"
@@ -243,6 +326,7 @@ export function Editor({
           )}
           <Field
             label={t("Title")}
+            defaultValue={title}
             testID="edit-title"
             {...bind("title")}
             maxLength={200}
@@ -285,6 +369,7 @@ export function Editor({
                   </Label>
                   <ThemeChoices value={theme} choose={setTheme} />
                   <CoverField
+                    picker={picker}
                     controller={controller}
                     selection={photo}
                     change={(value) => select(value ?? undefined)}
@@ -294,16 +379,57 @@ export function Editor({
             </>
           ) : (
             <>
+              {existing?.base.image && !photo && (
+                <Panel>
+                  {!remove && active && (
+                    <Picture
+                      controller={controller}
+                      source={existing.base.image}
+                      size="wish"
+                    />
+                  )}
+                  <Label kind="note">
+                    {remove
+                      ? tr(
+                          "The photo will be removed when you save.",
+                          "Kuva poistetaan, kun tallennat.",
+                        )
+                      : existing.base.image.alt}
+                  </Label>
+                  <Button
+                    label={
+                      remove
+                        ? tr("Undo removal", "Kumoa poisto")
+                        : tr("Remove photo", "Poista kuva")
+                    }
+                    disabled={picker.picking}
+                    onPress={() => setRemove(!remove)}
+                  />
+                </Panel>
+              )}
               <PhotoField
+                picker={picker}
                 controller={controller}
                 listId={target.listId}
-                url={active && !privateOnly ? externalUrl.trim() : ""}
+                url={
+                  active &&
+                  !privateOnly &&
+                  (!existing?.base.image ||
+                    externalUrl.trim() !== original?.externalUrl) &&
+                  !remove
+                    ? externalUrl.trim()
+                    : ""
+                }
                 selected={photo}
                 change={select}
+                replacing={!!existing?.base.image}
               />
               <Field
                 label={t("Price (optional)")}
                 {...bind("price")}
+                defaultValue={
+                  t.locale === "fi" ? price.replace(".", ",") : price
+                }
                 keyboardType="decimal-pad"
                 maxLength={20}
                 error={invalid === "price" ? errors.price : undefined}
@@ -319,22 +445,28 @@ export function Editor({
                 choose={setCurrency}
               />
               <Label kind="bold">{t("Priority (optional)")}</Label>
-              <Row>
+              <Button
+                compact
+                label={t("No priority")}
+                selected={priority === ""}
+                onPress={() => setPriority("")}
+              />
+              <View style={{ flexDirection: "row", gap: 6 }}>
                 {priorities.map((value) => (
-                  <Button
-                    key={value}
-                    compact
-                    label={value || t("No priority")}
-                    selected={priority === value}
-                    spokenLabel={
-                      value
-                        ? tr(`Priority ${value} of 5`, `Tärkeys ${value}/5`)
-                        : undefined
-                    }
-                    onPress={() => setPriority(value)}
-                  />
+                  <View key={value} style={{ flex: 1 }}>
+                    <Button
+                      compact
+                      label={value}
+                      selected={priority === value}
+                      spokenLabel={tr(
+                        `Priority ${value} of 5`,
+                        `Tärkeys ${value}/5`,
+                      )}
+                      onPress={() => setPriority(value)}
+                    />
+                  </View>
                 ))}
-              </Row>
+              </View>
               {notes}
               <Toggle
                 label={t("Hide this wish from viewers")}

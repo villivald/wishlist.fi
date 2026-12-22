@@ -148,12 +148,14 @@ export function Collection({
   controller,
   nav,
   price,
+  copy,
 }: {
   data: Result;
   target: CollectionTarget;
   controller: Reader;
   nav: Navigation;
   price: (item: Wish) => string;
+  copy?: (listId: string, wishId: string) => void;
 }) {
   const { t } = useControls();
   const fi = t.locale === "fi";
@@ -224,6 +226,7 @@ export function Collection({
               tile
               key={wish.id}
               id={wish.id}
+              copy={copy ? () => copy(wish.listId, wish.id) : undefined}
               name={wish.title}
               tone={index}
               info={[

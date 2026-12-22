@@ -47,6 +47,7 @@ type Action =
   | { type: "page"; page: number; view?: Category }
   | { type: "back"; from: Page }
   | { type: "shared"; value: boolean }
+  | { type: "afterWish"; wishId: string; target: RecordTarget }
   | { type: "reset" };
 
 // Keep addresses, never responses, credentials or form fields.
@@ -61,6 +62,35 @@ export function navigate(state: History, action: Action): History {
   });
   const parent = stack.slice(0, -1);
   switch (action.type) {
+    case "afterWish": {
+      // Remove stale links to the old parent from every tab, including reviews.
+      const next = { ...stacks };
+      for (const tab of Object.keys(next) as Tab[]) {
+        next[tab] = next[tab].filter(
+          (page) => !("wishId" in page && page.wishId === action.wishId),
+        );
+      }
+      const updated = { selected, stacks: next };
+      const root = next[selected].at(-1);
+      const target = action.target;
+      if (
+        target.kind === "list" &&
+        root?.kind === "list" &&
+        root.listId === target.listId
+      )
+        return updated;
+      if (
+        target.kind === "wish" &&
+        (root?.kind !== "list" || root.listId !== target.listId)
+      ) {
+        next[selected] = [
+          ...next[selected],
+          { kind: "list", listId: target.listId, page: 1 },
+        ];
+      }
+      next[selected] = [...next[selected], target];
+      return updated;
+    }
     case "reset":
       return start();
     case "shared":
