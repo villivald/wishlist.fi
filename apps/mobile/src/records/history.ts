@@ -6,7 +6,7 @@ import type { RecordTarget } from "./links";
 export type AccountSection = "profile" | "preferences" | "blocks";
 export type Review = { kind: "review"; listId: string; wishId: string } & (
   | { action: "reserve" }
-  | { action: "cancel" | "privacy"; reservationId: string }
+  | { action: "cancel" | "privacy" | "revoke"; reservationId: string }
 );
 export type Page =
   | Destination

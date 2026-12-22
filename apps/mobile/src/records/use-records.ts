@@ -113,6 +113,7 @@ export function useRecords(
       response.value.kind === "collection"
         ? response.value.collection.counts
         : undefined,
+    recheck: () => setRevision((n) => n + 1),
     refresh: () => {
       receive({ target });
       setRevision((n) => n + 1);

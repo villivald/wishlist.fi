@@ -91,7 +91,92 @@ try {
     await expect(page.getByLabel("Allow reservations")).toBeChecked();
     return field;
   };
-  if (process.argv.includes("--wishes")) {
+  if (process.argv.includes("--favorites")) {
+    await db.wishlist.update({
+      where: { id: run },
+      data: { visibility: "PUBLIC" },
+    });
+    const userId = member;
+    const active = () =>
+      db.reservation.findFirst({
+        where: { wishId: run, endedAt: null },
+        select: { userId: true },
+      });
+    const webToken = generateRandomToken();
+    await createSession(webToken, member, db);
+    const second = await browser.newContext({ ignoreHTTPSErrors: true });
+    await second.addCookies([
+      {
+        url: origin,
+        name: "session",
+        value: webToken,
+        httpOnly: true,
+        secure: true,
+      },
+    ]);
+    await second.route("**/*", (route) =>
+      new URL(route.request().url()).origin === origin
+        ? route.continue()
+        : route.abort(),
+    );
+    const favorites = await second.newPage();
+    // Avoid development reloads while XCTest captures its screenshots.
+    for (const tab of [page, favorites])
+      await tab.routeWebSocket(/\/_next\/hmr\b/, () => undefined);
+    await simulatorCheck(
+      run,
+      {
+        async saved() {
+          assert.equal(
+            await db.favoritePerson.count({
+              where: { userId, personId: owner },
+            }),
+            1,
+          );
+          assert.equal(
+            await db.favoriteList.count({ where: { userId, wishlistId: run } }),
+            1,
+          );
+          await favorites.goto(`${origin}/en/favorites?view=wishes`);
+          await expect(favorites.getByRole("main")).toContainText("A picnic");
+          await expect(favorites.getByRole("main")).toContainText(
+            "Reserved by you",
+          );
+        },
+        async removed() {
+          assert.equal(await db.favoriteWish.count({ where: { userId } }), 0);
+          assert.deepEqual(await active(), { userId });
+        },
+        async released() {
+          assert.equal(await active(), null);
+          await page.goto(`${origin}/en/lists/${run}/wishes/${run}`);
+          await page.waitForLoadState("networkidle");
+          await page
+            .getByRole("button", { name: "Reserve wish", exact: true })
+            .click();
+          await expect(
+            page.getByRole("button", {
+              name: "Cancel reservation",
+              exact: true,
+            }),
+          ).toBeVisible();
+          assert.deepEqual(await active(), { userId: owner });
+        },
+        async revoked() {
+          assert.equal(await active(), null);
+          // Reloading a native form submission can repeat the reservation POST.
+          await page.goto(`${origin}/en/lists/${run}/wishes/${run}`);
+          await expect(
+            page.getByRole("button", { name: "Reserve wish", exact: true }),
+          ).toBeVisible();
+        },
+      },
+      "favorites",
+    );
+    console.log(
+      "Passed cross-device favorites, cancellation and private admin revocation.",
+    );
+  } else if (process.argv.includes("--wishes")) {
     // Keep Next's development reloads from racing the explicit photo check.
     await page.routeWebSocket(/\/_next\/hmr\b/, () => undefined);
     const destination = "d" + run;

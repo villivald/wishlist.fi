@@ -7,6 +7,7 @@ export type SaveState =
   | { status: "saving" | "checking" }
   | {
       status: "unknown";
+      kind?: Change["kind"];
       retry: boolean;
       expired: boolean;
       retryAt: number;
@@ -57,6 +58,7 @@ export function saves(
       !pending || !canRetry(pending) || error?.code === "stale_version";
     render({
       status: "unknown",
+      kind: pending?.kind,
       expired,
       disconnected: error?.code === "connection",
       retry: retry && !!draft && !expired,
@@ -96,7 +98,11 @@ export function saves(
       if (!write && error.code === "not_found" && draft) {
         // A missing receipt may still be in flight. Before offering another
         // reservation attempt, check both current views and the exact target.
-        if (draft.kind === "reserve" || draft.kind === "cancel") {
+        if (
+          draft.kind === "reserve" ||
+          draft.kind === "cancel" ||
+          draft.kind === "revoke"
+        ) {
           const { listId, wishId } = draft;
           try {
             const [detail, bookings] = await Promise.all([
@@ -113,9 +119,14 @@ export function saves(
             const allowed =
               draft.kind === "reserve"
                 ? status.state === "available" && !booking
-                : status.state === "mine" &&
-                  status.reservationId === draft.reservationId &&
-                  (!booking || booking.id === draft.reservationId);
+                : draft.kind === "revoke"
+                  ? !!detail.wish.management &&
+                    status.state === "reserved" &&
+                    status.reservationId === draft.reservationId &&
+                    !booking
+                  : status.state === "mine" &&
+                    status.reservationId === draft.reservationId &&
+                    (!booking || booking.id === draft.reservationId);
             if (!allowed) {
               uncertain();
               return;

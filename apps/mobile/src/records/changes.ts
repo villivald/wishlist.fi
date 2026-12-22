@@ -18,7 +18,12 @@ export type Change =
       photo?: Photo;
     }
   | { kind: "reserve"; listId: string; wishId: string }
-  | { kind: "cancel"; listId: string; wishId: string; reservationId: string };
+  | {
+      kind: "cancel" | "revoke";
+      listId: string;
+      wishId: string;
+      reservationId: string;
+    };
 export type Receipt = z.infer<typeof receipt>;
 export const handle = z.strictObject({
   key: operationKey,
@@ -60,9 +65,11 @@ export function encodeChange(change: Change): { path: string; body?: unknown } {
     };
   }
   const path = `${parent}/${id.parse(change.wishId)}/reservations`;
-  return change.kind === "reserve"
-    ? { path, body: {} }
-    : { path: `${path}/${id.parse(change.reservationId)}` };
+  if (change.kind === "reserve") return { path, body: {} };
+  const booking = `${path}/${id.parse(change.reservationId)}`;
+  return change.kind === "revoke"
+    ? { path: booking + "/revoke", body: { confirmed: true } }
+    : { path: booking };
 }
 export function saved(change: Change, resultId: string): Receipt {
   return receipt.parse({

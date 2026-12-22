@@ -54,6 +54,7 @@ import { wishTotals } from "./list-summary";
 import { ShareRecord } from "./share";
 import { Card, Grid } from "../cards";
 import { spokenWishInfo } from "../prototype/library";
+import { FavoriteButton, type SendFavorite } from "./favorite";
 import type { EditorTarget } from "./editor";
 type Props = {
   tabRead?: TabRead;
@@ -69,6 +70,7 @@ type Props = {
   nav: Navigation;
   controller: Reader;
   locale: Locale;
+  favorite?: SendFavorite;
   report?: SendReport;
   block?: SendBlock;
   leave?: LeaveAction;
@@ -155,6 +157,7 @@ export function RecordsScreen({
   nav,
   locale,
   username,
+  favorite,
   report,
   block,
   leave,
@@ -163,7 +166,7 @@ export function RecordsScreen({
   edit,
   disabled,
 }: Props) {
-  const { result, refresh, counts, pendingOwnRows } = useRecords(
+  const { result, refresh, recheck, counts, pendingOwnRows } = useRecords(
     controller,
     target,
     locale,
@@ -480,6 +483,8 @@ export function RecordsScreen({
         return (
           <PublicProfile
             profile={data.profile}
+            favorite={favorite}
+            recheck={recheck}
             report={report}
             block={block}
             refresh={refresh}
@@ -563,6 +568,14 @@ export function RecordsScreen({
       case "list": {
         const { list } = data;
         const mine = username && username === list.ownerUsername;
+        const heart = favorite && list.favorite !== undefined && (
+          <FavoriteButton
+            send={favorite}
+            recheck={recheck}
+            record={list}
+            input={{ kind: "list", targetId: list.id, saved: list.favorite }}
+          />
+        );
         const publicView =
           list.access === "PUBLIC" &&
           !ownerMode &&
@@ -647,6 +660,7 @@ export function RecordsScreen({
             {report ? (
               <Row>
                 <View style={styles.copy}>{heading(list.title)}</View>
+                {!publicView && heart}
                 <ReportMenu
                   send={report}
                   refresh={refresh}
@@ -670,17 +684,22 @@ export function RecordsScreen({
             )}
             {publicView ? (
               <>
-                {list.curated ? (
-                  <Label kind="bold">
-                    {tr("Picked by Wishlist", "Wishlistin valinnat")}
-                  </Label>
-                ) : list.owner ? (
-                  <Byline
-                    owner={list.owner}
-                    controller={controller}
-                    nav={nav}
-                  />
-                ) : null}
+                <View style={styles.split}>
+                  <View style={styles.copy}>
+                    {list.curated ? (
+                      <Label kind="bold">
+                        {tr("Picked by Wishlist", "Wishlistin valinnat")}
+                      </Label>
+                    ) : list.owner ? (
+                      <Byline
+                        owner={list.owner}
+                        controller={controller}
+                        nav={nav}
+                      />
+                    ) : null}
+                  </View>
+                  {heart}
+                </View>
                 {list.description && body(list.description)}
                 {note(wishTotals(list, locale))}
               </>
@@ -803,6 +822,19 @@ export function RecordsScreen({
             {report ? (
               <Row>
                 <View style={styles.copy}>{heading(wish.title)}</View>
+                {favorite && wish.favorite !== undefined && (
+                  <FavoriteButton
+                    send={favorite}
+                    recheck={recheck}
+                    record={wish}
+                    input={{
+                      kind: "wish",
+                      targetId: wish.id,
+                      listId: wish.wishlist.id,
+                      saved: wish.favorite,
+                    }}
+                  />
+                )}
                 <ReportMenu
                   send={report}
                   refresh={refresh}
@@ -890,6 +922,23 @@ export function RecordsScreen({
                 />
               )}
             {managing && reservationAction()}
+            {managing && booking.state === "reserved" && (
+              <Button
+                kind="danger"
+                label={t("Revoke reservation")}
+                disabled={disabled}
+                testID="revoke-reservation"
+                onPress={() =>
+                  nav.open({
+                    kind: "review",
+                    action: "revoke",
+                    reservationId: booking.reservationId,
+                    listId: wish.wishlist.id,
+                    wishId: wish.id,
+                  })
+                }
+              />
+            )}
             {managing && wish.management && (
               <>
                 <Button

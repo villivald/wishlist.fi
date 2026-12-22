@@ -229,3 +229,36 @@ it("offers the same reservation only while the current wish is still available",
   expect(client.change.mock.calls[0][1]).toBe(client.change.mock.calls[1][1]);
   expect(state().status).toBe("saved");
 });
+
+it("only retries revocation of the reviewed reservation by a current admin", async () => {
+  const { controller, client, state } = setup();
+  client.change.mockRejectedValue(new Error());
+  let current = "first";
+  client.records.mockImplementation(async ({ kind }) =>
+    kind === "wish"
+      ? {
+          kind,
+          wish: {
+            management: {},
+            reservation: { state: "reserved", reservationId: current },
+          },
+        }
+      : { kind, collection: { items: [] } },
+  );
+  const revoke = {
+    kind: "revoke",
+    reservationId: "first",
+    listId: "one",
+    wishId: "wish",
+  } as const;
+  expect(encodeChange(revoke)).toEqual({
+    path: "lists/one/wishes/wish/reservations/first/revoke",
+    body: { confirmed: true },
+  });
+  await controller.submit(revoke);
+  expect(state()).toMatchObject({ status: "unknown", retry: true });
+  current = "replacement";
+  await controller.retry();
+  expect(state()).toMatchObject({ status: "unknown", retry: false });
+  expect(client.change).toHaveBeenCalledTimes(1);
+});

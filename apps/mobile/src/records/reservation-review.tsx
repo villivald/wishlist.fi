@@ -47,26 +47,38 @@ export function ReservationReview({
     wish &&
     (target.action === "reserve"
       ? wish.reservation.state === "available"
-      : wish.reservation.state === "mine" &&
-        wish.reservation.reservationId === target.reservationId);
+      : target.action === "revoke"
+        ? !!wish.management &&
+          wish.reservation.state === "reserved" &&
+          wish.reservation.reservationId === target.reservationId
+        : wish.reservation.state === "mine" &&
+          wish.reservation.reservationId === target.reservationId);
   const { fontScale, height } = useWindowDimensions();
   const inline = fontScale > 1.55 || height < 600;
   const confirm = matches && action !== "privacy" && (
     <Button
       kind={action === "reserve" ? "primary" : "danger"}
       disabled={disabled}
-      testID={action === "reserve" ? "confirm-reservation" : "confirm-release"}
+      testID={
+        action === "reserve"
+          ? "confirm-reservation"
+          : action === "revoke"
+            ? "confirm-revoke"
+            : "confirm-release"
+      }
       label={
         action === "reserve"
           ? tr("Confirm reservation", "Vahvista varaus")
-          : tr("Release this wish", "Vapauta toive")
+          : action === "revoke"
+            ? t("Revoke reservation")
+            : tr("Release this wish", "Vapauta toive")
       }
       onPress={() =>
         submit(
           target.action === "reserve"
             ? { kind: "reserve", listId, wishId }
             : {
-                kind: "cancel",
+                kind: target.action === "revoke" ? "revoke" : "cancel",
                 listId,
                 wishId,
                 reservationId: target.reservationId,
@@ -97,7 +109,9 @@ export function ReservationReview({
             ? tr("Who sees what?", "Mitä muut näkevät?")
             : action === "cancel"
               ? t("Cancel reservation")
-              : t("Reserve wish")}
+              : action === "revoke"
+                ? t("Revoke reservation")
+                : t("Reserve wish")}
         </Label>
         {!result ? (
           <LoadingRecords />
@@ -145,6 +159,17 @@ export function ReservationReview({
                 )}
               </Label>
             )}
+          </>
+        ) : action === "revoke" ? (
+          <>
+            <Label kind="title">{wish.title}</Label>
+            <Label kind="note">{wish.wishlist.title}</Label>
+            <Label>
+              {tr(
+                "This ends the reservation for everyone involved. The wish can be reserved again if it’s available. You can’t undo this action.",
+                "Varaus päättyy kaikilta osallistujilta. Toiveen voi varata uudelleen, jos se on saatavilla. Tätä toimintoa ei voi kumota.",
+              )}
+            </Label>
           </>
         ) : action === "cancel" ? (
           <>

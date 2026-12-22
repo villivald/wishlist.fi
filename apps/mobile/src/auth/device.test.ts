@@ -60,6 +60,7 @@ function setup() {
     postingRules: vi.fn(),
     blocks: vi.fn(),
     changeBlock: vi.fn(),
+    favorite: vi.fn(),
     reviewWish: vi.fn(),
     changeWish: vi.fn(),
     listSettings: vi.fn(),
@@ -85,6 +86,25 @@ function setup() {
   return { api, store, device, current: () => state };
 }
 describe("iPhone device sessions", () => {
+  it("waits for a heart tap before loading Favorites, even when the response is lost", async () => {
+    const { device, api } = setup();
+    await device.restore();
+    const pending = Promise.withResolvers<void>();
+    api.favorite.mockReturnValue(pending.promise);
+    const signal = new AbortController().signal;
+    const write = device.favorite(
+      { kind: "list", targetId: "list", saved: true },
+      signal,
+    );
+    const read = device.records({ kind: "favorites", page: 1 }, signal);
+    expect(api.records).not.toHaveBeenCalled();
+    pending.reject(new Error("offline"));
+    await expect(write).rejects.toThrow();
+    await read;
+    expect(api.records).toHaveBeenCalledTimes(1);
+    expect(api.favorite).toHaveBeenCalledTimes(1);
+  });
+
   it("sends only the email locale and requires a confirmed response", async () => {
     const transport = vi
       .fn()

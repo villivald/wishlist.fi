@@ -187,24 +187,33 @@ export const revokeReservation = async (
   [listId, wishId, reservationId].forEach((id) => wishlistIdSchema.parse(id));
   await limitChanges(userId);
 
-  await prisma.$transaction(async (tx) => {
-    await verifyActor(tx, userId);
-    await lockManagedWishlist(tx, listId, userId);
-    const result = await tx.reservation.updateMany({
-      where: {
-        id: reservationId,
-        wishId,
-        endedAt: null,
-        wish: { wishlistId: listId },
-      },
-      data: { endedAt: new Date() },
-    });
-
-    if (!result.count) {
-      throw new ReservationError(unavailable);
-    }
-  });
+  await prisma.$transaction((tx) =>
+    revokeInTransaction(tx, userId, listId, wishId, reservationId),
+  );
 };
+
+export async function revokeInTransaction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  listId: string,
+  wishId: string,
+  reservationId: string,
+  outsideOnly = false,
+) {
+  await verifyActor(tx, userId);
+  await lockManagedWishlist(tx, listId, userId);
+  const result = await tx.reservation.updateMany({
+    where: {
+      id: reservationId,
+      wishId,
+      endedAt: null,
+      wish: { wishlistId: listId },
+      ...(outsideOnly && { NOT: participantReservation(userId) }),
+    },
+    data: { endedAt: new Date() },
+  });
+  if (!result.count) throw new ReservationError(unavailable);
+}
 
 export const readMyReservations = async (userId: string, requestedPage = 1) => {
   const page =

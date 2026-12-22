@@ -120,7 +120,25 @@ export type ListSettings = z.infer<typeof listSettings>;
 export type ListReview = z.infer<typeof listReview>;
 export type SettingsSave = z.infer<typeof settingsSave>;
 export type SettingsAction = z.infer<typeof settingsAction>;
+const favorite = z.boolean().optional();
+export const favoriteChange = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("list"), targetId: id, saved: z.boolean() }),
+  z.strictObject({
+    kind: z.literal("wish"),
+    targetId: id,
+    listId: id,
+    saved: z.boolean(),
+  }),
+  z.strictObject({
+    kind: z.literal("person"),
+    targetId: usernameSchema,
+    profileRef: id,
+    saved: z.boolean(),
+  }),
+]);
+export type FavoriteChange = z.infer<typeof favoriteChange>;
 export const listDetails = listCard.extend({
+  favorite,
   membershipId: id.optional(),
   ...attribution,
   description: z.string().max(2000).nullable(),
@@ -144,6 +162,7 @@ const wishCard = parent.extend({
 });
 export const wishesPage = pageResponse(wishCard);
 export const wishDetails = wishCard.extend({
+  favorite,
   ...attribution,
   description: z.string().max(4000).nullable(),
   externalUrl: productUrl.nullable(),
@@ -189,6 +208,8 @@ export const homePicks = z
   )
   .max(3);
 export const publicProfile = byline.extend({
+  favorite,
+  favoriteRef: id.optional(),
   reportRef: id.optional(),
   premiumBadge: z.boolean().optional(),
   description: z.string().max(1000).nullable(),

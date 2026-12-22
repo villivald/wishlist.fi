@@ -3,6 +3,7 @@ import {
   getCuratedWishlistCopy,
   isCuratedWishlist,
 } from "@/features/discovery/service/curated-lists";
+import { readFavoriteIds } from "@/features/favorites/service/favorites";
 import { readableImage } from "@/features/media/service/media";
 import { readImageVariant } from "@/features/media/service/variants";
 import { imageSelection, type MediaImage } from "@/features/media/types";
@@ -26,6 +27,7 @@ import {
   ApiError,
   deviceSession,
   endpoint,
+  includesFavorites,
   includesProfileSettings,
   includesWishCounts,
   json,
@@ -223,6 +225,12 @@ export const list = viewingEndpoint(
           { ...details, ...counts.get(listId) },
           includesWishCounts(request),
         ),
+        ...(user &&
+          details.canInteract &&
+          includesFavorites(request) && {
+            favorite:
+              (await readFavoriteIds(user, "list", [listId])).length > 0,
+          }),
         description: details.description,
         ...(membershipId && includeMembership(request) && { membershipId }),
         ...(discovery && (await attribution(details, discovery))),
@@ -343,6 +351,12 @@ export const wish = viewingEndpoint(
     const response = json(
       wishDetails.parse({
         ...presentWish(details),
+        ...(user &&
+          details.canInteract &&
+          includesFavorites(request) && {
+            favorite:
+              (await readFavoriteIds(user, "wish", [wishId])).length > 0,
+          }),
         wishlist: credit
           ? { id: listId, title: credit.title }
           : details.wishlist,

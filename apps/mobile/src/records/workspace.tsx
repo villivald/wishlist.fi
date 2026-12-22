@@ -135,13 +135,15 @@ function WorkspaceScreens({
           ? { kind: "wish", listId, wishId }
           : { kind: "list", listId, page: 1 },
       );
-      if (kind === "reserve" || kind === "cancel") rebuildStack((n) => n + 1);
+      if (kind === "reserve" || kind === "cancel" || kind === "revoke")
+        rebuildStack((n) => n + 1);
       AccessibilityInfo.announceForAccessibilityWithOptions(
         {
           list: tr("List created", "Lista luotu"),
           wish: tr("Wish saved", "Toive tallennettu"),
           reserve: tr("Reserved by you", "Sinun varaamasi"),
           cancel: tr("Reservation canceled", "Varaus peruttu"),
+          revoke: tr("Reservation revoked", "Varaus poistettu"),
         }[kind],
         { queue: true },
       );
@@ -193,7 +195,11 @@ function WorkspaceScreens({
         message,
       );
       // Failed edits keep the original editor and draft intact.
-      if (state.kind === "reserve" || state.kind === "cancel")
+      if (
+        state.kind === "reserve" ||
+        state.kind === "cancel" ||
+        state.kind === "revoke"
+      )
         rebuildStack((n) => n + 1);
       render({ status: "ready" });
     } else {
@@ -487,6 +493,7 @@ function WorkspaceScreens({
                   accountAvatar={accountAvatar}
                   target={nav.current}
                   controller={read.reader}
+                  favorite={ownerMode ? undefined : controller.favorite}
                   report={ownerMode ? undefined : controller.report}
                   leave={ownerMode ? undefined : leave}
                   block={ownerMode ? undefined : controller.changeBlock}
@@ -553,7 +560,18 @@ function WorkspaceScreens({
                     onPress={() => void changes.retry()}
                   />
                 )}
-                <Button label={t("My lists")} onPress={abandon} />
+                {state.kind === "reserve" || state.kind === "cancel" ? (
+                  <Button
+                    label={t("View my reservations")}
+                    onPress={() => {
+                      changes.abandon();
+                      nav.select("reservations", true);
+                      rebuildStack((n) => n + 1);
+                    }}
+                  />
+                ) : (
+                  <Button label={t("My lists")} onPress={abandon} />
+                )}
               </Panel>
             ) : (
               <Label kind="title">

@@ -157,6 +157,7 @@ export const pageResponse = <T extends z.ZodType>(item: T) =>
   });
 
 export const operationKey = z.uuidv4();
+export const revokeRequest = z.strictObject({ confirmed: z.literal(true) });
 export const reserveRequest = z.strictObject({});
 export const createdResponse = z.strictObject({ id: wishlistIdSchema });
 

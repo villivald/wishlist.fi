@@ -33,6 +33,7 @@ export function deviceSession(
   let active: AbortController | undefined;
   let pending = Promise.resolve();
   let clearing = false;
+  let favoriteWrite: Promise<void> | undefined;
 
   function update(next: State) {
     state = next;
@@ -427,6 +428,17 @@ export function deviceSession(
       input: Parameters<typeof api.leaveList>[0],
       signal: AbortSignal,
     ) => authorizedRequest(signal, (key) => api.leaveList(input, key, signal)),
+    favorite: (
+      input: Parameters<typeof api.favorite>[0],
+      signal: AbortSignal,
+    ) => {
+      const write = authorizedRequest(signal, (key) =>
+        api.favorite(input, key, signal),
+      );
+      // Back or a quick tab switch must read the result of the pending tap.
+      favoriteWrite = write.catch(() => {});
+      return write;
+    },
     changeBlock: (
       input: Parameters<typeof api.changeBlock>[0],
       signal: AbortSignal,
@@ -451,9 +463,10 @@ export function deviceSession(
       return latest;
     },
     records: (target: ReadTarget, signal: AbortSignal, locale?: Locale) =>
-      authorizedRequest(signal, (key) =>
-        api.records(target, key, signal, locale),
-      ),
+      authorizedRequest(signal, async (key) => {
+        if (favoriteWrite) await favoriteWrite;
+        return api.records(target, key, signal, locale);
+      }),
     artwork: (source: Artwork, size: number, signal: AbortSignal) =>
       authorizedRequest(signal, (key) =>
         api.artwork(source, size, key, signal),

@@ -23,6 +23,7 @@ import {
 import {
   favoriteMatches,
   readFavoriteCounts,
+  readFavoriteIds,
   readFavorites,
 } from "@/features/favorites/service/favorites";
 import { parseFavoritesQuery } from "@/features/favorites/service/schemas";
@@ -44,6 +45,7 @@ import {
   ApiError,
   deviceSession,
   endpoint,
+  includesFavorites,
   includesProfileSettings,
   includesWishCounts,
   json,
@@ -413,6 +415,13 @@ export const person = endpoint(
           user !== owner.id &&
           request.headers.get("x-wishlist-reports") === "1" && {
             reportRef: profileReference(owner.id, owner.username),
+          }),
+        ...(user &&
+          includesFavorites(request) && {
+            favorite:
+              (await readFavoriteIds(user, "person", [owner.username])).length >
+              0,
+            favoriteRef: profileReference(owner.id, owner.username),
           }),
         name: owner.name,
         username: owner.username,

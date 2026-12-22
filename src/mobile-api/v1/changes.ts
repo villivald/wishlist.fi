@@ -6,7 +6,13 @@ import {
 } from "@/features/wish/service/schemas";
 import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 
-export const changeKind = z.enum(["list", "wish", "reserve", "cancel"]);
+export const changeKind = z.enum([
+  "list",
+  "wish",
+  "reserve",
+  "cancel",
+  "revoke",
+]);
 export const receipt = z.strictObject({
   kind: changeKind,
   id: wishlistIdSchema,

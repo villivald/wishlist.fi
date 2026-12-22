@@ -9,13 +9,8 @@ import {
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
 import { limitSourceRequest } from "@/features/auth/service/request-limit";
 import { AuthError } from "@/features/auth/service/security";
-import { revalidatePath } from "@/i18n/server-navigation";
-import {
-  browsePath,
-  favoritesPath,
-  listsPath,
-  reservationsPath,
-} from "@/paths";
+import { favoritesPath } from "@/paths";
+import { refreshFavorites } from "../refresh";
 import { FavoriteError, setFavorite } from "../service/favorites";
 import type { FavoriteKind } from "../types";
 
@@ -30,10 +25,7 @@ export const changeFavorite = async (
     await limitSourceRequest("favorite-change");
     const saved = z.enum(["true", "false"]).parse(data.get("saved")) === "true";
     await setFavorite(user.id, { kind, targetId, saved });
-    for (const path of [favoritesPath, browsePath, listsPath, reservationsPath])
-      revalidatePath(path);
-    revalidatePath("/lists/[listId]", "page");
-    revalidatePath("/lists/[listId]/wishes/[wishId]", "page");
+    refreshFavorites();
     return toActionState(
       "SUCCESS",
       saved ? "Added to favorites." : "Removed from favorites.",

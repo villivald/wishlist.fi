@@ -32,6 +32,7 @@ const routes = new Set([
   "POST /api/v1/profile",
   "POST /api/v1/preferences",
   "POST /api/v1/reports",
+  "POST /api/v1/favorites",
   "POST /api/v1/blocks",
   "POST /api/v1/library/leave",
   "DELETE /api/v1/session",
@@ -84,6 +85,9 @@ const server = createServer(
       (method === "POST" &&
         (manage.test(url ?? "") ||
           url === "/api/v1/media/suggestion" ||
+          /^\/api\/v1\/lists\/[\w-]{1,128}\/wishes\/[\w-]{1,128}\/reservations\/[\w-]{1,128}\/revoke$/.test(
+            url ?? "",
+          ) ||
           /^\/api\/v1\/lists\/[\w-]{1,128}\/settings$/.test(url ?? "") ||
           /^\/api\/v1\/lists(?:\/[\w-]{1,128}\/wishes(?:\/[\w-]{1,128}\/reservations)?)?$/.test(
             url ?? "",
@@ -118,6 +122,9 @@ const server = createServer(
         method,
         path: url,
         headers: {
+          ...(headers["x-wishlist-favorites"] === "1" && {
+            "x-wishlist-favorites": "1",
+          }),
           ...(headers["x-wishlist-reports"] === "1" && {
             "x-wishlist-reports": "1",
           }),

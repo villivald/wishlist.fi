@@ -1,3 +1,4 @@
+import { FavoriteButton, type SendFavorite } from "./favorite";
 import type { SendBlock } from "../auth/blocked-accounts";
 import { ReportMenu, type SendReport } from "./report-menu";
 import { Image } from "expo-image";
@@ -227,6 +228,8 @@ export function Byline({
 
 export function PublicProfile({
   profile,
+  favorite,
+  recheck,
   refresh,
   report,
   block,
@@ -234,6 +237,8 @@ export function PublicProfile({
   nav,
 }: Props & {
   profile: Profile;
+  favorite?: SendFavorite;
+  recheck: () => void;
   refresh: () => void;
   report?: SendReport;
   block?: SendBlock;
@@ -242,7 +247,24 @@ export function PublicProfile({
   const fi = t.locale === "fi";
   return (
     <>
-      <Label kind="heading">{profile.name || `@${profile.username}`}</Label>
+      <View style={styles.split}>
+        <View style={styles.copy}>
+          <Label kind="heading">{profile.name || `@${profile.username}`}</Label>
+        </View>
+        {favorite && profile.favorite !== undefined && profile.favoriteRef && (
+          <FavoriteButton
+            send={favorite}
+            record={profile}
+            recheck={recheck}
+            input={{
+              kind: "person",
+              targetId: profile.username,
+              profileRef: profile.favoriteRef,
+              saved: profile.favorite,
+            }}
+          />
+        )}
+      </View>
       <Row>
         <Portrait owner={profile} controller={controller} size={60} />
         {profile.premiumBadge && <PremiumBadge />}

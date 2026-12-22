@@ -553,6 +553,75 @@ extension Sessions {
     signOut()
   }
 
+  func testFavorites() throws {
+    prepare()
+    let run = URL(string: "CHECK_URL")!.lastPathComponent
+    let suffix = String(run.prefix(8))
+    login("list" + suffix)
+    func choose(_ id: String) {
+      let button = app.buttons[id].firstMatch
+      wait(button)
+      for _ in 0..<6 {
+        if button.isHittable { break }
+        if button.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+      }
+      button.tap()
+    }
+    func heart(_ kind: String, _ save: Bool = true) {
+      let button = app.buttons["favorite-" + kind].firstMatch
+      choose("favorite-" + kind)
+      let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", save ? "Remove from favorites" : "Add to favorites"), object: button)
+      wait(for: [changed], timeout: 10)
+    }
+    let toggle = app.switches["Show lists shared with me"]
+    wait(toggle)
+    toggle.tap()
+    choose("record-" + run)
+    heart("list")
+    choose("record-" + run)
+    wait(app.staticTexts["Reserved by you"])
+    heart("wish")
+    capture("Saved reservation")
+    choose("owner-e2e-host" + suffix)
+    heart("person")
+    selectTab("Favorites")
+    wait(app.buttons["record-" + run])
+    tap("People")
+    wait(app.buttons["record-person-e2e-host" + suffix])
+    tap("Wishes")
+    wait(app.buttons["record-" + run])
+    checkpoint("saved")
+    capture("Favorites with reservation")
+    try auditProfile()
+    choose("record-" + run)
+    wait(app.staticTexts["Reserved by you"])
+    heart("wish", false)
+    tap("Back")
+    wait(app.staticTexts["Nothing saved here yet."])
+    checkpoint("removed")
+    selectTab("Reservations")
+    choose("release-" + run)
+    tap("confirm-release")
+    wait(app.staticTexts["No reservations yet"])
+    checkpoint("released")
+    selectTab("Favorites")
+    tap("Lists")
+    choose("record-" + run)
+    choose("record-" + run)
+    wait(app.staticTexts["Reserved"])
+    XCTAssertFalse(app.buttons["cancel-reservation"].exists)
+    choose("revoke-reservation")
+    wait(app.buttons["confirm-revoke"])
+    capture("Revoke review")
+    try auditProfile()
+    tap("Cancel")
+    choose("revoke-reservation")
+    tap("confirm-revoke")
+    wait(app.staticTexts["Available"])
+    checkpoint("revoked")
+    signOut()
+  }
+
   func testWishManagement() throws {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent

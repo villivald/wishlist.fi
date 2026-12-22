@@ -13,6 +13,7 @@ import {
   limitChanges,
   ReservationError,
   reserveInTransaction,
+  revokeInTransaction,
 } from "@/features/reservation/service/reservations";
 import { createWishInTransaction } from "@/features/wish/service/wishes";
 import {
@@ -37,6 +38,7 @@ import {
   createdResponse,
   createListRequest,
   reserveRequest,
+  revokeRequest,
 } from "./contracts";
 import {
   ApiError,
@@ -212,6 +214,40 @@ export const cancel = endpoint(
       input: {},
       run: async (tx) => {
         await cancelInTransaction(
+          tx,
+          actor.userId,
+          listId,
+          wishId,
+          reservationId,
+          true,
+        );
+        return { id: reservationId };
+      },
+    });
+    refreshReservation(listId, wishId);
+    return done();
+  },
+);
+
+export const revoke = endpoint(
+  async (
+    request,
+    { params }: Context<"listId" | "wishId" | "reservationId">,
+  ) => {
+    const actor = await operationActor(request);
+    const { listId, wishId, reservationId } = await params;
+    validateIds(listId, wishId, reservationId);
+    const input = await readJsonBody(request, revokeRequest);
+    await limitSourceRequest("reservation-change");
+    await limitChanges(actor.userId);
+    await save(actor, {
+      kind: "revoke",
+      listId,
+      wishId,
+      reservationId,
+      input,
+      run: async (tx) => {
+        await revokeInTransaction(
           tx,
           actor.userId,
           listId,

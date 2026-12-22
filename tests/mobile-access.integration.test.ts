@@ -6,6 +6,7 @@ import { POST as appleStart } from "@/app/api/v1/apple/start/route";
 import { GET as blocks, POST as changeBlock } from "@/app/api/v1/blocks/route";
 import { GET as challenge } from "@/app/api/v1/challenge/route";
 import { GET as collections } from "@/app/api/v1/collections/route";
+import { POST as changeFavorite } from "@/app/api/v1/favorites/route";
 import { POST as exchange } from "@/app/api/v1/google/exchange/route";
 import { GET as google } from "@/app/api/v1/google/route";
 import { POST as start } from "@/app/api/v1/google/start/route";
@@ -20,6 +21,7 @@ import {
   GET as reviewWish,
   POST as manageWish,
 } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/manage/route";
+import { POST as revoke } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/[reservationId]/revoke/route";
 import { DELETE as cancel } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/[reservationId]/route";
 import { POST as reserve } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/reservations/route";
 import { GET as wish } from "@/app/api/v1/lists/[listId]/wishes/[wishId]/route";
@@ -200,6 +202,8 @@ async function closedRoutes(token: string, creation = false) {
       ? []
       : [lookup(request(token)), addList(post()), addWish(post(), context)]),
     suggest(post()),
+    changeFavorite(post()),
+    revoke(post(), context),
     reserve(post(), context),
     cancel(request(token, "DELETE"), context),
   ]) {

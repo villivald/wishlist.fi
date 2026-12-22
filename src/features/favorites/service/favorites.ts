@@ -31,7 +31,11 @@ export class FavoriteError extends Error {}
 
 const unavailable = "This item is unavailable or you no longer have access.";
 
-export const setFavorite = async (userId: string, input: unknown) => {
+export const setFavorite = async (
+  userId: string,
+  input: unknown,
+  expected?: { listId?: string; profileRef?: string },
+) => {
   const { kind, targetId, saved } = favoriteInput.parse(input);
   await consumeRateLimit("favorite-change", userId, 100, 10 * 60 * 1000);
 
@@ -72,11 +76,19 @@ export const setFavorite = async (userId: string, input: unknown) => {
         where: { id: targetId },
         select: { wishlistId: true },
       });
-      if (!parent) throw new FavoriteError(unavailable);
+      if (
+        !parent ||
+        (expected?.listId && expected.listId !== parent.wishlistId)
+      )
+        throw new FavoriteError(unavailable);
       await lockWishlist(tx, parent.wishlistId);
       if (
         !(await tx.wish.count({
-          where: { id: targetId, ...favoriteMatches(userId).wishes.wish },
+          where: {
+            id: targetId,
+            wishlistId: parent.wishlistId,
+            ...favoriteMatches(userId).wishes.wish,
+          },
         }))
       ) {
         throw new FavoriteError(unavailable);
@@ -87,18 +99,22 @@ export const setFavorite = async (userId: string, input: unknown) => {
         update: {},
       });
     } else {
-      if (!saved) {
-        await tx.favoritePerson.deleteMany({
-          where: { userId, person: { username: targetId } },
-        });
-        return;
-      }
       const person = await tx.user.findFirst({
-        where: { username: targetId, ...visibleOwners(userId) },
+        where: { username: targetId, ...(saved && visibleOwners(userId)) },
         select: { id: true },
       });
-      if (!person) throw new FavoriteError(unavailable);
+      if (!person && !saved) return;
+      if (
+        !person ||
+        (expected?.profileRef &&
+          profileReference(person.id, targetId) !== expected.profileRef)
+      )
+        throw new FavoriteError(unavailable);
       const where = { userId, personId: person.id };
+      if (!saved) {
+        await tx.favoritePerson.deleteMany({ where });
+        return;
+      }
       await tx.favoritePerson.upsert({
         where: { userId_personId: where },
         create: where,

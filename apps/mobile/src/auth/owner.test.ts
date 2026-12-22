@@ -117,6 +117,7 @@ describe.each([
         input: { title: "Book", price: "1", currency: "EUR" },
       },
       { kind: "reserve", ...wish },
+      { kind: "revoke", ...wish, reservationId: "booking" },
       { kind: "cancel", ...wish, reservationId: "reserved" },
     ];
     const actions = [
@@ -193,6 +194,11 @@ describe.each([
         ),
         api.records({ kind: "browse", page: 1 }, token, signal),
         api.records({ kind: "favorites", page: 1 }, token, signal),
+        api.favorite(
+          { kind: "list", targetId: "list", saved: true },
+          token,
+          signal,
+        ),
         api.lookup(key, token, signal),
         api.suggest(wish.listId, "https://example.test/book", token, signal),
         api.records({ kind: "wish", ...wish }, undefined, signal),
@@ -299,6 +305,7 @@ it.each([testWebsite, liveWebsite])(
       { kind: "list", input: { ...input, reservationsEnabled: true } },
       { kind: "list", input: { ...input, theme: "cosmic" } },
       { kind: "reserve", ...wish },
+      { kind: "revoke", ...wish, reservationId: "booking" },
       { kind: "cancel", ...wish, reservationId: "reservation" },
     ];
     for (const action of [
@@ -361,6 +368,11 @@ it.each([testWebsite, liveWebsite])(
       ),
       api.records({ kind: "browse", page: 1 }, token, signal),
       api.records({ kind: "favorites", page: 1 }, token, signal),
+      api.favorite(
+        { kind: "list", targetId: "list", saved: true },
+        token,
+        signal,
+      ),
     ])
       await expect(action).rejects.toMatchObject({ code: "unavailable" });
     expect(transport).not.toHaveBeenCalled();

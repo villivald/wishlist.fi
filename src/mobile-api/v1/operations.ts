@@ -57,17 +57,27 @@ async function checkResult(tx: Tx, row: MobileOperation) {
             },
             select: { id: true },
           })
-        : await tx.reservation.findFirst({
-            where: {
-              id,
-              userId,
-              wishId: wishId ?? "",
-              groupEnabled: false,
-              endedAt: kind === "cancel" ? { not: null } : null,
-              wish: { wishlistId: listId, ...readableWishes(userId, true) },
-            },
-            select: { id: true },
-          });
+        : kind === "revoke"
+          ? await tx.reservation.findFirst({
+              where: {
+                id,
+                wishId: wishId ?? "",
+                endedAt: { not: null },
+                wish: { wishlistId: listId, wishlist: manageableLists(userId) },
+              },
+              select: { id: true },
+            })
+          : await tx.reservation.findFirst({
+              where: {
+                id,
+                userId,
+                wishId: wishId ?? "",
+                groupEnabled: false,
+                endedAt: kind === "cancel" ? { not: null } : null,
+                wish: { wishlistId: listId, ...readableWishes(userId, true) },
+              },
+              select: { id: true },
+            });
   if (!accessible) throw new ApiError(409, "unavailable");
   return receipt.parse({ kind, listId, wishId, id });
 }

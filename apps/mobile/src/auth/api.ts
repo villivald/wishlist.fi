@@ -20,6 +20,8 @@ import { wishlistIdSchema } from "@/features/wishlist/service/schemas";
 import type { Locale } from "@/i18n/config";
 import {
   profileSettings,
+  favoriteChange,
+  type FavoriteChange,
   listSettings,
   listReview,
   settingsAction,
@@ -191,6 +193,12 @@ export function createApi(
           /^(?:lists(?:\/[\w-]+)?|library|collections|people)(?:\?|$)/.test(
             path,
           ) && { "X-Wishlist-Counts": "1" }),
+        ...(!owner &&
+          token &&
+          method === "GET" &&
+          /^(?:people\?|lists\/[\w-]+(?:\/wishes\/[\w-]+)?(?:\?|$))/.test(
+            path,
+          ) && { "X-Wishlist-Favorites": "1" }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(key ? { "Idempotency-Key": operationKey.parse(key) } : {}),
         ...(body && !(body instanceof FormData)
@@ -251,7 +259,7 @@ export function createApi(
         body,
         key,
       );
-      if (input.kind === "cancel") {
+      if (input.kind === "cancel" || input.kind === "revoke") {
         if (response.status !== 204) throw new RequestError("connection");
         return saved(input, input.reservationId);
       }
@@ -412,6 +420,16 @@ export function createApi(
         signal,
         token,
         leaveRequest.parse(input),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
+    },
+    async favorite(input: FavoriteChange, token: string, signal: AbortSignal) {
+      const response = await send(
+        "favorites",
+        "POST",
+        signal,
+        token,
+        favoriteChange.parse(input),
       );
       if (response.status !== 204) throw new RequestError("connection");
     },

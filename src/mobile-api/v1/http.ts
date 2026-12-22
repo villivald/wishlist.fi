@@ -89,6 +89,9 @@ const createEndpoint =
   };
 
 // Installed clients validate strict JSON. Extend only the requested views.
+export const includesFavorites = (request: Request) =>
+  request.headers.get("X-Wishlist-Favorites") === "1" &&
+  mobileAccess().mode === "test";
 export const includesWishCounts = (request: Request) =>
   request.headers.get("X-Wishlist-Counts") === "1" &&
   mobileAccess().mode === "test";
