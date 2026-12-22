@@ -39,6 +39,7 @@ export const inviteMember = async (
   listId: string,
   input: unknown,
   locale = "en",
+  expectedUsername?: string,
 ) => {
   const data =
     input && typeof input === "object" && "recipientId" in input
@@ -79,6 +80,7 @@ export const inviteMember = async (
         ? await tx.user.findFirst({
             where: {
               ...publicOwners,
+              ...(expectedUsername && { username: expectedUsername }),
               ...contactableBy(userId, list.ownerId!),
               id: data.recipientId,
               NOT: { id: userId },
@@ -93,6 +95,30 @@ export const inviteMember = async (
       );
     }
     const email = "email" in data ? data.email : favorite!.email;
+    if ("email" in data && expectedUsername) {
+      const known = await tx.user.findFirst({
+        where: {
+          email,
+          username: expectedUsername,
+          emailVerified: true,
+          ...contactableBy(userId, list.ownerId!),
+        },
+        select: { id: true },
+      });
+      const prior = await tx.invitation.findFirst({
+        where: {
+          inviterId: userId,
+          recipientId: null,
+          email,
+          acceptedAt: { not: null },
+          revokedAt: null,
+          wishlistId: { not: listId },
+          wishlist: { archivedAt: null },
+        },
+        select: { id: true },
+      });
+      if (!known || !prior) throw new SharingError(unavailable);
+    }
     if (!favorite && (await addressStopped(tx, email, userId, list.ownerId!)))
       throw new SharingError(
         "Unable to create this invitation. Check the recipient and list settings.",
@@ -244,6 +270,7 @@ export const acceptInvitation = async (
   userId: string,
   sessionId: string,
   invitationId: string,
+  reviewed?: { role: "ADMIN" | "MEMBER"; hidden: boolean; invitedBy: string },
 ) => {
   await consumeRateLimit("invite-accept", userId, 20, 15 * 60 * 1000);
   const locator = await prisma.invitation.findUnique({
@@ -276,11 +303,20 @@ export const acceptInvitation = async (
         wishlistId: list.id,
         userId: invitation.inviterId,
         role: "ADMIN",
-        user: { emailVerified: true },
+        user: {
+          emailVerified: true,
+          ...(reviewed && { username: reviewed.invitedBy }),
+        },
       },
       select: { id: true },
     });
-    if (!inviter) throw new SharingError(unavailable);
+    if (
+      !inviter ||
+      (reviewed &&
+        (invitation.role !== reviewed.role ||
+          (list.publication === "DRAFT") !== reviewed.hidden))
+    )
+      throw new SharingError(unavailable);
     await requirePremium(list.ownerId!, tx);
     // Never promote an existing member through an old invitation.
     await tx.membership.upsert({

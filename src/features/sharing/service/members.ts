@@ -31,19 +31,28 @@ export const setVisibility = async (
   });
 };
 
+type ReviewedMember = { username: string; role: "ADMIN" | "MEMBER" };
 export const changeMemberRole = async (
   userId: string,
   sessionId: string,
   listId: string,
   membershipId: string,
   input: unknown,
+  reviewed?: ReviewedMember,
 ) => {
   const targetRole = roleSchema.parse(input);
   return prisma.$transaction(async (tx) => {
     const { list, role } = await lockSharing(tx, userId, sessionId, listId);
     requireAdmin(role);
     const member = await tx.membership.findFirst({
-      where: { id: membershipId, wishlistId: listId },
+      where: {
+        id: membershipId,
+        wishlistId: listId,
+        ...(reviewed && {
+          role: reviewed.role,
+          user: { username: reviewed.username },
+        }),
+      },
     });
     if (!member || member.userId === list.ownerId) {
       throw new SharingError(
@@ -80,15 +89,26 @@ export const removeMember = async (
   listId: string,
   membershipId: string,
   selfReview?: { access: ListAccess; canManage: boolean },
+  reviewed?: ReviewedMember & { expectedAccess: ListAccess },
 ) => {
   return prisma.$transaction(async (tx) => {
     const { list, role } = await lockSharing(tx, userId, sessionId, listId);
     const member = await tx.membership.findFirst({
-      where: { id: membershipId, wishlistId: listId },
+      where: {
+        id: membershipId,
+        wishlistId: listId,
+        ...(reviewed && {
+          role: reviewed.role,
+          user: { username: reviewed.username },
+        }),
+      },
     });
     // A personal exit must never become an admin removing another member.
     if (
       !member ||
+      (reviewed &&
+        (member.userId === userId ||
+          reviewed.expectedAccess !== listAccess(list))) ||
       ((selfReview || role !== "ADMIN") && member.userId !== userId) ||
       (selfReview &&
         (listAccess(list) !== selfReview.access ||
@@ -120,6 +140,7 @@ export const transferOwnership = async (
   sessionId: string,
   listId: string,
   membershipId: string,
+  expectedUsername?: string,
 ) => {
   await consumeRateLimit("ownership-transfer", userId, 20, 60 * 60 * 1000);
   await prisma.$transaction(async (tx) => {
@@ -134,7 +155,11 @@ export const transferOwnership = async (
         wishlistId: listId,
         role: "ADMIN",
         userId: { not: userId },
-        user: { emailVerified: true, ...contactableBy(userId) },
+        user: {
+          emailVerified: true,
+          ...contactableBy(userId),
+          ...(expectedUsername && { username: expectedUsername }),
+        },
       },
     });
     if (!member) {

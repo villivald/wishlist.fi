@@ -1,8 +1,8 @@
 import { setStringAsync } from "expo-clipboard";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { AccessibilityInfo, Alert, Share, Text, View } from "react-native";
 import type { Locale } from "@/i18n/config";
-import { Button, Row, styles, useControls } from "../prototype/ui";
+import { Button, styles, useControls } from "../prototype/ui";
 import {
   liveWebsite,
   parseRecordLink,
@@ -18,8 +18,8 @@ export function promptForLink(origin: string, locale: Locale) {
   Alert.prompt(
     fi ? "Avaa linkki" : "Open link",
     fi
-      ? "Liitä Wishlistin testilinkki listaan tai toiveeseen."
-      : "Paste a Wishlist test link to a list or wish.",
+      ? "Liitä Wishlistin testilinkki listaan, toiveeseen tai kutsuun."
+      : "Paste a Wishlist test link to a list, wish or invitation.",
     [
       { text: fi ? "Peru" : "Cancel", style: "cancel" },
       {
@@ -47,12 +47,10 @@ export function ShareRecord({
   origin,
   locale,
   target,
-  settings,
-  accessPanel,
+  standalone = false,
   hidden = false,
 }: {
-  settings?: ReactNode;
-  accessPanel?: ReactNode;
+  standalone?: boolean;
   hidden?: boolean;
   origin: string;
   locale: Locale;
@@ -60,7 +58,7 @@ export function ShareRecord({
 }) {
   const { c } = useControls();
   const fi = locale === "fi";
-  const [expanded, expand] = useState(false);
+  const [expanded, expand] = useState(standalone);
   const [feedback, show] = useState("");
   const url = recordLink(origin, locale, target);
   const phone = phoneTestWebsite(origin);
@@ -90,8 +88,7 @@ export function ShareRecord({
   }
   const trigger = (
     <Button
-      compact={!!settings}
-      label={accessPanel ? (fi ? "Jako ja pääsy" : "Share & access") : title}
+      label={title}
       icon="square.and.arrow.up"
       onPress={() => {
         expand(!expanded);
@@ -101,15 +98,7 @@ export function ShareRecord({
   );
   return (
     <View style={{ gap: 10 }}>
-      {settings ? (
-        <Row>
-          {settings}
-          {trigger}
-        </Row>
-      ) : (
-        trigger
-      )}
-      {expanded && accessPanel}
+      {!standalone && trigger}
       {expanded && hidden && (
         <Text style={[styles.text, styles.note, { color: c.muted }]}>
           {fi

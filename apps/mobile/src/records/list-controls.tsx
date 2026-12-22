@@ -20,7 +20,9 @@ export function Visibility({
   enabled,
   enable,
   saved,
+  showTitle = true,
 }: {
+  showTitle?: boolean;
   access: ListAccess;
   choose: (value: ListAccess) => void;
   enabled: boolean;
@@ -31,7 +33,7 @@ export function Visibility({
   const fi = t.locale === "fi";
   return (
     <>
-      <Label kind="bold">{t("List visibility")}</Label>
+      {showTitle && <Label kind="bold">{t("List visibility")}</Label>}
       <Choices
         items={[
           ["PUBLIC", t("Public")],

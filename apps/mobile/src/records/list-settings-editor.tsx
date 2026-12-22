@@ -62,7 +62,9 @@ export function ListSettingsEditor({
   close,
   removed,
   cancelRef,
+  visibilityOnly = false,
 }: {
+  visibilityOnly?: boolean;
   controller: Controller;
   listId: string;
   active: boolean;
@@ -443,7 +445,9 @@ export function ListSettingsEditor({
             </>
           ) : show ? (
             <>
-              <Label kind="heading">{t("List settings")}</Label>
+              <Label kind="heading">
+                {visibilityOnly ? t("List visibility") : t("List settings")}
+              </Label>
               {conflict && latest && draft && (
                 <Panel>
                   <Label kind="bold">
@@ -482,27 +486,34 @@ export function ListSettingsEditor({
                   />
                 </Panel>
               )}
-              <Field
-                {...field("title")}
-                label={t("Title")}
-                maxLength={200}
-                autoCorrect={false}
-                error={error}
-              />
-              {/* Rebuild the populated iOS text view at the new Dynamic Type size. */}
-              <Field
-                key={fontScale}
-                {...field("description")}
-                multiline
-                label={t("Description (optional)")}
-                maxLength={2000}
-              />
+              {visibilityOnly ? (
+                <Label kind="title">{input.title}</Label>
+              ) : (
+                <>
+                  <Field
+                    {...field("title")}
+                    label={t("Title")}
+                    maxLength={200}
+                    autoCorrect={false}
+                    error={error}
+                  />
+                  {/* Rebuild the populated iOS text view at the new Dynamic Type size. */}
+                  <Field
+                    key={fontScale}
+                    {...field("description")}
+                    multiline
+                    label={t("Description (optional)")}
+                    maxLength={2000}
+                  />
+                </>
+              )}
               <View
                 pointerEvents={busy ? "none" : "auto"}
                 accessibilityElementsHidden={busy}
                 style={{ gap: 14 }}
               >
                 <Visibility
+                  showTitle={!visibilityOnly}
                   access={input.access}
                   saved={latest.visibility}
                   choose={(access) => edit({ ...input, access })}
@@ -511,35 +522,41 @@ export function ListSettingsEditor({
                     edit({ ...input, reservationsEnabled })
                   }
                 />
-                <Label kind="bold">{t("Choose a theme for your list")}</Label>
-                {!latest.premiumActive && (
-                  <Label kind="note">
-                    {tr(
-                      "You can keep the current theme or choose Classic. Other themes need the list owner’s Premium plan.",
-                      "Voit säilyttää nykyisen teeman tai valita Klassisen. Muut teemat edellyttävät listan omistajalta Premiumia.",
+                {!visibilityOnly && (
+                  <>
+                    <Label kind="bold">
+                      {t("Choose a theme for your list")}
+                    </Label>
+                    {!latest.premiumActive && (
+                      <Label kind="note">
+                        {tr(
+                          "You can keep the current theme or choose Classic. Other themes need the list owner’s Premium plan.",
+                          "Voit säilyttää nykyisen teeman tai valita Klassisen. Muut teemat edellyttävät listan omistajalta Premiumia.",
+                        )}
+                      </Label>
                     )}
-                  </Label>
+                    <ThemeChoices
+                      value={input.theme}
+                      choose={(theme) => edit({ ...input, theme })}
+                    />
+                    <CoverField
+                      picker={picker}
+                      controller={controller}
+                      current={input.base.image}
+                      selection={input.cover}
+                      change={(cover) =>
+                        edit((current) => ({ ...(current ?? input), cover }))
+                      }
+                    />
+                    <Button
+                      testID="delete-list"
+                      kind="danger"
+                      label={t("Delete list")}
+                      disabled={picker.picking || busy || !!conflict}
+                      onPress={confirmDelete}
+                    />
+                  </>
                 )}
-                <ThemeChoices
-                  value={input.theme}
-                  choose={(theme) => edit({ ...input, theme })}
-                />
-                <CoverField
-                  picker={picker}
-                  controller={controller}
-                  current={input.base.image}
-                  selection={input.cover}
-                  change={(cover) =>
-                    edit((current) => ({ ...(current ?? input), cover }))
-                  }
-                />
-                <Button
-                  testID="delete-list"
-                  kind="danger"
-                  label={t("Delete list")}
-                  disabled={picker.picking || busy || !!conflict}
-                  onPress={confirmDelete}
-                />
               </View>
               {inline && action}
             </>

@@ -7,21 +7,14 @@ import {
 } from "@/components/form/utils/to-action-state";
 import { getAuthOrRedirect } from "@/features/auth/queries/get-auth-or-redirect";
 import { authActionError } from "@/features/auth/service/action-error";
-import { limitSourceRequest } from "@/features/auth/service/request-limit";
-import { consumeRateLimit } from "@/features/auth/service/security";
 import { PremiumError } from "@/features/premium/service/entitlements";
 import {
   ReservationReviewRequired,
   type ReservedWish,
 } from "@/features/wishlist/service/reservation-review";
 import { redirect, revalidatePath } from "@/i18n/server-navigation";
-import {
-  browsePath,
-  invitationPath,
-  listsPath,
-  reservationsPath,
-  sharingPath,
-} from "@/paths";
+import { invitationPath, listsPath, sharingPath } from "@/paths";
+import { limitSharing as limit, refreshSharing as refresh } from "../changes";
 import { SharingError } from "../service/access";
 import { deliverInvitations } from "../service/delivery";
 import {
@@ -37,26 +30,10 @@ import {
   transferOwnership,
 } from "../service/members";
 
-const refresh = (listId: string) => {
-  for (const path of [
-    listsPath,
-    browsePath,
-    reservationsPath,
-    sharingPath(listId),
-  ])
-    revalidatePath(path);
-  revalidatePath("/lists/[listId]", "layout");
-};
-
 const actionError = (error: unknown, data?: FormData) =>
   error instanceof SharingError || error instanceof PremiumError
     ? toActionState("ERROR", error.message, data)
     : authActionError(error, data);
-
-const limit = async (userId: string) => {
-  await limitSourceRequest("sharing");
-  await consumeRateLimit("sharing", userId, 60, 15 * 60 * 1000);
-};
 
 const confirm = (data: FormData) =>
   z

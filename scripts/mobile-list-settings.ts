@@ -91,7 +91,89 @@ try {
     await expect(page.getByLabel("Allow reservations")).toBeChecked();
     return field;
   };
-  if (process.argv.includes("--favorites")) {
+  if (process.argv.includes("--sharing")) {
+    await db.premiumGrant.create({
+      data: {
+        userId: owner,
+        startsAt: new Date(Date.now() - 10000),
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    await db.wishlist.create({
+      data: {
+        id: "h" + run,
+        title: "Hidden party",
+        ownerId: owner,
+        publication: "DRAFT",
+        visibility: "PRIVATE",
+        memberships: { create: { userId: owner, role: "ADMIN" } },
+        invitations: {
+          create: {
+            id: run,
+            inviterId: owner,
+            email: member + "@example.test",
+            role: "MEMBER",
+            sentAt: new Date(),
+            expiresAt: new Date(Date.now() + 3600000),
+          },
+        },
+      },
+    });
+    await page.routeWebSocket(/\/_next\/hmr\b/, () => undefined);
+    const email = `guest${run.slice(0, 8)}@example.test`;
+    const pending = () =>
+      db.invitation.count({
+        where: { wishlistId: run, email, revokedAt: null },
+      });
+    await simulatorCheck(
+      run,
+      {
+        async wrongAccount() {
+          const device = readFileSync(
+            ".local/mobile/step-6-2/device",
+            "utf8",
+          ).trim();
+          execFileSync("xcrun", [
+            "simctl",
+            "openurl",
+            device,
+            `wishlist-dev://view/en/invitations/${run}`,
+          ]);
+        },
+        async reviewed() {
+          assert.equal(
+            await db.membership.count({
+              where: { userId: member, wishlistId: "h" + run },
+            }),
+            0,
+          );
+        },
+        async joined() {
+          assert.equal(
+            await db.membership.count({
+              where: { userId: member, wishlistId: "h" + run, role: "MEMBER" },
+            }),
+            1,
+          );
+        },
+        async sent() {
+          assert.equal(await pending(), 1);
+          await page.goto(`${origin}/en/lists/${run}/sharing`);
+          await expect(page.getByRole("main")).toContainText(email);
+        },
+        async revoked() {
+          assert.equal(await pending(), 0);
+          await page.reload();
+          await expect(page.getByRole("main")).toContainText("Spring");
+          await expect(page.getByRole("main")).not.toContainText(email);
+        },
+      },
+      "sharing",
+    );
+    console.log(
+      "Passed account switching, hidden acceptance, access navigation, invitation and revocation on iOS and web.",
+    );
+  } else if (process.argv.includes("--favorites")) {
     await db.wishlist.update({
       where: { id: run },
       data: { visibility: "PUBLIC" },
@@ -439,7 +521,9 @@ try {
   }
   if (created) {
     await db.wishlist.deleteMany({ where: { id: "d" + run, ownerId: member } });
-    await db.wishlist.deleteMany({ where: { id: run, ownerId: owner } });
+    await db.wishlist.deleteMany({
+      where: { id: { in: [run, "h" + run] }, ownerId: owner },
+    });
     await db.user.deleteMany({ where: { id: { in: [member, owner] } } });
   }
   await db.$disconnect();

@@ -428,6 +428,32 @@ export function deviceSession(
       input: Parameters<typeof api.leaveList>[0],
       signal: AbortSignal,
     ) => authorizedRequest(signal, (key) => api.leaveList(input, key, signal)),
+    sharing: (
+      id: string,
+      members: number,
+      pending: number,
+      signal: AbortSignal,
+    ) =>
+      authorizedRequest(signal, (key) =>
+        api.sharing(id, members, pending, key, signal),
+      ),
+    manageSharing: (
+      id: string,
+      input: Parameters<typeof api.manageSharing>[1],
+      signal: AbortSignal,
+    ) =>
+      authorizedRequest(signal, (key) =>
+        api.manageSharing(id, input, key, signal),
+      ),
+    incoming: (page: number, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.incoming(page, key, signal)),
+    invitation: (id: string, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.invitation(id, key, signal)),
+    join: (
+      id: string,
+      review: Parameters<typeof api.join>[1],
+      signal: AbortSignal,
+    ) => authorizedRequest(signal, (key) => api.join(id, review, key, signal)),
     favorite: (
       input: Parameters<typeof api.favorite>[0],
       signal: AbortSignal,

@@ -69,7 +69,8 @@ export function Visitor({
       api.artwork(source, size, undefined, signal),
   }));
   useEffect(() => {
-    if (!arrival || busy || !visible) return;
+    if (!arrival || arrival.target.kind === "invitation" || busy || !visible)
+      return;
     nav.arrive({ ...arrival.target, previewLocale: arrival.locale });
     consumeLink();
   }, [arrival, busy, visible, nav, consumeLink]);
@@ -91,7 +92,12 @@ export function Visitor({
     <ControlsContext.Provider
       value={{ c, t: createText(locale), ...preferences }}
     >
-      {entry ? (
+      {arrival?.target.kind === "invitation" ? (
+        account(undefined, () => {
+          consumeLink();
+          forget();
+        })
+      ) : entry ? (
         account(
           undefined,
           entry.target &&

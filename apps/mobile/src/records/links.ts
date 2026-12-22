@@ -5,7 +5,11 @@ import type { Destination } from "./load";
 import { phoneTestPaths, phoneTestWebsite } from "./test-links";
 
 export type RecordTarget = Extract<Destination, { kind: "wish" | "list" }>;
-export type Arrival = { target: RecordTarget; locale: Locale };
+export type InvitationTarget = { kind: "invitation"; invitationId: string };
+export type Arrival = {
+  target: RecordTarget | InvitationTarget;
+  locale: Locale;
+};
 export const liveWebsite = "https://wishlist.fi";
 // The local website is served on the Mac. The phone's separate gateway
 // accepts only paired API requests and cannot serve website pages.
@@ -39,6 +43,11 @@ export function parseRecordLink(value: string, origin: string): Arrival | null {
   const path = value.slice(prefix.length);
   const locale = path.slice(0, 2);
   if (!isLocale(locale)) return null;
+  if (origin !== liveWebsite && value.startsWith(testWebsite + "/")) {
+    const match = /^\/invitations\/([a-zA-Z0-9_-]{1,128})$/.exec(path.slice(2));
+    if (match)
+      return { locale, target: { kind: "invitation", invitationId: match[1] } };
+  }
   const ids = recordPath(path.slice(2));
   if (!ids) return null;
   const { listId, wishId } = ids;

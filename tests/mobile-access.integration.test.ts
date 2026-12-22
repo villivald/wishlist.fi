@@ -10,6 +10,11 @@ import { POST as changeFavorite } from "@/app/api/v1/favorites/route";
 import { POST as exchange } from "@/app/api/v1/google/exchange/route";
 import { GET as google } from "@/app/api/v1/google/route";
 import { POST as start } from "@/app/api/v1/google/start/route";
+import {
+  GET as invitation,
+  POST as join,
+} from "@/app/api/v1/invitations/[invitationId]/route";
+import { GET as incoming } from "@/app/api/v1/invitations/route";
 import { POST as leave } from "@/app/api/v1/library/leave/route";
 import { GET as library } from "@/app/api/v1/library/route";
 import { GET as list } from "@/app/api/v1/lists/[listId]/route";
@@ -17,6 +22,10 @@ import {
   GET as settings,
   POST as editList,
 } from "@/app/api/v1/lists/[listId]/settings/route";
+import {
+  GET as sharing,
+  POST as manageSharing,
+} from "@/app/api/v1/lists/[listId]/sharing/route";
 import {
   GET as reviewWish,
   POST as manageWish,
@@ -85,6 +94,7 @@ const context = {
     wishId,
     id: randomUUID(),
     reservationId: randomUUID(),
+    invitationId: randomUUID(),
   }),
 };
 let ownerId: string, otherId: string;
@@ -202,6 +212,11 @@ async function closedRoutes(token: string, creation = false) {
       ? []
       : [lookup(request(token)), addList(post()), addWish(post(), context)]),
     suggest(post()),
+    sharing(request(token), context),
+    manageSharing(post(), context),
+    incoming(request(token)),
+    invitation(request(token), context),
+    join(post(), context),
     changeFavorite(post()),
     revoke(post(), context),
     reserve(post(), context),

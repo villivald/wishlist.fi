@@ -553,6 +553,97 @@ extension Sessions {
     signOut()
   }
 
+  func testSharing() throws {
+    prepare()
+    let run = URL(string: "CHECK_URL")!.lastPathComponent
+    let suffix = String(run.prefix(8))
+    login("host" + suffix)
+    checkpoint("wrongAccount")
+    for host in [system, app] {
+      let open = host.buttons["Open"].firstMatch
+      if open.waitForExistence(timeout: 1) {
+        open.tap()
+        break
+      }
+    }
+    wait(app.buttons["Switch account"])
+    XCTAssertFalse(app.buttons["accept-invitation"].exists)
+    XCTAssertFalse(app.staticTexts["Hidden party"].exists)
+    capture("Wrong account")
+    tap("Switch account")
+    wait(app.alerts.buttons["Sign out"])
+    app.alerts.buttons["Sign out"].tap()
+    wait(app.buttons["Forget this link"])
+    submitLogin("list" + suffix)
+    declinePasswordSave()
+    wait(app.buttons["accept-invitation"])
+    checkpoint("reviewed")
+    tap("Back")
+    func reveal(_ item: XCUIElement) {
+      wait(item)
+      for _ in 0..<6 {
+        if item.isHittable { return }
+        if item.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+      }
+      XCTAssertTrue(item.isHittable, item.description)
+    }
+    tap("invitation-" + run)
+    wait(app.buttons["accept-invitation"])
+    XCTAssertFalse(app.staticTexts["Hidden party"].exists)
+    capture("Hidden invitation")
+    tap("accept-invitation")
+    wait(app.alerts.firstMatch)
+    app.alerts.buttons.firstMatch.tap()
+    checkpoint("joined")
+    let toggle = app.switches["Show lists shared with me"]
+    wait(toggle)
+    if toggle.value as? String == "0" { toggle.tap() }
+    tap("record-" + run)
+    tap("share-access")
+    wait(app.buttons["list-access"])
+    capture("Share")
+    tap("list-access")
+    tap("manage-access")
+    wait(app.switches["Reservations enabled"])
+    capture("Visibility")
+    tap("Cancel")
+    let field = app.textFields["invite-email"]
+    reveal(field)
+    capture("List access")
+    let block = app.buttons["block-member-e2e-host" + suffix]
+    reveal(block)
+    block.tap()
+    let cancel = app.buttons["Cancel"].firstMatch
+    reveal(cancel)
+    cancel.tap()
+    XCTAssertFalse(app.buttons["confirm-block"].exists)
+    reveal(field)
+    field.tap()
+    let email = "guest" + suffix + "@example.test"
+    enter(email, into: field)
+    let invite = app.buttons["send-invite"]
+    reveal(invite)
+    invite.tap()
+    wait(app.alerts.buttons["Invite"])
+    app.alerts.buttons["Invite"].tap()
+    let pending = app.staticTexts[email].firstMatch
+    reveal(pending)
+    capture("Pending invitations")
+    checkpoint("sent")
+    let revoke = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'revoke-'")).firstMatch
+    reveal(revoke)
+    revoke.tap()
+    wait(app.alerts.buttons["Cancel invitation"])
+    app.alerts.buttons["Cancel invitation"].tap()
+    wait(app.staticTexts["No pending invitations."])
+    checkpoint("revoked")
+    tap("Back")
+    wait(app.buttons["list-access"])
+    tap("Back")
+    wait(app.buttons["share-access"])
+    signOut()
+  }
+
   func testFavorites() throws {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent
@@ -786,8 +877,7 @@ extension Sessions {
     wait(toggle)
     toggle.tap()
     tap("record-" + run)
-    tap("Share & access")
-    tap("manage-access")
+    tap("list-settings")
     let title = app.textFields["settings-title"]
     wait(title)
     capture("List settings")
@@ -829,11 +919,11 @@ extension Sessions {
     tap("confirm-settings")
     wait(app.buttons["list-settings"])
     checkpoint("hidden")
-    tap("Share & access")
+    tap("share-access")
     wait(app.staticTexts["Change visibility before sharing this list."])
     XCTAssertFalse(app.buttons["Copy link"].exists)
     XCTAssertFalse(app.buttons["Share…"].exists)
-    tap("Share & access")
+    tap("Back")
     tap("record-" + run)
     wait(app.staticTexts["A picnic"])
     XCTAssertFalse(app.buttons["Share wish"].exists)

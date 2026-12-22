@@ -72,6 +72,9 @@ const server = createServer(
         /^\/api\/v1\/lists\/[\w-]{1,128}\/wishes\/[\w-]{1,128}\/manage\?mode=(?:manage|move|copy)$/.test(
           url ?? "",
         ) ||
+        /^\/api\/v1\/(?:lists\/[\w-]{1,128}\/sharing\?members=[1-9]\d{0,4}&pending=[1-9]\d{0,4}|invitations(?:\?page=[1-9]\d{0,4}|\/[\w-]{1,128}))$/.test(
+          url ?? "",
+        ) ||
         pairedCollectionPath(url ?? "") ||
         /^\/api\/v1\/picks\?lang=(?:en|fi)$/.test(url ?? "") ||
         /^\/api\/v1\/people\?username=[\w-]{2,40}&page=[1-9]\d{0,3}&lang=(?:en|fi)$/.test(
@@ -84,6 +87,9 @@ const server = createServer(
       (method === "GET" && url === "/api/v1/operations/current") ||
       (method === "POST" &&
         (manage.test(url ?? "") ||
+          /^\/api\/v1\/(?:lists\/[\w-]{1,128}\/sharing|invitations\/[\w-]{1,128})$/.test(
+            url ?? "",
+          ) ||
           url === "/api/v1/media/suggestion" ||
           /^\/api\/v1\/lists\/[\w-]{1,128}\/wishes\/[\w-]{1,128}\/reservations\/[\w-]{1,128}\/revoke$/.test(
             url ?? "",

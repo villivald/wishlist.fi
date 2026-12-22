@@ -1,4 +1,14 @@
 import {
+  accessDetails,
+  sharingChange,
+  incomingPage,
+  invitationDetail,
+  acceptRequest,
+  joinedList,
+  type SharingChange,
+  type AcceptRequest,
+} from "@/mobile-api/v1/sharing-contracts";
+import {
   wishAddress,
   wishCommand,
   wishReview,
@@ -422,6 +432,73 @@ export function createApi(
         leaveRequest.parse(input),
       );
       if (response.status !== 204) throw new RequestError("connection");
+    },
+    async sharing(
+      listId: string,
+      members: number,
+      pending: number,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await get(
+        token,
+        signal,
+      )(
+        `lists/${wishlistIdSchema.parse(listId)}/sharing?members=${members}&pending=${pending}`,
+      );
+      const result = accessDetails.parse(await response.json());
+      if (
+        result.id !== listId ||
+        result.membersPage !== members ||
+        result.invitationsPage !== pending
+      )
+        throw new RequestError("connection");
+      return result;
+    },
+    async manageSharing(
+      listId: string,
+      input: SharingChange,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        `lists/${wishlistIdSchema.parse(listId)}/sharing`,
+        "POST",
+        signal,
+        token,
+        sharingChange.parse(input),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
+    },
+    async incoming(page: number, token: string, signal: AbortSignal) {
+      const response = await get(token, signal)(`invitations?page=${page}`);
+      const result = incomingPage.parse(await response.json());
+      if (result.page !== page) throw new RequestError("connection");
+      return result;
+    },
+    async invitation(id: string, token: string, signal: AbortSignal) {
+      const response = await get(
+        token,
+        signal,
+      )(`invitations/${wishlistIdSchema.parse(id)}`);
+      const result = invitationDetail.parse(await response.json());
+      if (result.id !== id) throw new RequestError("connection");
+      return result;
+    },
+    async join(
+      id: string,
+      review: AcceptRequest,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        `invitations/${wishlistIdSchema.parse(id)}`,
+        "POST",
+        signal,
+        token,
+        acceptRequest.parse(review),
+      );
+      return joinedList.parse(await response.json());
     },
     async favorite(input: FavoriteChange, token: string, signal: AbortSignal) {
       const response = await send(

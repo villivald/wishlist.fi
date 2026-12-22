@@ -123,7 +123,11 @@ export function ConnectedApp({
   const [controller] = useState(() =>
     deviceSession(api, credentials(origin), (next) => {
       if (next.status === "signingOut" || next.status === "locked") {
-        setArrival(undefined);
+        setArrival((link) =>
+          next.status === "signingOut" && link?.target.kind === "invitation"
+            ? link
+            : undefined,
+        );
         setEntry(undefined);
       }
       if (
@@ -841,8 +845,8 @@ function AccountScreen({
                 <>
                   <Text style={[styles.text, styles.note, { color: c.muted }]}>
                     {tr(
-                      "After sign-in and verification, we’ll check this link again. Nothing is reserved yet.",
-                      "Tarkistamme linkin uudelleen kirjautumisen ja vahvistuksen jälkeen. Mitään ei ole vielä varattu.",
+                      "After sign-in and verification, we’ll check this link again. You’ll decide whether to continue.",
+                      "Tarkistamme linkin uudelleen kirjautumisen ja vahvistuksen jälkeen. Päätät itse, jatkatko.",
                     )}
                   </Text>
                   {button(

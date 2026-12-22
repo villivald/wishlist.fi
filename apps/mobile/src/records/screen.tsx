@@ -51,6 +51,7 @@ import type { SendBlock } from "../auth/blocked-accounts";
 import { ReportMenu, type SendReport } from "./report-menu";
 import { LeaveList, type LeaveAction } from "./leave-list";
 import { wishTotals } from "./list-summary";
+import { IncomingInvitations, type SharingTarget } from "./sharing";
 import { ShareRecord } from "./share";
 import { Card, Grid } from "../cards";
 import { spokenWishInfo } from "../prototype/library";
@@ -62,7 +63,11 @@ type Props = {
   ownerMode?: OwnerMode;
   origin: string;
   edit?: (
-    target: EditorTarget | WishTarget | { kind: "settings"; listId: string },
+    target:
+      | EditorTarget
+      | WishTarget
+      | SharingTarget
+      | { kind: "settings"; listId: string },
   ) => void;
 
   disabled?: boolean;
@@ -70,6 +75,7 @@ type Props = {
   nav: Navigation;
   controller: Reader;
   locale: Locale;
+  incoming?: React.ComponentProps<typeof IncomingInvitations>["load"];
   favorite?: SendFavorite;
   report?: SendReport;
   block?: SendBlock;
@@ -157,6 +163,7 @@ export function RecordsScreen({
   nav,
   locale,
   username,
+  incoming,
   favorite,
   report,
   block,
@@ -506,6 +513,9 @@ export function RecordsScreen({
         return (
           <>
             {listCards(items)}
+            {incoming && edit && current === 1 && (
+              <IncomingInvitations load={incoming} open={edit} />
+            )}
             {page(data)}
             {target.kind === "lists" &&
               target.shared &&
@@ -623,31 +633,26 @@ export function RecordsScreen({
               onPress={() => edit({ kind: "settings", listId: list.id })}
             />
           ) : undefined;
-        const accessPanel =
+        const sharing =
           settings && edit ? (
-            <Panel>
-              <Label kind="title">{t("List access")}</Label>
-              <Row>
-                {picture(list.image) ?? (
-                  <Image
-                    accessible={false}
-                    source={covers[list.theme]}
-                    style={styles.thumb}
-                  />
-                )}
-                <View style={styles.copy}>
-                  <Label kind="bold">{list.title}</Label>
-                  <Label kind="note">{access(list)}</Label>
-                </View>
-              </Row>
+            <Row>
+              {settings}
               <Button
-                kind="row"
-                testID="manage-access"
-                label={t("List visibility")}
-                onPress={() => edit({ kind: "settings", listId: list.id })}
+                compact
+                label={tr("Share & access", "Jako ja pääsy")}
+                testID="share-access"
+                icon="square.and.arrow.up"
+                onPress={() => edit({ kind: "sharing", listId: list.id })}
               />
-            </Panel>
-          ) : undefined;
+            </Row>
+          ) : (
+            <ShareRecord
+              origin={origin}
+              locale={locale}
+              hidden={list.access === "HIDDEN"}
+              target={{ kind: "list", listId: list.id, page: 1 }}
+            />
+          );
         const cover = picture(list.image) ?? (
           <Image
             source={covers[list.theme]}
@@ -724,16 +729,7 @@ export function RecordsScreen({
                 {list.description && body(list.description)}
               </>
             )}
-            {!ownerMode && !publicView && (
-              <ShareRecord
-                origin={origin}
-                locale={locale}
-                hidden={list.access === "HIDDEN"}
-                settings={settings}
-                accessPanel={accessPanel}
-                target={{ kind: "list", listId: list.id, page: 1 }}
-              />
-            )}
+            {!ownerMode && !publicView && sharing}
             {!ownerMode && target.kind === "list" && (
               <WishFilters target={target} change={nav.show} />
             )}
@@ -784,15 +780,7 @@ export function RecordsScreen({
                   )}
                 </>
               )}
-            {publicView && (
-              <ShareRecord
-                origin={origin}
-                locale={locale}
-                settings={settings}
-                accessPanel={accessPanel}
-                target={{ kind: "list", listId: list.id, page: 1 }}
-              />
-            )}
+            {publicView && sharing}
             {leave && list.membershipId && (
               <LeaveList
                 leave={leave}

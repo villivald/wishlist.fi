@@ -13,6 +13,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps invitation reviews on exact local website paths", () => {
+  const path = "/fi/invitations/abc-123";
+  expect(parseRecordLink(testWebsite + path, testWebsite)).toEqual({
+    locale: "fi",
+    target: { kind: "invitation", invitationId: "abc-123" },
+  });
+  for (const suffix of ["/", "?join=1", "#secret", "%2fother", "/edit"])
+    expect(
+      parseRecordLink(testWebsite + path + suffix, testWebsite),
+    ).toBeNull();
+  expect(parseRecordLink(liveWebsite + path, liveWebsite)).toBeNull();
+  expect(parseRecordLink(testWebsite + path, liveWebsite)).toBeNull();
+});
 const wish = { kind: "wish", listId: "list_1", wishId: "wish-1" } as const;
 const list = { kind: "list", listId: "list_1", page: 1 } as const;
 it("restricts test Universal Links to the signed build and public fixtures", () => {

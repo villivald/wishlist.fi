@@ -60,6 +60,8 @@ import type { Profile } from "./profile";
 import { tabRead } from "./tab-read";
 import { screenKey } from "./load";
 import { useLeaveList } from "./leave-list";
+import { receiveLink } from "./links";
+import { SharingEditor, type SharingTarget } from "./sharing";
 import { RecordsScreen } from "./screen";
 
 type Props = {
@@ -110,6 +112,7 @@ function WorkspaceScreens({
   const ownerRead = ownerMode === "read";
   const [editor, edit] = useState<
     | EditorTarget
+    | SharingTarget
     | WishTarget
     | { kind: "settings"; listId: string }
     | { kind: "profile"; profile: Profile }
@@ -292,7 +295,16 @@ function WorkspaceScreens({
       );
       return;
     }
-    nav.arrive(arrival.target);
+    const target = arrival.target;
+    if (target.kind === "invitation") {
+      // Let the previous editor finish dismissing before opening the review.
+      const frame = requestAnimationFrame(() => {
+        edit(target);
+        consumeLink();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    nav.arrive(target);
     consumeLink();
   }, [
     arrival,
@@ -357,6 +369,34 @@ function WorkspaceScreens({
                   close={() => {
                     controller.resetNotice();
                     edit(undefined);
+                  }}
+                />
+              ) : editor?.kind === "sharing" ||
+                editor?.kind === "invitation" ? (
+                <SharingEditor
+                  key={JSON.stringify(editor)}
+                  target={editor}
+                  controller={controller}
+                  origin={origin}
+                  active={!checking && visible && !blocked}
+                  busy={savingEditor}
+                  setBusy={setSavingEditor}
+                  cancelRef={cancelRef}
+                  close={() => edit(undefined)}
+                  switchAccount={async (invitationId) => {
+                    await controller.signOut();
+                    receiveLink({
+                      locale,
+                      target: { kind: "invitation", invitationId },
+                    });
+                  }}
+                  exit={(listId) => {
+                    edit(undefined);
+                    read.cancel();
+                    nav.reset();
+                    nav.shared(true);
+                    if (listId) nav.open({ kind: "list", listId, page: 1 });
+                    rebuildStack((n) => n + 1);
                   }}
                 />
               ) : editor && !ownerMode && !postingReady ? (
@@ -493,6 +533,7 @@ function WorkspaceScreens({
                   accountAvatar={accountAvatar}
                   target={nav.current}
                   controller={read.reader}
+                  incoming={ownerMode ? undefined : controller.incoming}
                   favorite={ownerMode ? undefined : controller.favorite}
                   report={ownerMode ? undefined : controller.report}
                   leave={ownerMode ? undefined : leave}
