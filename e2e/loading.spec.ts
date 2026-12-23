@@ -76,6 +76,13 @@ for (const locale of ["en", "fi"]) {
           frozen.locator("[data-loading-preview]").first(),
         ).toBeVisible();
         await frozen.evaluate(() => document.fonts.ready);
+        if (route.path === "account/profile") {
+          await expect(
+            frozen.locator(
+              '[data-loading-preview] a[href$="/account/blocked"]',
+            ),
+          ).toBeVisible();
+        }
         const before = await Promise.all(
           route.selectors.map(async (selector) => {
             const anchor = frozen.locator(selector).first();

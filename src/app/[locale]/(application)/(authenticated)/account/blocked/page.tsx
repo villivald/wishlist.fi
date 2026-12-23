@@ -40,7 +40,9 @@ export default async function BlockedAccounts({
         )}
         {page.accounts.map((account) => (
           <div key={account.id} className={styles["content-panel"]}>
-            <BlockButton account={account} />
+            <div className={styles.actions}>
+              <BlockButton account={account} />
+            </div>
           </div>
         ))}
       </div>

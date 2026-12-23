@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, test } from "@playwright/test";
 import sharp from "sharp";
+import { hashPassword } from "../src/features/password/utils/hash-and-verify";
 import { expectImageLoaded } from "./image-assertions";
 import { accounts, resetFixtures, testPrisma } from "./seed";
 
@@ -40,6 +41,110 @@ async function expectAligned(first: Locator, second: Locator) {
   expect(Math.abs(left!.y - right!.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(left!.height - right!.height)).toBeLessThanOrEqual(1);
 }
+
+test("account and moderation actions fit their labels and wrap at enlarged text", async ({
+  page,
+  browserName,
+}, info) => {
+  const db = testPrisma();
+  const email = "layout-admin@example.test";
+  try {
+    await db.user.create({
+      data: {
+        id: "e2e-layout-admin",
+        username: "e2e-layout-admin",
+        email,
+        emailVerified: true,
+        passwordHash: await hashPassword(accounts.owner.password),
+        blocks: {
+          create: { blockedId: "e2e-member", sourceHash: "a".repeat(64) },
+        },
+      },
+    });
+  } finally {
+    await db.$disconnect();
+  }
+  await page.goto("/en/sign-in");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill(accounts.owner.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/lists$/);
+
+  for (const locale of ["en", "fi"]) {
+    await page.emulateMedia({
+      colorScheme: locale === "fi" ? "light" : "dark",
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/${locale}/account/profile`);
+    const settings = page.locator(
+      '[aria-labelledby="account-settings-heading"]',
+    );
+    const admin = settings.locator(`a[href="/moderation/${locale}"]`);
+    const blocked = settings.locator('a[href$="/account/blocked"]');
+    await page.evaluate(() => document.fonts.ready);
+    await expectAligned(admin, blocked);
+    const panel = (await settings.boundingBox())!;
+    for (const link of [admin, blocked]) {
+      expect((await link.boundingBox())!.width).toBeLessThan(panel.width / 3);
+    }
+    await settings.screenshot({
+      path: info.outputPath(`settings-${locale}.png`),
+    });
+    await admin.focus();
+    await page.keyboard.press(
+      browserName === "webkit" && process.platform === "darwin"
+        ? "Alt+Tab"
+        : "Tab",
+    );
+    await expect(blocked).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const first = (await admin.boundingBox())!;
+    const second = (await blocked.boundingBox())!;
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+    for (const link of [admin, blocked]) {
+      const lines = await link.evaluate((el) => {
+        const style = getComputedStyle(el);
+        const padding =
+          parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+        return Math.round(
+          (el.clientHeight - padding) / parseFloat(style.lineHeight),
+        );
+      });
+      expect(lines).toBeLessThanOrEqual(2);
+    }
+    expect(
+      await settings.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await settings.screenshot({
+      path: info.outputPath(`settings-${locale}-narrow.png`),
+    });
+
+    await page.evaluate(() =>
+      document.documentElement.style.removeProperty("font-size"),
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await blocked.click();
+    const unblock = page.getByRole("button", { name: /@e2e-member/ });
+    await expect(unblock).toBeVisible();
+    expect((await unblock.boundingBox())!.width).toBeLessThan(400);
+    await unblock.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(unblock).toBeFocused();
+
+    await page.goto(`/moderation/${locale}?view=users&user=e2e-owner`);
+    await page.locator("details summary").click();
+    const suspend = page.getByRole("button", { name: /@e2e-owner/ });
+    await expect(suspend).toBeVisible();
+    expect((await suspend.boundingBox())!.width).toBeLessThan(400);
+  }
+});
 
 for (const locale of ["en", "fi"]) {
   test(`${locale}: audience, plan and profile panels align and adapt to enlarged text`, async ({
@@ -125,6 +230,12 @@ for (const locale of ["en", "fi"]) {
           await expectAligned(first, second);
         }
         if (route.name === "profile") {
+          await expect(panels.locator('a[href^="/moderation/"]')).toHaveCount(
+            0,
+          );
+          const blocked = panels.locator('a[href$="/account/blocked"]');
+          await expect(blocked).toBeVisible();
+          expect((await blocked.boundingBox())!.width).toBeLessThan(320);
           const profile = await first.boundingBox();
           const avatar = await second
             .locator(":scope > :last-child")

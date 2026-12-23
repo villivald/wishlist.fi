@@ -1150,7 +1150,16 @@
 }
 
 .account-security {
+  container: account-settings / inline-size;
   grid-column: 1 / -1;
+}
+
+@container account-settings (width < 25rem) {
+  .actions > .secondary-button {
+    width: 100%;
+    padding-inline: 8px;
+    gap: 6px;
+  }
 }
 
 .account-security > h2 {

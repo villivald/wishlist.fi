@@ -44,6 +44,7 @@ export default defineConfig({
     env: {
       ...testEnvironment,
       ...paddleEnvironment,
+      WISHLIST_MODERATOR_ID: "e2e-layout-admin",
       GOOGLE_AUTH_ENABLED: "1",
       GOOGLE_CLIENT_ID: "wishlist-fixture.apps.googleusercontent.com",
       GOOGLE_IOS_CLIENT_ID: "123456-mobile.apps.googleusercontent.com",

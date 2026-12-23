@@ -1,23 +1,50 @@
+import { ShieldCheck } from "lucide-react";
+import { cache } from "react";
 import styles from "@/components/shell.module.css";
+import { canModerate } from "@/features/moderation/service/operator";
 import { Link } from "@/i18n/navigation";
 import { getText } from "@/i18n/server";
-import { accountDeletePath, accountPasswordPath } from "@/paths";
+import {
+  accountDeletePath,
+  accountPasswordPath,
+  blockedAccountsPath,
+} from "@/paths";
 import { readAccountSecurity } from "../service/google";
 import { GoogleFeedback, GoogleOption } from "./google-option";
 
+const securityForRequest = cache((userId: string, sessionId: string) =>
+  Promise.all([readAccountSecurity(userId), canModerate(sessionId)]),
+);
+
 export async function AccountSecurity({
   userId,
+  sessionId,
   google,
 }: {
   userId: string;
+  sessionId: string;
   google?: string;
 }) {
-  const [t, security] = await Promise.all([
+  const [t, [security, admin]] = await Promise.all([
     getText(),
-    readAccountSecurity(userId),
+    securityForRequest(userId, sessionId),
   ]);
   return (
-    <div>
+    <>
+      <div className={styles.actions}>
+        {admin && (
+          <a
+            className={styles["secondary-button"]}
+            href={`/moderation/${t.locale}`}
+          >
+            <ShieldCheck size={18} aria-hidden="true" />
+            {t("Wishlist Admin")}
+          </a>
+        )}
+        <Link href={blockedAccountsPath} className={styles["secondary-button"]}>
+          {t("Blocked accounts")}
+        </Link>
+      </div>
       <GoogleFeedback status={google} intent="connect" />
       {security.googleConnected ? (
         <p>{t("Google is connected to your account.")}</p>
@@ -33,6 +60,6 @@ export async function AccountSecurity({
         </Link>
         <Link href={accountDeletePath}>{t("Delete account")}</Link>
       </div>
-    </div>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { Heart, ShieldCheck, Sparkles } from "lucide-react";
+import { Heart, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import styles from "@/components/shell.module.css";
 import { AccountDetails } from "@/features/account/components/account-details";
@@ -11,11 +11,10 @@ import { suggestUsername } from "@/features/auth/utils/username";
 import { ImageEditor } from "@/features/media/components/image-editor";
 import { readAvatar } from "@/features/media/service/media";
 import { PostingRules } from "@/features/moderation/components/posting-rules";
-import { canModerate } from "@/features/moderation/service/operator";
 import { readPremiumAccess } from "@/features/premium/service/entitlements";
 import { Link } from "@/i18n/navigation";
 import { getText } from "@/i18n/server";
-import { accountPlanPath, blockedAccountsPath } from "@/paths";
+import { accountPlanPath } from "@/paths";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getText();
@@ -34,12 +33,11 @@ export default async function AccountPage({
 
   const { user, session } = await getAuthOrRedirect();
 
-  const [image, profile, access, { google }, admin] = await Promise.all([
+  const [image, profile, access, { google }] = await Promise.all([
     readAvatar(user.id),
     readProfile(user.id),
     readPremiumAccess(user.id),
     searchParams,
-    canModerate(session.id),
   ]);
 
   return (
@@ -94,24 +92,11 @@ export default async function AccountPage({
           />
         }
         security={
-          <>
-            {admin && (
-              <a
-                className={styles["secondary-button"]}
-                href={`/moderation/${t.locale}`}
-              >
-                <ShieldCheck size={18} aria-hidden="true" />
-                {t("Wishlist Admin")}
-              </a>
-            )}
-            <Link
-              href={blockedAccountsPath}
-              className={styles["secondary-button"]}
-            >
-              {t("Blocked accounts")}
-            </Link>
-            <AccountSecurity userId={user.id} google={google} />
-          </>
+          <AccountSecurity
+            userId={user.id}
+            sessionId={session.id}
+            google={google}
+          />
         }
       />
     </section>

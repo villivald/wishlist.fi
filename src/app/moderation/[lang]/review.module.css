@@ -131,6 +131,11 @@
   padding: clamp(0.85rem, 3vw, 1.4rem);
 }
 
+.card > :is(a, button),
+.suspension > button {
+  justify-self: start;
+}
+
 .quoted {
   padding: 0.9rem;
   white-space: pre-wrap;
