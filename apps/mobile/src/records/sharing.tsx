@@ -51,7 +51,7 @@ type Props = {
   close: () => void;
   cancelRef: Ref<() => void>;
   exit: (listId?: string | null) => void;
-  switchAccount: (id: string) => Promise<void>;
+  switchAccount?: (id: string) => Promise<void>;
 };
 
 export function IncomingInvitations({
@@ -182,6 +182,7 @@ export function SharingEditor(props: Props) {
   if (guests && target.kind === "sharing")
     return (
       <GuestLinks
+        origin={origin}
         controller={controller}
         active={active}
         busy={busy}
@@ -368,28 +369,30 @@ export function SharingEditor(props: Props) {
                       )}
               </Label>
               <Button label={t("Try again")} onPress={refresh} />
-              {target.kind === "invitation" && result === "missing" && (
-                <Button
-                  label={tr("Switch account", "Vaihda tiliä")}
-                  onPress={() =>
-                    Alert.alert(
-                      t("Sign out"),
-                      tr(
-                        "Sign in again with the invited account.",
-                        "Kirjaudu uudelleen kutsutulla tilillä.",
-                      ),
-                      [
-                        { text: t("Cancel"), style: "cancel" },
-                        {
-                          text: t("Sign out"),
-                          onPress: () =>
-                            void switchAccount(target.invitationId),
-                        },
-                      ],
-                    )
-                  }
-                />
-              )}
+              {switchAccount &&
+                target.kind === "invitation" &&
+                result === "missing" && (
+                  <Button
+                    label={tr("Switch account", "Vaihda tiliä")}
+                    onPress={() =>
+                      Alert.alert(
+                        t("Sign out"),
+                        tr(
+                          "Sign in again with the invited account.",
+                          "Kirjaudu uudelleen kutsutulla tilillä.",
+                        ),
+                        [
+                          { text: t("Cancel"), style: "cancel" },
+                          {
+                            text: t("Sign out"),
+                            onPress: () =>
+                              void switchAccount(target.invitationId),
+                          },
+                        ],
+                      )
+                    }
+                  />
+                )}
             </>
           ) : "invitedBy" in result ? (
             <Panel>
@@ -431,8 +434,8 @@ export function SharingEditor(props: Props) {
               {result.canAccept && (
                 <Label kind="note">
                   {tr(
-                    "We’ll notify the inviter when you accept.",
-                    "Ilmoitamme kutsujalle, kun hyväksyt kutsun.",
+                    "We’ll email the inviter your username when you accept.",
+                    "Kun hyväksyt kutsun, kutsuja saa sähköpostin, jossa näkyy käyttäjätunnuksesi.",
                   )}
                 </Label>
               )}

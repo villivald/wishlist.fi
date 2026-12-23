@@ -121,7 +121,8 @@ export async function simulatorCheck(
     | "search"
     | "verification"
     | "links"
-    | "owner-create" = "cross-device",
+    | "owner-create"
+    | "owner-daily" = "cross-device",
 ) {
   const queue = Object.entries(steps);
   const device = readFileSync(".local/mobile/step-6-2/device", "utf8").trim();

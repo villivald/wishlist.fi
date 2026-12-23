@@ -17,8 +17,10 @@ mode = sys.argv[2]
 entries = {
     "simulator": b"owner-read-simulator",
     "simulator-create": b"owner-create-simulator",
+    "simulator-daily": b"owner-daily-simulator",
     "device": b"owner-read-device",
     "device-create": b"owner-create-device",
+    "device-daily": b"owner-daily-device",
 }
 require(mode in entries, "Unexpected owner build type")
 simulator = mode.startswith("simulator")

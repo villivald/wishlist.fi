@@ -100,6 +100,7 @@ function Invite({
             label,
             `${username ? "@" + username : email} · ${role === "ADMIN" ? t("Admin") : t("Member")}
 ${data.title}
+${tr("The invitation email includes the list title and your username.", "Sähköpostikutsussa näkyvät listan nimi ja käyttäjätunnuksesi.")}
 ${note}`,
             {
               action: "invite",

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { redirectSystemPath } from "../app/+native-intent";
 import {
+  guestLink,
   listenForLinks,
   liveWebsite,
   parseGuestLink,
@@ -39,6 +40,16 @@ it("keeps invitation reviews on exact local website paths", () => {
     ).toBeNull();
   expect(parseRecordLink(liveWebsite + path, liveWebsite)).toBeNull();
   expect(parseRecordLink(testWebsite + path, liveWebsite)).toBeNull();
+});
+it("shares guest secrets only in fragments on the matching website", () => {
+  const token = "b".repeat(32);
+  expect(guestLink(liveWebsite, "fi", token)).toBe(
+    `https://wishlist.fi/fi/guest#${token}`,
+  );
+  for (const origin of [testWebsite, "https://paired.local:3019"])
+    expect(guestLink(origin, "en", token)).toBe(
+      `https://127.0.0.1:3018/en/guest#${token}`,
+    );
 });
 it("only accepts exact local guest fragments outside record navigation", () => {
   const token = "b".repeat(32);

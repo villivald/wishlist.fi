@@ -43,11 +43,12 @@ import {
 import {
   ApiError,
   creationEndpoint,
+  dailyEndpoint,
   done,
-  endpoint,
   json,
   parseFlatJson,
   readJsonBody,
+  supportsDailyUse,
 } from "./http";
 import { commit, operationActor } from "./operations";
 import { canAddOwnerWish } from "./owner-list";
@@ -81,7 +82,7 @@ export const addList = creationEndpoint(async (request) => {
   const multipart = /^multipart\/form-data;/i.test(
     request.headers.get("content-type") ?? "",
   );
-  if (multipart && mobileAccess().mode !== "test")
+  if (multipart && !supportsDailyUse())
     throw new ApiError(400, "invalid_request");
   const upload = multipart ? await readImageForm(request, "list") : undefined;
   const { access, ...fields } = upload
@@ -175,7 +176,7 @@ export const addWish = creationEndpoint(
   },
 );
 
-export const reserve = endpoint(
+export const reserve = dailyEndpoint(
   async (request, { params }: Context<"listId" | "wishId">) => {
     const actor = await operationActor(request);
     const { listId, wishId } = await params;
@@ -196,7 +197,7 @@ export const reserve = endpoint(
     return created(id);
   },
 );
-export const cancel = endpoint(
+export const cancel = dailyEndpoint(
   async (
     request,
     { params }: Context<"listId" | "wishId" | "reservationId">,
@@ -229,7 +230,7 @@ export const cancel = endpoint(
   },
 );
 
-export const revoke = endpoint(
+export const revoke = dailyEndpoint(
   async (
     request,
     { params }: Context<"listId" | "wishId" | "reservationId">,

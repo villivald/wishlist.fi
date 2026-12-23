@@ -94,7 +94,7 @@ type Props = {
   cancelRef: Ref<() => void>;
   close: () => void;
   exit: () => void;
-  switchAccount: () => Promise<void>;
+  switchAccount?: () => Promise<void>;
   openWish: (listId: string, wishId: string) => void;
 };
 export function GroupEditor({
@@ -284,7 +284,7 @@ export function GroupEditor({
               </Label>
               <Button label={t("Try again")} onPress={refresh} />
               <Button label={t("View my reservations")} onPress={exit} />
-              {result === "missing" && (
+              {switchAccount && result === "missing" && (
                 <Button
                   testID="switch-group-account"
                   label={tr("Switch account", "Vaihda tiliä")}

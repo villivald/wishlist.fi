@@ -8,14 +8,14 @@ import {
 } from "@/features/moderation/service/posting";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
   done,
-  endpoint,
   json,
   readJsonBody,
 } from "@/mobile-api/v1/http";
 
-export const GET = endpoint(async (request) => {
+export const GET = dailyEndpoint(async (request) => {
   const { user } = await deviceSession(request);
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
   return json({
@@ -23,7 +23,7 @@ export const GET = endpoint(async (request) => {
     accepted: await hasAccepted(user.id),
   });
 });
-export const POST = endpoint(async (request) => {
+export const POST = dailyEndpoint(async (request) => {
   const { user, session } = await deviceSession(request);
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
   const input = await readJsonBody(request, acceptance, 256);

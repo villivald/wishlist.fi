@@ -10,7 +10,7 @@ const production = {
   MOBILE_API_OWNER_ID: "c" + "1".repeat(24),
 };
 
-it.each(["owner-read", "owner-create"])(
+it.each(["owner-read", "owner-create", "owner-daily"])(
   "defaults to off and requires an explicit owner and production target for %s",
   (mode) => {
     const configured = { ...production, MOBILE_API_MODE: mode };

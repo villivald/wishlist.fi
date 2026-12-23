@@ -86,7 +86,7 @@ export function Workspace(props: Props) {
 
 function WorkspaceScreens({
   nav,
-  ownerMode,
+  ownerMode: pilotMode,
   arrival,
   consumeLink,
   user,
@@ -109,6 +109,7 @@ function WorkspaceScreens({
   const c = preferences.contrast
     ? { ...palette, border: palette.edge, muted: palette.ink }
     : palette;
+  const ownerMode = pilotMode === "daily" ? undefined : pilotMode;
   const ownerRead = ownerMode === "read";
   const [editor, edit] = useState<
     | EditorTarget
@@ -386,10 +387,14 @@ function WorkspaceScreens({
                     read.cancel();
                     rebuildStack((n) => n + 1);
                   }}
-                  switchAccount={async () => {
-                    await controller.signOut();
-                    receiveLink({ locale, target: editor });
-                  }}
+                  switchAccount={
+                    pilotMode
+                      ? undefined
+                      : async () => {
+                          await controller.signOut();
+                          receiveLink({ locale, target: editor });
+                        }
+                  }
                   exit={() => {
                     edit(undefined);
                     read.cancel();
@@ -419,13 +424,17 @@ function WorkspaceScreens({
                   setBusy={setSavingEditor}
                   cancelRef={cancelRef}
                   close={() => edit(undefined)}
-                  switchAccount={async (invitationId) => {
-                    await controller.signOut();
-                    receiveLink({
-                      locale,
-                      target: { kind: "invitation", invitationId },
-                    });
-                  }}
+                  switchAccount={
+                    pilotMode
+                      ? undefined
+                      : async (invitationId) => {
+                          await controller.signOut();
+                          receiveLink({
+                            locale,
+                            target: { kind: "invitation", invitationId },
+                          });
+                        }
+                  }
                   exit={(listId) => {
                     edit(undefined);
                     read.cancel();
@@ -529,10 +538,10 @@ function WorkspaceScreens({
               (nav.current.kind === "account" ? (
                 account(nav, {
                   card,
-                  editProfile: ownerMode
+                  editProfile: pilotMode
                     ? undefined
                     : (profile) => edit({ kind: "profile", profile }),
-                  editPassword: ownerMode
+                  editPassword: pilotMode
                     ? undefined
                     : () => edit({ kind: "password" }),
                 })

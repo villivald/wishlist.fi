@@ -1,7 +1,7 @@
 // Server settings only. Neither request headers nor the app select a mode.
 type Access =
   | { mode: "off" | "test" }
-  | { mode: "owner-read" | "owner-create"; ownerId: string };
+  | { mode: "owner-read" | "owner-create" | "owner-daily"; ownerId: string };
 
 export function mobileAccess(
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -21,7 +21,8 @@ export function mobileAccess(
   const ownerId = env.MOBILE_API_OWNER_ID;
   if (
     (env.MOBILE_API_MODE === "owner-read" ||
-      env.MOBILE_API_MODE === "owner-create") &&
+      env.MOBILE_API_MODE === "owner-create" ||
+      env.MOBILE_API_MODE === "owner-daily") &&
     env.VERCEL_ENV === "production" &&
     (!env.VERCEL_TARGET_ENV || env.VERCEL_TARGET_ENV === "production") &&
     env.APP_URL === "https://wishlist.fi" &&

@@ -18,6 +18,9 @@ export const testWebsite = "https://127.0.0.1:3018";
 export function website(apiOrigin: string) {
   return apiOrigin === liveWebsite ? liveWebsite : testWebsite;
 }
+export function guestLink(origin: string, locale: Locale, token: string) {
+  return `${website(origin)}/${locale}/guest#${token}`;
+}
 export function recordLink(
   origin: string,
   locale: Locale,

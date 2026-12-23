@@ -154,7 +154,47 @@ export type Action =
 
 type Method = "GET" | "POST" | "DELETE";
 
-export type OwnerMode = "read" | "create";
+export type OwnerMode = "read" | "create" | "daily";
+
+// Only the authenticated, everyday routes. Account changes, alternate login
+// methods and anonymous guest sessions stay outside the owner build.
+function allowsDailyRequest(method: Method, path: string, keyed: boolean) {
+  if (keyed) {
+    if (method === "GET") return path === "operations/current";
+    if (method === "DELETE")
+      return /^lists\/[\w-]+\/wishes\/[\w-]+\/reservations\/[\w-]+$/.test(path);
+    return (
+      path === "lists" ||
+      /^lists\/[\w-]+\/wishes(?:\/[\w-]+\/reservations(?:\/[\w-]+\/revoke)?)?$/.test(
+        path,
+      )
+    );
+  }
+  if (path === "session") return method !== "POST";
+  if (method === "POST")
+    return (
+      /^(favorites|library\/leave|media\/suggestion|posting-rules|blocks|reports)$/.test(
+        path,
+      ) ||
+      /^lists\/[\w-]+\/(settings|sharing|sharing-card|guest-links|wishes\/[\w-]+\/manage)$/.test(
+        path,
+      ) ||
+      /^groups(?:\/[\w-]+(?:\/people)?)?$/.test(path) ||
+      /^invitations\/[\w-]+$/.test(path)
+    );
+  if (method !== "GET") return false;
+  const route = path.split("?")[0];
+  return (
+    /^(profile|posting-rules|blocks|library|reservations|collections|people|picks|lists)$/.test(
+      route,
+    ) ||
+    /^(groups|invitations)(\/[\w-]+)?$/.test(route) ||
+    /^lists\/[\w-]+(?:\/(?:settings|guest-links|sharing|wishes(?:\/[\w-]+(?:\/manage)?)?))?$/.test(
+      route,
+    ) ||
+    /^media\/[\w-]+$/.test(route)
+  );
+}
 
 // Independent of the server check. Keyed saves have a separate, narrow allowlist.
 function allowsOwnerRequest(
@@ -164,6 +204,15 @@ function allowsOwnerRequest(
   token?: string,
   key?: string,
 ) {
+  if (mode === "daily") {
+    if (path === "sessions")
+      return method === "POST" && token === undefined && key === undefined;
+    return (
+      !!token &&
+      (key === undefined || !!key) &&
+      allowsDailyRequest(method, path, key !== undefined)
+    );
+  }
   if (key !== undefined)
     return (
       mode === "create" &&
@@ -192,6 +241,7 @@ export function createApi(
   const owner = ownerMode ?? (origin === liveWebsite ? "read" : undefined);
   if (owner && origin !== liveWebsite && origin !== testWebsite)
     throw new Error("Unexpected owner API origin");
+  const restricted = owner && owner !== "daily";
   const base = `${apiOrigin(origin)}/api/v1`;
   async function send(
     path: string,
@@ -218,27 +268,27 @@ export function createApi(
               : path.startsWith("media/")
                 ? "image/webp"
                 : "application/json",
-        ...(!owner &&
+        ...(!restricted &&
           method === "GET" &&
           (path === "profile" ||
             path.startsWith("people?") ||
             path.startsWith("collections?")) && { "X-Wishlist-Profile": "2" }),
-        ...(!owner &&
+        ...(!restricted &&
           token &&
           path.startsWith("people?") && { "X-Wishlist-Reports": "1" }),
-        ...(!owner &&
+        ...(!restricted &&
           token &&
           method === "GET" &&
           (path.startsWith("library?") ||
             /^lists\/[\w-]+(?:\?|$)/.test(path)) && {
             "X-Wishlist-Membership": "1",
           }),
-        ...(!owner &&
+        ...(!restricted &&
           method === "GET" &&
           /^(?:lists(?:\/[\w-]+)?|library|collections|people)(?:\?|$)/.test(
             path,
           ) && { "X-Wishlist-Counts": "1" }),
-        ...(!owner &&
+        ...(!restricted &&
           token &&
           method === "GET" &&
           /^(?:people\?|lists\/[\w-]+(?:\/wishes\/[\w-]+)?(?:\?|$))/.test(
@@ -287,7 +337,7 @@ export function createApi(
       signal: AbortSignal,
     ) {
       if (
-        owner &&
+        restricted &&
         input.kind === "list" &&
         (input.photo ||
           input.input.access !== "PRIVATE" ||
@@ -321,7 +371,7 @@ export function createApi(
         key,
       );
       const result = receipt.parse(await response.json());
-      if (owner && result.kind !== "list" && result.kind !== "wish")
+      if (restricted && result.kind !== "list" && result.kind !== "wish")
         throw new RequestError("unavailable");
       return result;
     },
@@ -818,7 +868,8 @@ export function createApi(
       token: string | undefined,
       signal: AbortSignal,
       locale?: Locale,
-    ) => loadRecords(get(token, signal), target, owner ? undefined : locale),
+    ) =>
+      loadRecords(get(token, signal), target, restricted ? undefined : locale),
     artwork: (
       source: Artwork,
       size: number,

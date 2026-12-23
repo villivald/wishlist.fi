@@ -24,10 +24,11 @@ import type { Controller } from "./artwork";
 import { Pagination } from "./pagination";
 import { useSharingRead } from "./sharing-read";
 import { useOpenGuest, useGuestVisible } from "./guest-view";
-import { testWebsite } from "./links";
+import { guestLink, liveWebsite } from "./links";
 import { LinkActions } from "./share";
 
 type Props = {
+  origin: string;
   controller: Controller;
   listId: string;
   active: boolean;
@@ -37,6 +38,7 @@ type Props = {
   cancelRef: Ref<() => void>;
 };
 export function GuestLinks({
+  origin,
   controller,
   listId,
   active,
@@ -52,6 +54,7 @@ export function GuestLinks({
   const [label, type] = useState("");
   const [days, choose] = useState("7");
   const [approvedHidden, approve] = useState<boolean>();
+  const live = origin === liveWebsite;
   const previewing = useGuestVisible();
   const [created, store] =
     useState<Awaited<ReturnType<Controller["manageLinks"]>>>();
@@ -214,17 +217,22 @@ export function GuestLinks({
                         )}
                       </Label>
                       <Label kind="note">
-                        {tr(
-                          "Anyone with this link can see available wishes without signing in. Test it here or paste it into Open test link.",
-                          "Linkin saanut näkee vapaat toiveet kirjautumatta. Kokeile linkkiä tässä tai liitä se kohtaan Avaa testilinkki.",
-                        )}
+                        {live
+                          ? tr(
+                              "Anyone with this link can see available wishes without signing in. Share it only with people you trust.",
+                              "Linkin saanut näkee vapaat toiveet kirjautumatta. Jaa linkki vain luotettaville henkilöille.",
+                            )
+                          : tr(
+                              "Anyone with this link can see available wishes without signing in. Test it here or paste it into Open test link.",
+                              "Linkin saanut näkee vapaat toiveet kirjautumatta. Kokeile linkkiä tässä tai liitä se kohtaan Avaa testilinkki.",
+                            )}
                       </Label>
                       <LinkActions
                         primary
-                        url={`${testWebsite}/${locale}/guest#${created.token}`}
+                        url={guestLink(origin, locale, created.token)}
                         locale={locale}
                       />
-                      {!result.hidden && (
+                      {!live && !result.hidden && (
                         <Button
                           testID="preview-guest"
                           label={tr("Open guest view", "Avaa vierasnäkymä")}

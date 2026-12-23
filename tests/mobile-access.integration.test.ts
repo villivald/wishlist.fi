@@ -1,4 +1,7 @@
+import "./isolated-source-limits";
+import jsQR from "jsqr";
 import { randomBytes, randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { POST as deletionApple } from "@/app/api/v1/account/deletion/apple/route";
 import {
@@ -89,6 +92,7 @@ import { POST as verify } from "@/app/api/v1/verification/route";
 import { authenticate } from "@/features/auth/service/accounts";
 import * as mediaService from "@/features/media/service/media";
 import { hashPassword } from "@/features/password/utils/hash-and-verify";
+import { deliverInvitations } from "@/features/sharing/service/delivery";
 import { readMyWishlists } from "@/features/wishlist/service/lists";
 import { createSession, validateSession } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
@@ -97,6 +101,10 @@ import { generateRandomToken } from "@/utils/crypto";
 import { assertTestDatabase } from "../e2e/environment";
 
 vi.mock("@/i18n/server-navigation", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/features/sharing/service/delivery", () => ({
+  deliverInvitations: vi.fn(async () => undefined),
+}));
 assertTestDatabase(process.env);
 const password = "Local-fixture-password!";
 const fixture = () => {
@@ -180,39 +188,10 @@ async function ownerLogin() {
   expect(response.status).toBe(201);
   return signInResponse.parse(await response.json()).token;
 }
-async function closedRoutes(token: string, creation = false) {
+function excludedOwnerRoutes(token: string) {
   const post = () => request(token, "POST", {});
-  const extended = () =>
-    new Request("https://localhost/api/v1/test?lang=fi", {
-      headers: request(token).headers,
-    });
-  for (const response of [
-    await list(extended(), context),
-    await wish(extended(), context),
-  ])
-    expect(response.status).toBe(process.env.MOBILE_API_MODE ? 400 : 404);
-  for (const result of [
-    picks(request(token)),
-    person(request(token)),
-    collections(request(token)),
-    collections(
-      new Request("https://localhost/api/v1/collections?source=browse", {
-        headers: { host: "wishlist.fi" },
-      }),
-    ),
-    library(request(token)),
-    settings(request(token), context),
-    editList(post(), context),
-    reviewWish(request(token), context),
-    manageWish(post(), context),
-    leave(post()),
-    profile(request(token)),
+  return [
     saveProfile(post()),
-    report(post()),
-    blocks(request(token)),
-    changeBlock(post()),
-    getRules(request(token)),
-    acceptRules(post()),
     saveEmailLanguage(post()),
     passwordStatus(request(token)),
     replacePassword(post()),
@@ -228,18 +207,53 @@ async function closedRoutes(token: string, creation = false) {
     register(post()),
     resend(post()),
     verify(post()),
+    guest(post()),
+    deletionReview(request(token)),
+    deleteAccount(post()),
+    deletionApple(post()),
+  ];
+}
+async function closedRoutes(token: string, creation = false) {
+  const post = () => request(token, "POST", {});
+  const extended = () =>
+    new Request("https://localhost/api/v1/test?lang=fi", {
+      headers: request(token).headers,
+    });
+  for (const response of [
+    await list(extended(), context),
+    await wish(extended(), context),
+  ])
+    expect(response.status).toBe(process.env.MOBILE_API_MODE ? 400 : 404);
+  for (const result of [
+    ...excludedOwnerRoutes(token),
+    picks(request(token)),
+    person(request(token)),
+    collections(request(token)),
+    collections(
+      new Request("https://localhost/api/v1/collections?source=browse", {
+        headers: { host: "wishlist.fi" },
+      }),
+    ),
+    library(request(token)),
+    settings(request(token), context),
+    editList(post(), context),
+    reviewWish(request(token), context),
+    manageWish(post(), context),
+    leave(post()),
+    profile(request(token)),
+    report(post()),
+    blocks(request(token)),
+    changeBlock(post()),
+    getRules(request(token)),
+    acceptRules(post()),
     ...(creation
       ? []
       : [lookup(request(token)), addList(post()), addWish(post(), context)]),
     suggest(post()),
-    guest(post()),
     links(request(token), context),
     manageLinks(post(), context),
     card(post(), context),
     sharing(request(token), context),
-    deletionReview(request(token)),
-    deleteAccount(post()),
-    deletionApple(post()),
     groupInbox(request(token)),
     startGroup(post()),
     groupRead(request(token), context),
@@ -594,3 +608,178 @@ async function checkSharingDuringUpload(token: string, listId: string) {
     });
   }
 }
+
+it("limits daily use to the active owner and closes expanded actions on rollback", async () => {
+  pilot();
+  vi.stubEnv("MOBILE_API_MODE", "owner-daily");
+  expect((await signin(other.email)).status).toBe(401);
+  const token = await ownerLogin();
+  for (const response of await Promise.all(excludedOwnerRoutes(token)))
+    expect(response.status).toBe(404);
+
+  function dailyReads(credential?: string, host = "wishlist.fi") {
+    const get = (query = "") => {
+      const headers = request(credential).headers;
+      headers.set("host", host);
+      return new Request("https://localhost/api/v1/test" + query, { headers });
+    };
+    return Promise.all([
+      collections(get("?source=browse&page=1&lang=fi")),
+      collections(get("?source=favorites&page=1&lang=en")),
+      library(get("?page=1")),
+      profile(get()),
+      getRules(get()),
+      blocks(get()),
+      sharing(get("?members=1&pending=1"), context),
+      incoming(get("?page=1")),
+      groupInbox(get("?page=1")),
+      settings(get(), context),
+      links(get("?page=1"), context),
+    ]);
+  }
+  for (const response of await dailyReads(token))
+    expect(response.status).toBe(200);
+  for (const response of await dailyReads(token, "preview.example.test"))
+    expect(response.status).toBe(404);
+  for (const invalid of [undefined, visitorToken, "invalid"]) {
+    for (const response of await dailyReads(invalid))
+      expect(response.status).toBe(401);
+    const post = () => request(invalid, "POST", {});
+    for (const action of [
+      manageSharing(post(), context),
+      manageLinks(post(), context),
+      card(post(), context),
+      join(post(), context),
+      startGroup(post()),
+      changeGroup(post(), context),
+      searchGroup(post(), context),
+      editList(post(), context),
+      manageWish(post(), context),
+      changeFavorite(post()),
+      leave(post()),
+      report(post()),
+      changeBlock(post()),
+      acceptRules(post()),
+      suggest(post()),
+    ])
+      expect((await action).status).toBe(401);
+  }
+  const input = { ...privateList, access: "PUBLIC", reservationsEnabled: true };
+  const key = randomUUID();
+  const saved = await addList(keyed(token, input, key));
+  expect(saved.status).toBe(201);
+  expect(await (await addList(keyed(token, input, key))).json()).toEqual(
+    await saved.json(),
+  );
+  expect(
+    (
+      await addWish(
+        keyed(token, { title: "Daily sample", price: "0", currency: "EUR" }),
+        context,
+      )
+    ).status,
+  ).toBe(201);
+  vi.stubEnv("MOBILE_API_MODE", "owner-create");
+  for (const response of await dailyReads(token))
+    expect(response.status).toBe(404);
+  expect((await addList(keyed(token, input))).status).toBe(400);
+  expect((await lists(request(token))).status).toBe(200);
+  vi.stubEnv("MOBILE_API_MODE", "off");
+  await denyReads(404, token);
+});
+
+it("uses the canonical QR and preserves invitation and reservation privacy in daily mode", async () => {
+  pilot();
+  vi.stubEnv("MOBILE_API_MODE", "owner-daily");
+  const token = await ownerLogin();
+  const post = (body: unknown) => request(token, "POST", body);
+  const grant = await prisma.premiumGrant.create({
+    data: {
+      userId: ownerId,
+      startsAt: new Date(Date.now() - 1000),
+      expiresAt: new Date(Date.now() + 3600000),
+    },
+  });
+  try {
+    const title = "Daily invitation";
+    const created = await addList(keyed(token, { ...privateList, title }));
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const target = { params: Promise.resolve({ listId: id }) };
+    const qr = { title, locale: "fi", access: "PRIVATE", sample: false };
+    expect((await card(post({ ...qr, sample: true }), target)).status).toBe(
+      400,
+    );
+    const png = await card(post(qr), target);
+    expect(png.status).toBe(200);
+    const { data, info } = await sharp(Buffer.from(await png.arrayBuffer()))
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect(
+      jsQR(new Uint8ClampedArray(data), info.width, info.height)?.data,
+    ).toBe(`https://wishlist.fi/fi/lists/${id}`);
+    const invite = {
+      action: "invite",
+      expectedAccess: "PRIVATE",
+      role: "MEMBER",
+      shareAccess: "KEEP",
+      confirmed: true,
+      email: other.email,
+      locale: "fi",
+    };
+    expect(
+      (await manageSharing(post({ ...invite, confirmed: false }), target))
+        .status,
+    ).toBe(400);
+    expect(deliverInvitations).not.toHaveBeenCalled();
+    expect((await manageSharing(post(invite), target)).status).toBe(204);
+    const queued = await prisma.invitation.findFirstOrThrow({
+      where: { wishlistId: id },
+    });
+    expect(queued).toMatchObject({
+      email: other.email,
+      emailInviterUsername: owner.username,
+      emailListTitle: title,
+      sentAt: null,
+      acceptedAt: null,
+    });
+    expect(deliverInvitations).toHaveBeenCalledWith(queued.id);
+    expect(await prisma.membership.count({ where: { wishlistId: id } })).toBe(
+      1,
+    );
+
+    const list = await prisma.wishlist.create({
+      data: {
+        ownerId: otherId,
+        title: "Other test list",
+        memberships: { create: { userId: otherId, role: "ADMIN" } },
+        wishes: { create: { title: "Guest gift", authorId: otherId } },
+      },
+      include: { wishes: true },
+    });
+    const booking = await startGroup(
+      post({ listId: list.id, wishId: list.wishes[0].id, consent: true }),
+    );
+    expect(booking.status).toBe(201);
+    const reservation = (await booking.json()) as { id: string };
+    const notice = await prisma.accountEmail.findUniqueOrThrow({
+      where: { key: `wish-reserved/${reservation.id}` },
+    });
+    expect(notice.recipient).toBe(other.email);
+    expect(notice.text).toContain("Guest gift");
+    for (const secret of [owner.username, owner.email, reservation.id]) {
+      expect(notice.text).not.toContain(secret);
+      expect(notice.html).not.toContain(secret);
+    }
+    expect(
+      (
+        await groupRead(request(visitorToken), {
+          params: Promise.resolve({ reservationId: reservation.id }),
+        })
+      ).status,
+    ).toBe(401);
+  } finally {
+    await prisma.premiumGrant.delete({ where: { id: grant.id } });
+  }
+});

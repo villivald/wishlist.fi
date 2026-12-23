@@ -1,3 +1,4 @@
+import { liveWebsite } from "./links";
 import type { WishTarget } from "./wish-edit";
 import { WishFilters } from "./wish-filters";
 import { Image, type ImageRef } from "expo-image";
@@ -1117,7 +1118,9 @@ export function RecordsScreen({
               ? tr("Private lists only", "Vain yksityiset listat")
               : ownerMode
                 ? tr("Read only", "Vain luku")
-                : tr("Test data", "Testitiedot"),
+                : origin === liveWebsite
+                  ? "wishlist.fi"
+                  : tr("Test data", "Testitiedot"),
           )}
         </Row>
       )}

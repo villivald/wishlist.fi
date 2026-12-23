@@ -328,8 +328,10 @@ if (["1", "interrupt"].includes(process.env.WISHLIST_SIMULATOR_CHECK ?? "")) {
   });
 }
 
-if (process.env.WISHLIST_SIMULATOR_CHECK === "owner-create") {
-  test("create a private list and wish in Owner Rehearsal and edit on the web", async ({
+const rehearsal = process.env.WISHLIST_SIMULATOR_CHECK;
+if (rehearsal === "owner-create" || rehearsal === "owner-daily") {
+  const daily = rehearsal === "owner-daily";
+  test("create a list and wish in Owner Rehearsal and edit on the web", async ({
     page,
     request,
   }) => {
@@ -348,6 +350,8 @@ if (process.env.WISHLIST_SIMULATOR_CHECK === "owner-create") {
           emailVerified: true,
           locale: "en",
           passwordHash: await hashPassword(password),
+          postingRulesVersion: 1,
+          postingRulesAcceptedAt: new Date(),
           premiumGrants: {
             create: {
               startsAt: new Date(Date.now() - 1000),
@@ -369,15 +373,17 @@ if (process.env.WISHLIST_SIMULATOR_CHECK === "owner-create") {
             expect(list).toMatchObject({
               title: "Reading nook",
               publication: "PUBLISHED",
-              visibility: "PRIVATE",
-              reservationsEnabled: false,
+              visibility: daily ? "PUBLIC" : "PRIVATE",
+              reservationsEnabled: daily,
               memberships: [{ userId: id, role: "ADMIN" }],
               wishes: [{ title: "Desk lamp", authorId: id }],
             });
             const path = `/en/lists/${list.id}/wishes/${list.wishes[0].id}`;
+            // The local test API permits signed-out public reads. The
+            // production-mode owner restriction is tested separately.
             expect(
               (await request.get(`/api/v1/lists/${list.id}`)).status(),
-            ).toBe(404);
+            ).toBe(daily ? 200 : 404);
             await page.goto(path);
             await expect(
               page.getByRole("heading", { name: "Desk lamp", exact: true }),
@@ -397,9 +403,11 @@ if (process.env.WISHLIST_SIMULATOR_CHECK === "owner-create") {
             ).toBeVisible();
           },
         },
-        "owner-create",
+        rehearsal,
       );
-      expect(await db.mobileOperation.count({ where: { userId: id } })).toBe(2);
+      expect(await db.mobileOperation.count({ where: { userId: id } })).toBe(
+        daily ? 4 : 2,
+      );
     } finally {
       await db.wishlist.deleteMany({ where: { ownerId: id } });
       await db.user.deleteMany({ where: { id } });

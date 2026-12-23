@@ -5,7 +5,7 @@ require 'xcodeproj'
 # and Pods, without the Sessions network bridge or local server trust.
 File.umask(0077)
 mode = ARGV.fetch(0)
-abort 'Unknown owner build.' unless %w[simulator simulator-create device device-create].include?(mode)
+abort 'Unknown owner build.' unless %w[simulator simulator-create simulator-daily device device-create device-daily].include?(mode)
 simulator = mode.start_with?('simulator')
 Dir.chdir(File.expand_path('../../ios', __dir__)) do
   FileUtils.mkdir_p('Owner')

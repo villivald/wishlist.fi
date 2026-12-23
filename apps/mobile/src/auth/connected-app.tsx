@@ -112,7 +112,9 @@ function ConnectedScreens({
     useState<NonNullable<State["session"]>["user"]>();
   const language = useLocales()[0]?.languageCode;
   const [preferences] = useState(() =>
-    ownerMode ? undefined : devicePreferences(Settings),
+    ownerMode && ownerMode !== "daily"
+      ? undefined
+      : devicePreferences(Settings),
   );
   const [initial] = useState(
     () =>
@@ -825,12 +827,17 @@ function AccountScreen({
             <Text style={[styles.text, styles.note, { color: c.muted }]}>
               {ownerMode
                 ? origin === liveWebsite
-                  ? ownerMode === "read"
-                    ? tr("wishlist.fi · Read only", "wishlist.fi · Vain luku")
-                    : tr(
-                        "wishlist.fi · Private lists",
-                        "wishlist.fi · Yksityiset listat",
+                  ? ownerMode === "daily"
+                    ? tr(
+                        "wishlist.fi · Live data",
+                        "wishlist.fi · Oikeat tiedot",
                       )
+                    : ownerMode === "read"
+                      ? tr("wishlist.fi · Read only", "wishlist.fi · Vain luku")
+                      : tr(
+                          "wishlist.fi · Private lists",
+                          "wishlist.fi · Yksityiset listat",
+                        )
                   : tr(
                       "Rehearsal · Test accounts only",
                       "Harjoitus · Vain testitileille",
@@ -933,16 +940,17 @@ function AccountScreen({
                     disabled={busy}
                     onPress={() => nav.settings("preferences")}
                   />
-                  {!ownerMode && session.user.emailVerified && (
-                    <Button
-                      kind="row"
-                      icon="person.crop.circle.badge.minus"
-                      testID="blocked-accounts"
-                      label={t("Blocked accounts")}
-                      disabled={busy}
-                      onPress={() => nav.settings("blocks")}
-                    />
-                  )}
+                  {(!ownerMode || ownerMode === "daily") &&
+                    session.user.emailVerified && (
+                      <Button
+                        kind="row"
+                        icon="person.crop.circle.badge.minus"
+                        testID="blocked-accounts"
+                        label={t("Blocked accounts")}
+                        disabled={busy}
+                        onPress={() => nav.settings("blocks")}
+                      />
+                    )}
                   {!ownerMode && session.user.emailVerified && (
                     <>
                       <Button
@@ -968,7 +976,7 @@ function AccountScreen({
                   )}
                 </>
               )}
-              {!ownerMode &&
+              {(!ownerMode || ownerMode === "daily") &&
                 session?.user.emailVerified &&
                 section === "blocks" && (
                   <BlockedAccounts controller={controller} />
@@ -1006,7 +1014,7 @@ function AccountScreen({
                     choose={chooseAppearance}
                   />
                   <Label kind="note">
-                    {ownerMode
+                    {ownerMode && ownerMode !== "daily"
                       ? tr(
                           "These choices apply until you restart the app.",
                           "Valinnat ovat voimassa sovelluksen uudelleenkäynnistykseen asti.",

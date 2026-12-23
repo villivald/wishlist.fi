@@ -206,6 +206,10 @@ it("restricts the picker and pending view, checks the reviewed invitation and se
   });
   expect(joined.text).toContain(`/en/reservations/${id}`);
   expect(joined.recipient).toBe(organizer.email);
+  expect(joined.text).toContain(participant.id);
+  expect(joined.text).not.toContain(participant.email);
+  expect(invitation.text).toContain(organizer.id);
+  expect(invitation.text).not.toContain(organizer.email);
   expect((await deliverAccountEmails(joined.id)).sent).toBe(1);
   expect((await deliverAccountEmails(joined.id)).sent).toBe(0);
   expect((await confirm(id, organizer, "leave")).status).toBe(409);

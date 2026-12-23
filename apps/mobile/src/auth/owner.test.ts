@@ -389,3 +389,86 @@ it.each([testWebsite, liveWebsite])(
     expect(transport).not.toHaveBeenCalled();
   },
 );
+
+it.each([testWebsite, liveWebsite])(
+  "allows authenticated daily actions but keeps account changes and guest sessions closed at %s",
+  async (origin) => {
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => new Response(null, { status: 204 }));
+    const api = createApi(origin, transport, "daily");
+    for (const action of [
+      api.records({ kind: "browse", page: 1 }, undefined, signal),
+      api.groupInbox(1, "", signal),
+      api.openGuest("a".repeat(32), signal),
+      api.saveEmailLanguage("fi", token, signal),
+      api.passwordAction(token, signal),
+      api.deletionReview(token, signal),
+      api.appleOptions(signal),
+      api.googleOptions(signal),
+      api.submit("registration", {}, signal),
+      api.submit("recovery", {}, signal),
+      api.submit("sessions", {}, signal, token),
+    ])
+      await expect(action).rejects.toMatchObject({ code: "unavailable" });
+    expect(transport).not.toHaveBeenCalled();
+    const email = "guest@example.test";
+    await api.manageSharing(
+      wish.listId,
+      {
+        action: "invite",
+        email,
+        role: "MEMBER",
+        expectedAccess: "PRIVATE",
+        shareAccess: "KEEP",
+        confirmed: true,
+        locale: "fi",
+      },
+      token,
+      signal,
+    );
+    await api.changeGroup(
+      "booking",
+      { action: "email", email, confirmed: true },
+      token,
+      signal,
+    );
+    await api.manageLinks(
+      wish.listId,
+      { action: "revoke", id: "link", confirmed: true },
+      token,
+      signal,
+    );
+    await api.favorite(
+      { kind: "list", targetId: "list", saved: true },
+      token,
+      signal,
+    );
+    const key = randomUUID();
+    await api.change(
+      { kind: "cancel", ...wish, reservationId: "booking" },
+      key,
+      token,
+      signal,
+    );
+    expect(transport.mock.calls.map(([url]) => url)).toEqual(
+      [
+        "lists/list-1/sharing",
+        "groups/booking",
+        "lists/list-1/guest-links",
+        "favorites",
+        "lists/list-1/wishes/wish_1/reservations/booking",
+      ].map((path) => `${origin}/api/v1/${path}`),
+    );
+    for (const [, init] of transport.mock.calls)
+      expect(init).toMatchObject({
+        headers: { Authorization: `Bearer ${token}` },
+        credentials: "omit",
+        redirect: "error",
+      });
+    expect(transport.mock.calls.at(-1)?.[1]).toMatchObject({
+      method: "DELETE",
+      headers: { "Idempotency-Key": key },
+    });
+  },
+);

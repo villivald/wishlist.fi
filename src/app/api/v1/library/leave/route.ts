@@ -5,14 +5,14 @@ import { removeMember } from "@/features/sharing/service/members";
 import { prisma } from "@/lib/prisma";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
   done,
-  endpoint,
   readJsonBody,
 } from "@/mobile-api/v1/http";
 import { leaveRequest } from "@/mobile-api/v1/records";
 
-export const POST = endpoint(async (request) => {
+export const POST = dailyEndpoint(async (request) => {
   const { user, session } = await deviceSession(request);
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
   const input = await readJsonBody(request, leaveRequest, 1024);

@@ -23,9 +23,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
   done,
-  endpoint,
   json,
   parseFlatJson,
   readJsonBody,
@@ -99,7 +99,7 @@ async function snapshot(
   return { row, version };
 }
 
-export const reviewWish = endpoint(
+export const reviewWish = dailyEndpoint(
   async (request, context: Context) => {
     const who = await actor(request, context);
     const parsed = wishMode.safeParse(
@@ -148,7 +148,7 @@ export const reviewWish = endpoint(
   ["mode"],
 );
 
-export const changeWish = endpoint(async (request, context: Context) => {
+export const changeWish = dailyEndpoint(async (request, context: Context) => {
   const who = await actor(request, context);
   const { userId, sessionId, listId, wishId } = who;
   await limitAuthRequest("manage-wish", userId, 60);

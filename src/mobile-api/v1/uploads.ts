@@ -8,9 +8,9 @@ import { prisma } from "@/lib/prisma";
 import { createWishRequest, suggestionRequest } from "./changes";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
   done,
-  endpoint,
   json,
   parseFlatJson,
   readBytes,
@@ -67,7 +67,7 @@ export async function readWishBody(request: Request) {
   };
 }
 
-export const suggestion = endpoint(async (request) => {
+export const suggestion = dailyEndpoint(async (request) => {
   const { user } = await deviceSession(request);
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
   await limitSourceRequest("image-suggestion", 100);

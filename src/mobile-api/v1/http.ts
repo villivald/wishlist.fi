@@ -20,10 +20,10 @@ export class ApiError extends Error {
   }
 }
 
-// New handlers default to the isolated test environment. Only explicitly
-// selected handlers run in the owner pilot. Creation needs a separate opt-in.
+// New handlers default to the isolated test environment. Each owner scope
+// must explicitly opt in to its production modes.
 const createEndpoint =
-  (scope: "test" | "pilot" | "create") =>
+  (scope: "test" | "pilot" | "create" | "daily") =>
   <Args extends unknown[]>(
     handle: (request: Request, ...args: Args) => Promise<Response>,
     query?: "page" | "w" | readonly string[],
@@ -35,7 +35,10 @@ const createEndpoint =
         access.mode === "off" ||
         (access.mode !== "test" &&
           (scope === "test" ||
-            (scope === "create" && access.mode !== "owner-create") ||
+            (scope === "create" &&
+              access.mode !== "owner-create" &&
+              access.mode !== "owner-daily") ||
+            (scope === "daily" && access.mode !== "owner-daily") ||
             request.headers.get("host") !== "wishlist.fi"))
       )
         throw new ApiError(404, "not_found");
@@ -88,13 +91,18 @@ const createEndpoint =
     }
   };
 
+export function supportsDailyUse() {
+  const { mode } = mobileAccess();
+  return mode === "test" || mode === "owner-daily";
+}
+
+export const dailyEndpoint = createEndpoint("daily");
+
 // Installed clients validate strict JSON. Extend only the requested views.
 export const includesFavorites = (request: Request) =>
-  request.headers.get("X-Wishlist-Favorites") === "1" &&
-  mobileAccess().mode === "test";
+  request.headers.get("X-Wishlist-Favorites") === "1" && supportsDailyUse();
 export const includesWishCounts = (request: Request) =>
-  request.headers.get("X-Wishlist-Counts") === "1" &&
-  mobileAccess().mode === "test";
+  request.headers.get("X-Wishlist-Counts") === "1" && supportsDailyUse();
 export const includesProfileSettings = (request: Request) =>
   request.headers.get("X-Wishlist-Profile") === "2";
 export const endpoint = createEndpoint("test");

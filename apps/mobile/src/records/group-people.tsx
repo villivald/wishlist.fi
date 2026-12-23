@@ -106,8 +106,8 @@ function FindPeople({ controller, group, review }: Props) {
     [];
   const invite = tr("Send invitation", "Lähetä kutsu");
   const explain = tr(
-    "The invitation is valid for seven days and gives no extra list access.",
-    "Kutsu on voimassa seitsemän päivää. Se ei anna pääsyä listalle.",
+    "Eligible recipients get an email. The invitation expires in seven days and gives no extra list access.",
+    "Vastaanottaja saa sähköpostin, jos hän voi liittyä ryhmään. Kutsu on voimassa seitsemän päivää. Se ei anna pääsyä listalle.",
   );
   return (
     <Panel>
@@ -427,6 +427,12 @@ export function Invitation({
       </Label>
       {group.enabled ? (
         <>
+          <Label kind="note">
+            {tr(
+              "We’ll email the organizer when you join.",
+              "Järjestäjä saa sähköpostin, kun liityt ryhmään.",
+            )}
+          </Label>
           <Toggle
             testID="join-consent"
             value={accepted}

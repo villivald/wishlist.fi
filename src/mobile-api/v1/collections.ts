@@ -43,8 +43,8 @@ import {
 } from "./collection-query";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
-  endpoint,
   includesFavorites,
   includesProfileSettings,
   includesWishCounts,
@@ -314,8 +314,8 @@ async function owners(input: CollectionQuery, userId: string | null) {
   );
 }
 
-// Test-only even for public results. The owner pilot has no discovery access.
-export const collections = endpoint(async (request) => {
+// Even public results require an authenticated owner outside isolated tests.
+export const collections = dailyEndpoint(async (request) => {
   const parsed = query.safeParse(
     Object.fromEntries(new URL(request.url).searchParams),
   );
@@ -341,7 +341,7 @@ export const collections = endpoint(async (request) => {
   );
 }, Object.keys(query.shape));
 
-export const picks = endpoint(
+export const picks = dailyEndpoint(
   async (request) => {
     const id = await viewer(request);
     const locale = z
@@ -375,7 +375,7 @@ const personQuery = z.strictObject({
   lang: z.enum(locales),
   page: query.shape.page,
 });
-export const person = endpoint(
+export const person = dailyEndpoint(
   async (request) => {
     const user = await viewer(request);
     const parsed = personQuery.safeParse(

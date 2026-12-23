@@ -1928,35 +1928,72 @@ extension Sessions {
   }
 
   #if OWNER_REHEARSAL
-  func testOwnerCreate() throws {
+  func testOwnerCreate() throws { try ownerRoundTrip(daily: false) }
+  func testOwnerDaily() throws { try ownerRoundTrip(daily: true) }
+
+  private func ownerRoundTrip(daily: Bool) throws {
     continueAfterFailure = false
     app.launch()
     if app.buttons["Kirjaudu"].exists { tap("English") }
     if !app.buttons["Sign in"].waitForExistence(timeout: 4) { signOut() }
     wait(app.staticTexts["Rehearsal · Test accounts only"])
     login("pilot" + String(URL(string: "CHECK_URL")!.lastPathComponent.prefix(6)))
-    wait(app.staticTexts["Private lists only"])
+    if daily {
+      wait(app.switches["Show lists shared with me"])
+      selectTab("Browse")
+      wait(app.staticTexts["Test data"])
+      selectTab("Favorites")
+      wait(app.staticTexts["Test data"])
+      selectTab("Reservations")
+      wait(app.staticTexts["Test data"])
+      selectTab("My lists")
+    } else {
+      wait(app.staticTexts["Private lists only"])
+    }
     tap("create-list")
     let title = app.textFields["edit-title"]
     wait(title)
-    wait(app.staticTexts["Private list · Premium"])
-    XCTAssertFalse(app.buttons["Public"].exists)
+    if !daily {
+      wait(app.staticTexts["Private list · Premium"])
+      XCTAssertFalse(app.buttons["Public"].exists)
+    }
     title.tap()
     enter("Reading nook", into: title)
     tap("save-list")
     wait(app.buttons["add-wish"], 20)
-    XCTAssertFalse(app.buttons["Share list"].exists)
+    if daily {
+      tap("share-access")
+      wait(app.buttons["preview-card"])
+      tap("list-access")
+      wait(app.buttons["manage-access"])
+      tap("Back")
+      tap("Back")
+    } else {
+      XCTAssertFalse(app.buttons["Share list"].exists)
+    }
     tap("add-wish")
     wait(title)
     title.tap()
     enter("Desk lamp", into: title)
     tap("save-wish")
     wait(app.staticTexts["Desk lamp"], 20)
-    XCTAssertFalse(app.buttons["reserve-wish"].exists)
-    XCTAssertFalse(app.buttons["Share wish"].exists)
+    if daily {
+      wait(app.buttons["reserve-wish"])
+    } else {
+      XCTAssertFalse(app.buttons["reserve-wish"].exists)
+      XCTAssertFalse(app.buttons["Share wish"].exists)
+    }
     checkpoint("web-edit")
     tap("Refresh")
     wait(app.staticTexts["Green desk lamp"])
+    if daily {
+      tap("reserve-wish")
+      tap("confirm-reservation")
+      wait(app.staticTexts["Reserved by you"], 20)
+      tap("cancel-reservation")
+      tap("confirm-release")
+      wait(app.staticTexts["Available"])
+    }
     app.terminate()
     app.launch()
     let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reading nook'")).firstMatch

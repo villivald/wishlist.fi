@@ -25,13 +25,14 @@ import { mobileAccess } from "./access";
 import { pageQuery } from "./contracts";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
-  endpoint,
   includesFavorites,
   includesProfileSettings,
   includesWishCounts,
   json,
   ownerEndpoint,
+  supportsDailyUse,
   viewer,
   viewingEndpoint,
 } from "./http";
@@ -115,11 +116,10 @@ export const lists = ownerEndpoint(async ({ user }, request) => {
 }, "page");
 
 const includeMembership = (request: Request) =>
-  mobileAccess().mode === "test" &&
-  request.headers.get("X-Wishlist-Membership") === "1";
+  supportsDailyUse() && request.headers.get("X-Wishlist-Membership") === "1";
 
 // Isolate the expanded test views from the installed Owner API contract.
-export const library = endpoint(async (request) => {
+export const library = dailyEndpoint(async (request) => {
   const { user } = await deviceSession(request);
   const { lists, ...paging } = await readMyWishlists(
     verified(user),
@@ -136,7 +136,7 @@ export const library = endpoint(async (request) => {
   return json(libraryPage.parse({ ...paging, items }));
 }, "page");
 
-export const profile = endpoint(async (request) => {
+export const profile = dailyEndpoint(async (request) => {
   const { user } = await deviceSession(request);
   const details = await prisma.user.findFirst({
     where: { id: verified(user), emailVerified: true },
@@ -174,7 +174,7 @@ function discoveryRequest(request: Request) {
   const lang = params.get("lang");
   const from = params.get("from");
   if (
-    mobileAccess().mode !== "test" ||
+    !supportsDailyUse() ||
     !isLocale(lang) ||
     (from !== null && from !== "browse" && from !== "pick")
   )
@@ -288,7 +288,7 @@ export const wishes = viewingEndpoint(
     );
     if (
       !sort.success ||
-      (filtered && mobileAccess().mode !== "test") ||
+      (filtered && !supportsDailyUse()) ||
       ["fulfilled", "reserved"].some(
         (key) => query.has(key) && query.get(key) !== "1",
       )

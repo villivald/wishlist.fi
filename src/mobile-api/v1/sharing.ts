@@ -30,9 +30,9 @@ import { managementPageSize, maxPage } from "@/utils/pagination";
 import { pageQuery } from "./contracts";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
   done,
-  endpoint,
   json,
   readJsonBody,
 } from "./http";
@@ -77,7 +77,7 @@ export async function change<T>(userId: string, operation: () => Promise<T>) {
     throw error;
   }
 }
-export const sharing = endpoint(
+export const sharing = dailyEndpoint(
   async (request, context: Context<"listId">) => {
     const { id } = await actor(request);
     const listId = validId((await context.params).listId);
@@ -139,7 +139,7 @@ export const sharing = endpoint(
   ["members", "pending"],
 );
 
-export const manageSharing = endpoint(
+export const manageSharing = dailyEndpoint(
   async (request, context: Context<"listId">) => {
     const { id, session } = await actor(request);
     const listId = validId((await context.params).listId);
@@ -201,7 +201,7 @@ export const manageSharing = endpoint(
   },
 );
 
-export const incoming = endpoint(async (request) => {
+export const incoming = dailyEndpoint(async (request) => {
   const { id, email } = await actor(request);
   const number = page(request, "page");
   // Read only invitation metadata. Check all inviter/list pairs together
@@ -268,7 +268,7 @@ export const incoming = endpoint(async (request) => {
     }),
   );
 }, "page");
-export const invitation = endpoint(
+export const invitation = dailyEndpoint(
   async (request, context: Context<"invitationId">) => {
     const { id } = await actor(request);
     const detail = await readInvitation(
@@ -284,7 +284,7 @@ export const invitation = endpoint(
     );
   },
 );
-export const accept = endpoint(
+export const accept = dailyEndpoint(
   async (request, context: Context<"invitationId">) => {
     const { id, session } = await actor(request);
     const invitationId = validId((await context.params).invitationId);

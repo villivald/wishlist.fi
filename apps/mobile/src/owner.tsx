@@ -12,12 +12,18 @@ export function registerOwner({
   testID,
 }:
   | { origin: typeof liveWebsite; mode: "read"; testID: "owner-read-device" }
+  | { origin: typeof liveWebsite; mode: "daily"; testID: "owner-daily-device" }
   | {
       origin: typeof liveWebsite;
       mode: "create";
       testID: "owner-create-device";
     }
   | { origin: typeof testWebsite; mode: "read"; testID: "owner-read-simulator" }
+  | {
+      origin: typeof testWebsite;
+      mode: "daily";
+      testID: "owner-daily-simulator";
+    }
   | {
       origin: typeof testWebsite;
       mode: "create";

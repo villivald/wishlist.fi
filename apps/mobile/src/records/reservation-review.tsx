@@ -299,6 +299,14 @@ export function ReservationReview({
                 }}
               />
             )}
+            {action === "reserve" && (
+              <Label kind="note">
+                {tr(
+                  "The list owner may get a reservation email. It won’t include your name.",
+                  "Listan omistaja voi saada varauksesta sähköpostin. Viestissä ei näy nimeäsi.",
+                )}
+              </Label>
+            )}
             {together ? (
               <>
                 <Label>
@@ -332,8 +340,8 @@ export function ReservationReview({
               <>
                 <Label>
                   {tr(
-                    "You’ll be the one getting this gift. The owner sees that it’s reserved, but won’t see your name.",
-                    "Sinä hankit tämän lahjan. Omistaja näkee varauksen, mutta ei nimeäsi.",
+                    "You’ll be the one getting this gift.",
+                    "Sinä hankit tämän lahjan.",
                   )}
                 </Label>
                 <Label kind="note">

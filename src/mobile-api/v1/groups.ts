@@ -27,7 +27,7 @@ import {
   groupQuery,
   groupStart,
 } from "./group-contracts";
-import { ApiError, done, endpoint, json, readJsonBody } from "./http";
+import { ApiError, dailyEndpoint, done, json, readJsonBody } from "./http";
 import { actor, page, validId } from "./sharing";
 
 type Context = { params: Promise<{ reservationId: string }> };
@@ -39,7 +39,7 @@ async function identify(request: Request, context: Context) {
   };
 }
 const missing = () => new ApiError(404, "not_found");
-export const inbox = endpoint(async (request) => {
+export const inbox = dailyEndpoint(async (request) => {
   const { id } = await actor(request);
   const { invitations, ...paging } = await readGroupInvitations(
     id,
@@ -60,7 +60,7 @@ export const inbox = endpoint(async (request) => {
     }),
   );
 }, "page");
-export const details = endpoint(async (request, context: Context) => {
+export const details = dailyEndpoint(async (request, context: Context) => {
   const { user, reservation } = await identify(request, context);
   const group = await readReservationGroup(user, reservation);
   if (!group) throw missing();
@@ -102,7 +102,7 @@ export const details = endpoint(async (request, context: Context) => {
     }),
   );
 });
-export const search = endpoint(async (request, context: Context) => {
+export const search = dailyEndpoint(async (request, context: Context) => {
   const { user, reservation } = await identify(request, context);
   const { query } = await readJsonBody(request, groupQuery);
   const group = await readReservationGroup(user, reservation);
@@ -128,7 +128,7 @@ async function mutate<T>(run: () => Promise<T>) {
     throw error;
   }
 }
-export const start = endpoint(async (request) => {
+export const start = dailyEndpoint(async (request) => {
   const { id } = await actor(request);
   const { listId, wishId } = await readJsonBody(request, groupStart);
   const result = await mutate(() => reserveWish(id, listId, wishId, true));
@@ -186,7 +186,7 @@ async function apply(user: string, reservation: string, input: GroupAction) {
     }
   }
 }
-export const update = endpoint(async (request, context: Context) => {
+export const update = dailyEndpoint(async (request, context: Context) => {
   const { user, reservation } = await identify(request, context);
   const input = await readJsonBody(request, groupAction);
   await mutate(() => apply(user, reservation, input));

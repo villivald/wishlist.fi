@@ -2,14 +2,14 @@ import { blockChange } from "@/features/moderation/blocks";
 import { changeBlock, readBlocks } from "@/features/moderation/service/blocks";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
   done,
-  endpoint,
   json,
   readJsonBody,
 } from "@/mobile-api/v1/http";
 
-export const GET = endpoint(
+export const GET = dailyEndpoint(
   async (request) => {
     const { user, session } = await deviceSession(request);
     if (!user.emailVerified) throw new ApiError(403, "verification_required");
@@ -21,7 +21,7 @@ export const GET = endpoint(
   ["after"],
 );
 
-export const POST = endpoint(async (request) => {
+export const POST = dailyEndpoint(async (request) => {
   const { user, session } = await deviceSession(request);
   if (!user.emailVerified) throw new ApiError(403, "verification_required");
   const result = await changeBlock(

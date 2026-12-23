@@ -11,18 +11,19 @@ import { readSharingCard } from "@/features/premium/service/sharing-card";
 import { refreshSharing } from "@/features/sharing/changes";
 import { revalidatePath } from "@/i18n/server-navigation";
 import { guestLinksPath } from "@/paths";
+import { mobileAccess } from "./access";
 import {
   cardRequest,
   createdLink,
   linkChange,
   linkPage,
 } from "./guest-contracts";
-import { ApiError, done, endpoint, json, readJsonBody } from "./http";
+import { ApiError, dailyEndpoint, done, json, readJsonBody } from "./http";
 import { actor, change, page, validId } from "./sharing";
 
 type Context = { params: Promise<{ listId: string }> };
 const missing = () => new ApiError(404, "not_found");
-export const links = endpoint(async (request, context: Context) => {
+export const links = dailyEndpoint(async (request, context: Context) => {
   const { id } = await actor(request);
   const listId = validId((await context.params).listId);
   const list = await readGuestLinks(listId, id, page(request, "page"));
@@ -47,7 +48,7 @@ export const links = endpoint(async (request, context: Context) => {
     }),
   );
 }, "page");
-export const manageLinks = endpoint(async (request, context: Context) => {
+export const manageLinks = dailyEndpoint(async (request, context: Context) => {
   const { id, session } = await actor(request);
   const listId = validId((await context.params).listId);
   const input = await readJsonBody(request, linkChange);
@@ -71,7 +72,7 @@ export const manageLinks = endpoint(async (request, context: Context) => {
       )
     : done();
 });
-export const card = endpoint(async (request, context: Context) => {
+export const card = dailyEndpoint(async (request, context: Context) => {
   const { id, session } = await actor(request);
   const listId = validId((await context.params).listId);
   const input = await readJsonBody(request, cardRequest);
@@ -80,11 +81,14 @@ export const card = endpoint(async (request, context: Context) => {
     throw missing();
   await consumeRateLimit("sharing-card", id, 20, 3600000);
   // Only the existing public sample has an associated website on the paired phone.
-  if (input.sample && listId !== "e2e-mobile-weekend")
+  const live = mobileAccess().mode === "owner-daily";
+  if (input.sample && (live || listId !== "e2e-mobile-weekend"))
     throw new ApiError(400, "invalid_request");
-  const origin = input.sample
-    ? "https://wishlist-sessions-links-66.vercel.app"
-    : "https://127.0.0.1:3018";
+  const origin = live
+    ? "https://wishlist.fi"
+    : input.sample
+      ? "https://wishlist-sessions-links-66.vercel.app"
+      : "https://127.0.0.1:3018";
   const { renderSharingCard } =
     await import("@/features/premium/service/render-sharing-card");
   const bytes = await renderSharingCard(list, input.locale, false, origin);

@@ -31,9 +31,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   ApiError,
+  dailyEndpoint,
   deviceSession,
   done,
-  endpoint,
   json,
   parseFlatJson,
   readJsonBody,
@@ -73,7 +73,7 @@ function version(list: Managed) {
   ]);
 }
 
-export const readSettings = endpoint(async (request, context: Context) => {
+export const readSettings = dailyEndpoint(async (request, context: Context) => {
   const { listId, userId } = await editor(request, context);
   const list = await readManagedWishlist(listId, userId);
   if (!list) throw new ApiError(404, "not_found");
@@ -184,44 +184,50 @@ async function apply(
     });
 }
 
-export const changeSettings = endpoint(async (request, context: Context) => {
-  const actor = await editor(request, context);
-  await limitAuthRequest("list-settings", actor.userId, 60);
-  const upload = /^multipart\/form-data;/i.test(
-    request.headers.get("content-type") ?? "",
-  )
-    ? await readImageForm(request, "settings")
-    : undefined;
-  const input = upload
-    ? parseFlatJson(upload.fields, settingsAction)
-    : await readJsonBody(request, settingsAction, 32768);
-  if (!!upload !== (input.action === "save" && input.photoAction === "replace"))
-    throw new ApiError(400, "invalid_request");
-  try {
-    let imageId: string | undefined;
-    if (upload && input.action === "save") {
-      checkPost(input);
-      imageId = await stageImage(
-        actor.userId,
-        { kind: "list", listId: actor.listId },
-        upload.alt || input.title,
-        Buffer.from(await upload.file.arrayBuffer()),
+export const changeSettings = dailyEndpoint(
+  async (request, context: Context) => {
+    const actor = await editor(request, context);
+    await limitAuthRequest("list-settings", actor.userId, 60);
+    const upload = /^multipart\/form-data;/i.test(
+      request.headers.get("content-type") ?? "",
+    )
+      ? await readImageForm(request, "settings")
+      : undefined;
+    const input = upload
+      ? parseFlatJson(upload.fields, settingsAction)
+      : await readJsonBody(request, settingsAction, 32768);
+    if (
+      !!upload !== (input.action === "save" && input.photoAction === "replace")
+    )
+      throw new ApiError(400, "invalid_request");
+    try {
+      let imageId: string | undefined;
+      if (upload && input.action === "save") {
+        checkPost(input);
+        imageId = await stageImage(
+          actor.userId,
+          { kind: "list", listId: actor.listId },
+          upload.alt || input.title,
+          Buffer.from(await upload.file.arrayBuffer()),
+        );
+      }
+      const result = await prisma.$transaction(
+        (tx) => apply(tx, actor, input, imageId),
+        { timeout: 10000 },
       );
+      if (result) return json(result);
+    } catch (error) {
+      if (error instanceof AuthError)
+        throw new ApiError(401, "session_required");
+      if (error instanceof SharingError || error instanceof WishlistError)
+        throw new ApiError(404, "not_found");
+      if (error instanceof PremiumError)
+        throw new ApiError(403, "premium_required");
+      if (error instanceof MediaError)
+        throw new ApiError(400, "invalid_request");
+      throw error;
     }
-    const result = await prisma.$transaction(
-      (tx) => apply(tx, actor, input, imageId),
-      { timeout: 10000 },
-    );
-    if (result) return json(result);
-  } catch (error) {
-    if (error instanceof AuthError) throw new ApiError(401, "session_required");
-    if (error instanceof SharingError || error instanceof WishlistError)
-      throw new ApiError(404, "not_found");
-    if (error instanceof PremiumError)
-      throw new ApiError(403, "premium_required");
-    if (error instanceof MediaError) throw new ApiError(400, "invalid_request");
-    throw error;
-  }
-  refreshList(actor.listId);
-  return done();
-});
+    refreshList(actor.listId);
+    return done();
+  },
+);
