@@ -80,6 +80,34 @@ export default async function DeleteAccountPage({
           <dt>{t("Pending checkouts to close")}</dt>
           <dd>{impact.checkoutCount}</dd>
         </div>
+      </dl>
+      <h2>{t("What will be deleted")}</h2>
+      <dl className={styles.details}>
+        <div>
+          <dt>{t("Lists deleted permanently")}</dt>
+          <dd>{impact.deleteCount}</dd>
+        </div>
+        <div>
+          <dt>{t("Wishes deleted across all lists")}</dt>
+          <dd>{impact.wishCount}</dd>
+        </div>
+        <div>
+          <dt>{t("List and wish images removed")}</dt>
+          <dd>{impact.imageCount}</dd>
+        </div>
+      </dl>
+      <p>
+        {t(
+          "Your wishes are deleted from every list, along with their images and reservations. We also remove your identifiable uploads and text edits from other people’s content.",
+        )}
+      </p>
+      <p className={styles.muted}>
+        {t(
+          "Removed images and your avatar become inaccessible immediately. Files are deleted in the background. Some older contributions cannot be linked to an account and may remain.",
+        )}
+      </p>
+      <h2>{t("Your owned lists")}</h2>
+      <dl className={styles.details}>
         <div>
           <dt>{t("Lists transferred to another admin")}</dt>
           <dd>{impact.transferCount}</dd>
@@ -88,18 +116,9 @@ export default async function DeleteAccountPage({
           <dt>{t("Lists archived and inaccessible to everyone")}</dt>
           <dd>{impact.archiveCount}</dd>
         </div>
-        <div>
-          <dt>{t("Your active reservations")}</dt>
-          <dd>{impact.reservationCount}</dd>
-        </div>
-        <div>
-          <dt>{t("Your list memberships removed")}</dt>
-          <dd>{impact.membershipCount}</dd>
-        </div>
       </dl>
       {impact.lists.length > 0 && (
         <div className={styles.form}>
-          <h2>{t("Your owned lists")}</h2>
           <ul className={styles["list-grid"]}>
             {impact.lists.map((list) => (
               <li key={list.id} className={styles["list-card"]}>
@@ -107,7 +126,9 @@ export default async function DeleteAccountPage({
                 <p>
                   {list.successor
                     ? t("Transfer to {value0}", { value0: list.successor })
-                    : t("Archive; no one can access it")}
+                    : list.action === "delete"
+                      ? t("Deleted permanently")
+                      : t("Archive; no one can access it")}
                 </p>
               </li>
             ))}
@@ -124,14 +145,20 @@ export default async function DeleteAccountPage({
       )}
       <p>
         {t(
-          "List and wish content stays after your account is removed. Each active list goes to its earliest remaining admin; lists without one are archived. Other people’s eligible reservations stay on transferred lists. Archiving cancels every reservation on that list.",
+          "The longest-serving eligible admin takes over a shared list. Without one, we delete personal lists and archive remaining shared content. Archiving ends all reservations on the list.",
         )}
       </p>
-      <p className={styles.muted}>
-        {t(
-          "Your avatar becomes inaccessible immediately and is queued for file deletion. Archived list content and images are retained privately.",
-        )}
-      </p>
+      <h2>{t("Reservations")}</h2>
+      <dl className={styles.details}>
+        <div>
+          <dt>{t("Your active reservations")}</dt>
+          <dd>{impact.reservationCount}</dd>
+        </div>
+        <div>
+          <dt>{t("Your list memberships removed")}</dt>
+          <dd>{impact.membershipCount}</dd>
+        </div>
+      </dl>
       <p className={styles.muted}>
         {t(
           "Group reservations pass to the earliest eligible participant who has joined. If nobody remains, the reservation ends. Your group memberships and pending invitations are removed.",

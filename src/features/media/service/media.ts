@@ -111,6 +111,7 @@ export const attachStagedImage = async (
   userId: string,
   target: MediaTarget,
   imageId: string,
+  uploaderId: string | null = userId,
 ) => {
   // Recheck after storage I/O: membership or the target may have changed.
   await lockTarget(tx, target, userId);
@@ -138,7 +139,7 @@ export const attachStagedImage = async (
       state: "PENDING",
       cleanupAfter: { gt: new Date() },
     },
-    data: { ...fields, state: "READY" },
+    data: { ...fields, state: "READY", uploaderId },
   });
 
   if (attached.count !== 1) {

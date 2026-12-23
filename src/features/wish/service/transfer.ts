@@ -172,6 +172,9 @@ export const transferWishes = async (
       where: sourceWhere,
       select: {
         title: true,
+        titleAuthorId: true,
+        descriptionAuthorId: true,
+        urlAuthorId: true,
         description: true,
         externalUrl: true,
         priceMinor: true,
@@ -181,7 +184,7 @@ export const transferWishes = async (
         fulfilledAt: true,
         image: {
           where: { state: "READY" },
-          select: { id: true, ...imageFields },
+          select: { id: true, uploaderId: true, ...imageFields },
         },
         reservations: {
           where: { endedAt: null },
@@ -225,6 +228,7 @@ export const transferWishes = async (
           userId,
           { kind: "wish", listId: destinationId, wishId: id },
           stagedImageId,
+          image ? image.uploaderId : userId,
         );
       }
     }

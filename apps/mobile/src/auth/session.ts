@@ -1,3 +1,4 @@
+import type { DeletionRequest } from "@/mobile-api/v1/deletion-contracts";
 import type { Locale } from "@/i18n/config";
 import type { Change } from "../records/changes";
 import type { Artwork, ReadTarget } from "../records/load";
@@ -80,6 +81,7 @@ export function deviceSession(
         } else if (
           state.status === "checking" ||
           code === "storage" ||
+          code === "deletion_uncertain" ||
           code === "provider_uncertain"
         ) {
           update({ status: "locked", notice: code });
@@ -335,6 +337,65 @@ export function deviceSession(
       session: { ...session, user: { ...session.user, username } },
     });
   }
+  function deleteAccount(
+    input:
+      | Exclude<DeletionRequest, { method: "apple" }>
+      | {
+          method: "apple";
+          locale: Locale;
+          impactToken: string;
+          confirmation: "DELETE";
+        },
+  ) {
+    const original = token;
+    if (
+      !original ||
+      state.status !== "signedIn" ||
+      !state.session?.user.emailVerified ||
+      state.busy ||
+      clearing
+    )
+      return pending;
+    update({ ...state, busy: true, notice: undefined });
+    return run(
+      async (signal) => {
+        let request: DeletionRequest;
+        if (input.method === "apple") {
+          const flow = await api.deletionApple(input.locale, original, signal);
+          if (signal.aborted) throw new RequestError("connection");
+          const proof = await authorizeApple(flow, signal);
+          request = {
+            method: "apple",
+            impactToken: input.impactToken,
+            confirmation: input.confirmation,
+            ...proof,
+          };
+        } else request = input;
+        if (signal.aborted || token !== original)
+          throw new RequestError("connection");
+        try {
+          await api.deleteAccount(request, original, signal);
+        } catch (error) {
+          if (
+            error instanceof RequestError &&
+            error.code !== "connection" &&
+            error.code !== "server_error"
+          )
+            throw error;
+          throw new RequestError("deletion_uncertain");
+        }
+        token = null;
+        try {
+          await store.clear();
+        } catch {
+          throw new RequestError("storage");
+        }
+        update({ status: "signedOut", notice: "account_deleted" });
+      },
+      undefined,
+      input.method === "apple" ? 300000 : 45000,
+    );
+  }
   function signOut() {
     if (clearing) return pending;
     clearing = true;
@@ -443,6 +504,9 @@ export function deviceSession(
       input: Parameters<typeof api.card>[1],
       signal: AbortSignal,
     ) => authorizedRequest(signal, (key) => api.card(id, input, key, signal)),
+    deletionReview: (signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.deletionReview(key, signal)),
+    deleteAccount,
     groupInbox: (page: number, signal: AbortSignal) =>
       authorizedRequest(signal, (key) => api.groupInbox(page, key, signal)),
     group: (id: string, signal: AbortSignal) =>

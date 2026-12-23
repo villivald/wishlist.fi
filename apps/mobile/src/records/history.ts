@@ -3,7 +3,8 @@ import type { Tab } from "../prototype/model";
 import type { CollectionTarget, Destination } from "./load";
 import type { RecordTarget } from "./links";
 
-export type AccountSection = "profile" | "preferences" | "blocks";
+export type AccountSection =
+  "profile" | "preferences" | "blocks" | "help" | "deletion";
 export type Review = { kind: "review"; listId: string; wishId: string } & (
   | { action: "reserve"; together?: boolean }
   | { action: "convert"; reservationId: string }

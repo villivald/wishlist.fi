@@ -1,5 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { POST as deletionApple } from "@/app/api/v1/account/deletion/apple/route";
+import {
+  GET as deletionReview,
+  POST as deleteAccount,
+} from "@/app/api/v1/account/deletion/route";
 import { POST as appleExchange } from "@/app/api/v1/apple/exchange/route";
 import { GET as apple } from "@/app/api/v1/apple/route";
 import { POST as appleStart } from "@/app/api/v1/apple/start/route";
@@ -232,6 +237,9 @@ async function closedRoutes(token: string, creation = false) {
     manageLinks(post(), context),
     card(post(), context),
     sharing(request(token), context),
+    deletionReview(request(token)),
+    deleteAccount(post()),
+    deletionApple(post()),
     groupInbox(request(token)),
     startGroup(post()),
     groupRead(request(token), context),

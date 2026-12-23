@@ -1,4 +1,10 @@
-import { parseRecordLink, receiveLink, testWebsite } from "../records/links";
+import { phoneTestWebsite } from "../records/test-links";
+import {
+  parseRecordLink,
+  receiveLink,
+  testWebsite,
+  website,
+} from "../records/links";
 
 // Keep the prototype's own routes intact. In connected builds Expo Router
 // stays on the root screen, including for URLs it does not recognize.
@@ -18,6 +24,12 @@ export function redirectSystemPath({
       ? `${testWebsite}/${path.slice(rehearsal.length)}`
       : path;
   const link = parseRecordLink(url, origin);
-  if (link) receiveLink(link);
+  const phone = phoneTestWebsite(origin);
+  if (
+    link ||
+    url.startsWith(website(origin) + "/") ||
+    (phone && url.startsWith(phone + "/"))
+  )
+    receiveLink(link);
   return initial ? "/" : null;
 }

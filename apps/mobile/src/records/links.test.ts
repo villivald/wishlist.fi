@@ -194,6 +194,35 @@ it("handles an initial link once and receives later links without putting them i
   listenForLinks(late)();
   expect(late).not.toHaveBeenCalled();
 });
+it("reports an unavailable Wishlist link without retaining private data or intercepting provider callbacks", () => {
+  vi.stubGlobal("__DEV__", true);
+  vi.stubEnv("EXPO_PUBLIC_API_ORIGIN", testWebsite);
+  redirectSystemPath({
+    initial: true,
+    path: "wishlist-dev://view/en/lists/private/edit#secret",
+  });
+  const open = vi.fn(),
+    unavailable = vi.fn();
+  const stop = listenForLinks(open, unavailable);
+  try {
+    expect(unavailable).toHaveBeenCalledWith();
+    redirectSystemPath({
+      initial: false,
+      path: "com.google.test:/oauth?code=private",
+    });
+    expect(unavailable).toHaveBeenCalledTimes(1);
+    redirectSystemPath({
+      initial: false,
+      path: testWebsite + "/fi/lists/not/valid",
+    });
+    expect(unavailable).toHaveBeenCalledTimes(2);
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    stop();
+  }
+  listenForLinks(open, unavailable)();
+  expect(unavailable).toHaveBeenCalledTimes(2);
+});
 it("keeps simulator rehearsal out of release builds and preserves the prototype route", () => {
   const path = "wishlist-dev://view/en/lists/list_1";
   vi.stubEnv("EXPO_PUBLIC_API_ORIGIN", "");

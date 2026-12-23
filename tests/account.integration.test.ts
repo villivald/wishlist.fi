@@ -22,10 +22,16 @@ import { readableImage, replaceImage } from "@/features/media/service/media";
 import { mediaStorage } from "@/features/media/service/storage";
 import { generatePasswordResetLink } from "@/features/password/utils/generate-password-reset-link";
 import { reserveWish } from "@/features/reservation/service/reservations";
-import { createWish, readWish } from "@/features/wish/service/wishes";
+import { transferWishes } from "@/features/wish/service/transfer";
+import {
+  createWish,
+  readWish,
+  updateWish,
+} from "@/features/wish/service/wishes";
 import {
   createWishlist,
   readWishlist,
+  updateWishlist,
 } from "@/features/wishlist/service/lists";
 import { validateSession } from "@/lib/lucia";
 import { prisma } from "@/lib/prisma";
@@ -79,8 +85,142 @@ describe("profile and account deletion", () => {
     );
     expect(
       await prisma.wishlist.findUnique({ where: { id: archived.id } }),
-    ).toMatchObject({ ownerId: null, archivedAt: archived.archivedAt });
+    ).toBeNull();
   });
+  it("removes attributable edits and uploads after leaving a list, without disclosing its title or deleting its owner's work", async () => {
+    const { user, session } = await login();
+    const member = "e2e-member";
+    const list = await createWishlist(member, {
+      title: "Not yours",
+      description: "",
+    });
+    const id = list.id;
+    await prisma.membership.create({
+      data: { wishlistId: id, userId: user.id, role: "ADMIN" },
+    });
+    const bytes = await sharp({
+      create: { width: 40, height: 40, channels: 3, background: "green" },
+    })
+      .png()
+      .toBuffer();
+    const other = await createWish(member, id, { title: "Keep this" });
+    const mine = await createWish(user.id, id, { title: "Remove this" });
+    const stale = await deletionInput();
+    await updateWishlist(user.id, id, {
+      title: "Not yours",
+      description: "My address",
+    });
+    await updateWish(user.id, id, other.id, {
+      title: "Keep this",
+      description: "My notes",
+      externalUrl: "https://example.test/secret",
+    });
+    const photo = await replaceImage(
+      user.id,
+      { kind: "wish", listId: id, wishId: other.id },
+      "My image",
+      bytes,
+    );
+    const cover = await replaceImage(
+      member,
+      { kind: "list", listId: id },
+      "Their cover",
+      bytes,
+    );
+    await expect(deleteAccount(user.id, session.id, stale)).rejects.toThrow(
+      "review the updated summary",
+    );
+    await prisma.membership.deleteMany({
+      where: { wishlistId: id, userId: user.id },
+    });
+    const review = await readDeletionImpact(user.id);
+    expect(review).toMatchObject({ lists: [], wishCount: 1, imageCount: 1 });
+    expect(JSON.stringify(review)).not.toContain("Not yours");
+    await deleteAccount(user.id, session.id, {
+      ...stale,
+      impactToken: review.impactToken,
+    });
+    expect(
+      await prisma.wishlist.findUnique({
+        where: { id },
+        include: { image: true, wishes: true },
+      }),
+    ).toMatchObject({
+      title: "Not yours",
+      description: null,
+      ownerId: member,
+      image: { id: cover.id },
+      wishes: [
+        {
+          id: other.id,
+          authorId: member,
+          title: "Keep this",
+          description: null,
+          externalUrl: null,
+        },
+      ],
+    });
+    expect(await prisma.wish.findUnique({ where: { id: mine.id } })).toBeNull();
+    expect(await readableImage(photo.id, member)).toBeNull();
+    await cleanupMedia();
+    expect(
+      await prisma.media.findUnique({ where: { id: photo.id } }),
+    ).toBeNull();
+  });
+
+  it("removes source text and images from copies while preserving independent changes", async () => {
+    const { user, session } = await login();
+    const member = "e2e-member";
+    const source = await createWishlist(user.id, {
+      title: "Personal list",
+      description: "",
+    });
+    const destination = await createWishlist(member, {
+      title: "Copied list",
+      description: "",
+    });
+    const bytes = await sharp({
+      create: { width: 40, height: 40, channels: 3, background: "blue" },
+    })
+      .png()
+      .toBuffer();
+    const wish = await createWish(
+      user.id,
+      source.id,
+      { title: "Private title", description: "Private description" },
+      { alt: "Private image", bytes },
+    );
+    const [copy] = await transferWishes(
+      member,
+      source.id,
+      wish.id,
+      "copy",
+      [[destination.id, "PUBLIC"]],
+      "copy-deletion",
+    );
+    await updateWish(member, destination.id, copy!.id, {
+      title: "My own title",
+      description: "Private description",
+    });
+    expect(await readDeletionImpact(user.id)).toMatchObject({
+      deleteCount: 1,
+      wishCount: 1,
+      imageCount: 2,
+    });
+    await deleteAccount(user.id, session.id, await deletionInput());
+    expect(
+      await prisma.wish.findUnique({
+        where: { id: copy!.id },
+        include: { image: true },
+      }),
+    ).toMatchObject({
+      title: "My own title",
+      description: null,
+      authorId: member,
+      image: null,
+    });
+  });
+
   it("an upload finishing after deletion cannot attach an avatar and its file remains eligible for cleanup", async () => {
     const account = await login();
     const uploaded = Promise.withResolvers<void>();
@@ -157,7 +297,7 @@ describe("profile and account deletion", () => {
     }
     expect(
       await prisma.wishlist.findUnique({ where: { id: list.id } }),
-    ).toMatchObject({ ownerId: null, archivedAt: expect.any(Date) });
+    ).toBeNull();
   });
   it("edits only the current profile, trims optional text, and preserves identity and credentials", async () => {
     const account = await login();
@@ -303,7 +443,7 @@ describe("profile and account deletion", () => {
     expect(await prisma.user.count({ where: { id: account.user.id } })).toBe(1);
   });
 
-  it("archives lists without a successor, cancels every affected reservation, revokes credentials and queues avatar cleanup", async () => {
+  it("deletes personal lists, cancels affected reservations, revokes credentials and queues image cleanup", async () => {
     const account = await login();
     await login();
     const list = await createList("e2e-delete-archive");
@@ -352,10 +492,10 @@ describe("profile and account deletion", () => {
     }
     expect(
       await prisma.wishlist.findUnique({ where: { id: list.id } }),
-    ).toMatchObject({ ownerId: null, archivedAt: expect.any(Date) });
+    ).toBeNull();
     expect(
       await prisma.wish.findUnique({ where: { id: `${list.id}-wish` } }),
-    ).toMatchObject({ title: "Retained gift", authorId: null });
+    ).toBeNull();
     expect(await readWishlist(list.id, "e2e-member")).toBeNull();
     expect(await readWish(list.id, `${list.id}-wish`, "e2e-member")).toBeNull();
     expect((await discoverLists({})).lists).toEqual([]);
@@ -365,6 +505,9 @@ describe("profile and account deletion", () => {
       await prisma.media.findUnique({ where: { id: image.id } }),
     ).not.toBeNull();
     await cleanupMedia();
+    expect(
+      await prisma.media.findUnique({ where: { id: image.id } }),
+    ).toBeNull();
     expect(
       await prisma.media.findUnique({ where: { id: avatar.id } }),
     ).toBeNull();
@@ -383,6 +526,10 @@ describe("profile and account deletion", () => {
       })),
     });
     const list = await createList("e2e-delete-transfer");
+    await prisma.wish.update({
+      where: { id: `${list.id}-wish` },
+      data: { authorId: "e2e-admin-a" },
+    });
     await prisma.membership.createMany({
       data: [
         {
@@ -457,6 +604,10 @@ describe("profile and account deletion", () => {
         },
       });
       const list = await createList("e2e-delete-unverified-successor");
+      await prisma.wish.update({
+        where: { id: `${list.id}-wish` },
+        data: { authorId: "e2e-member" },
+      });
       await prisma.membership.createMany({
         data: [
           {
@@ -520,7 +671,7 @@ describe("profile and account deletion", () => {
     );
   });
 
-  it("cancels the deleted user's reservations and retains authored wishes on other people's lists", async () => {
+  it("cancels the deleted user's reservations and removes authored wishes on other people's lists", async () => {
     const account = await login();
     const list = await createList("e2e-delete-member-list", "e2e-member");
     await prisma.wish.update({
@@ -539,13 +690,13 @@ describe("profile and account deletion", () => {
     expect(
       await prisma.reservation.count({ where: { userId: account.user.id } }),
     ).toBe(0);
-    expect(await readWish(list.id, `${list.id}-wish`, null)).toMatchObject({
-      title: "Retained gift",
-      isReserved: false,
-    });
+    expect(await readWish(list.id, `${list.id}-wish`, null)).toBeNull();
     expect(
       await prisma.wish.findUnique({ where: { id: `${list.id}-wish` } }),
-    ).toMatchObject({ authorId: null });
+    ).toBeNull();
+    expect(
+      await prisma.wishlist.findUnique({ where: { id: list.id } }),
+    ).toMatchObject({ ownerId: "e2e-member" });
   });
 
   it("rejects a stale summary when a successor changes without partly deleting anything", async () => {
@@ -616,6 +767,10 @@ describe("profile and account deletion", () => {
   it("coordinates deletion with a successor reserving, without a foreign-key deadlock", async () => {
     const account = await login();
     const list = await createList("e2e-delete-reservation-race");
+    await prisma.wish.update({
+      where: { id: `${list.id}-wish` },
+      data: { authorId: "e2e-member" },
+    });
     await prisma.membership.create({
       data: { userId: "e2e-member", wishlistId: list.id, role: "ADMIN" },
     });
@@ -640,7 +795,10 @@ describe("profile and account deletion", () => {
     const input = await deletionInput();
     const results = await Promise.allSettled([
       deleteAccount(account.user.id, account.session.id, input),
-      createWishlist(account.user.id, { title: "Concurrent list" }),
+      createWishlist(account.user.id, {
+        title: "Concurrent list",
+        description: "",
+      }),
       createWish(account.user.id, list.id, { title: "Concurrent wish" }),
     ]);
     const user = await prisma.user.findUnique({

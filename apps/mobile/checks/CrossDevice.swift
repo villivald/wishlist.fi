@@ -553,6 +553,95 @@ extension Sessions {
     signOut()
   }
 
+  func testDeletion() throws {
+    prepare()
+    let run = URL(string: "CHECK_URL")!.lastPathComponent
+    login("host" + String(run.prefix(8)))
+    func reveal(_ item: XCUIElement) {
+      wait(item, 18)
+      for _ in 0..<7 {
+        if item.isHittable { return }
+        if item.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+      }
+      XCTAssertTrue(item.isHittable, item.description)
+    }
+    func choose(_ id: String) {
+      let button = app.buttons[id].firstMatch
+      reveal(button)
+      button.tap()
+    }
+    tap("Account")
+    choose("account-help")
+    reveal(app.buttons["info-privacy"])
+    capture("Help and privacy")
+    reveal(app.buttons["facebook"])
+    tap("Back")
+    choose("account-deletion")
+    wait(app.buttons["reload-impact"].firstMatch,18)
+    reveal(app.buttons["keep-account"].firstMatch)
+    capture("Deletion review")
+    choose("keep-account")
+    checkpoint("kept")
+    choose("Language and appearance")
+    tap("Dark")
+    tap("Suomi")
+    tap("Takaisin")
+    choose("account-deletion")
+    wait(app.buttons["reload-impact"].firstMatch,18)
+    let keep = app.buttons["keep-account"].firstMatch
+    reveal(keep)
+    capture("Deletion in Finnish")
+    let normal = keep.frame.height
+    checkpoint("maximum")
+    func waitForSize(_ expanded: Bool) {
+      let deadline = Date(timeIntervalSinceNow: 10)
+      while Date() < deadline {
+        if keep.exists && (keep.frame.height > normal + 1) == expanded { return }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+      }
+      XCTFail("Text size did not update")
+    }
+    waitForSize(true)
+    reveal(keep)
+    capture("Deletion at maximum text")
+    checkpoint("restore")
+    waitForSize(false)
+    choose("keep-account")
+    choose("Kieli ja ulkoasu")
+    tap("English")
+    tap("System")
+    tap("Back")
+    choose("account-deletion")
+    wait(app.buttons["reload-impact"].firstMatch,18)
+    reveal(app.buttons["keep-account"].firstMatch)
+    checkpoint("changed")
+    func submit() {
+      let password = app.secureTextFields["delete-password"]
+      reveal(password)
+      password.tap()
+      enter("Fixture-only-password!", into: password)
+      let phrase = app.textFields["delete-text"]
+      reveal(phrase)
+      XCTAssertFalse(app.buttons["delete-permanently"].isEnabled)
+      phrase.tap()
+      enter("DELETE", into: phrase)
+      choose("delete-permanently")
+      let confirm = app.alerts.buttons["Permanently delete account"]
+      wait(confirm)
+      confirm.tap()
+    }
+    submit()
+    let stale = app.staticTexts["Your account changed. Refresh and review the summary again."].firstMatch
+    reveal(stale)
+    capture("Changed impact")
+    choose("reload-impact")
+    reveal(app.staticTexts.matching(NSPredicate(format:"label CONTAINS 'Spring flowers'")).firstMatch)
+    submit()
+    wait(app.staticTexts["Your account has been deleted."].firstMatch, 30)
+    XCTAssertFalse(app.buttons["account-deletion"].exists)
+    checkpoint("deleted")
+  }
+
   func testGroups() throws {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent

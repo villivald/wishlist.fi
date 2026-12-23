@@ -78,20 +78,26 @@ export function parseRecordLink(value: string, origin: string): Arrival | null {
 
 // Expo may deliver the launch URL before React mounts. Keep only the latest
 // validated IDs in memory. A later sign-in cannot replay a consumed link.
-let waiting: Arrival | undefined;
-let listener: ((link: Arrival) => void) | undefined;
-export function receiveLink(link: Arrival) {
+// A rejected Wishlist URL leaves only a signal, never its raw path or fragment.
+let waiting: Arrival | null | undefined;
+let listener: ((link: Arrival | null) => void) | undefined;
+export function receiveLink(link: Arrival | null) {
   if (listener) listener(link);
   else waiting = link;
 }
-export function listenForLinks(open: (link: Arrival) => void) {
-  listener = open;
-  if (waiting) {
+export function listenForLinks(
+  open: (link: Arrival) => void,
+  unavailable?: () => void,
+) {
+  const receive = (link: Arrival | null) =>
+    link ? open(link) : unavailable?.();
+  listener = receive;
+  if (waiting !== undefined) {
     const link = waiting;
     waiting = undefined;
-    open(link);
+    receive(link);
   }
   return () => {
-    if (listener === open) listener = undefined;
+    if (listener === receive) listener = undefined;
   };
 }

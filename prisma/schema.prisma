@@ -8,45 +8,52 @@ datasource db {
 }
 
 model User {
-  id                      String                   @id @default(cuid())
-  createdAt               DateTime                 @default(now())
-  username                String                   @unique @db.VarChar(40)
-  name                    String?                  @db.VarChar(80)
-  description             String?                  @db.VarChar(1000)
-  showPremiumBadge        Boolean                  @default(false)
-  email                   String                   @unique @db.VarChar(254)
-  emailVerified           Boolean                  @default(false)
-  locale                  String                   @default("en") @db.VarChar(2)
-  passwordHash            String?
-  identities              AuthIdentity[]
-  appleGrant              AppleGrant?
-  image                   Media?
-  mobileOperations        MobileOperation[]
-  submittedReports        ContentReport[]
-  blocks                  AccountBlock[]           @relation("BlockSender")
-  blockedBy               AccountBlock[]           @relation("BlockRecipient")
-  suspendedByReport       String?                  @unique
-  postingRulesVersion     Int?
-  postingRulesAcceptedAt  DateTime?
-  sessions                Session[]
-  passwordResetTokens     PasswordResetToken[]
-  emailVerificationTokens EmailVerificationToken[]
-  ownedLists              Wishlist[]               @relation("ListOwner")
-  authoredWishes          Wish[]                   @relation("WishAuthor")
-  memberships             Membership[]
-  reservationParticipants ReservationParticipant[] @relation("ReservationParticipant")
-  reservationInvitations  ReservationParticipant[] @relation("ReservationInviter")
-  reservations            Reservation[]
-  premiumGrants           PremiumGrant[]
-  promoRedemptions        PromoRedemption[]
-  sentInvitations         Invitation[]             @relation("InvitationSender")
-  receivedInvitations     Invitation[]             @relation("InvitationRecipient")
-  billingAccounts         BillingAccount[]
-  accountEmails           AccountEmail[]
-  favoriteLists           FavoriteList[]
-  favoriteWishes          FavoriteWish[]
-  favoritePeople          FavoritePerson[]         @relation("FavoriteOwner")
-  favoritedBy             FavoritePerson[]         @relation("FavoritePerson")
+  guestLinkLabelAuthorRecords      GuestLink[]              @relation("GuestLinkLabelAuthor")
+  mediaUploaderRecords             Media[]                  @relation("MediaUploader")
+  wishUrlAuthorRecords             Wish[]                   @relation("WishUrlAuthor")
+  wishDescriptionAuthorRecords     Wish[]                   @relation("WishDescriptionAuthor")
+  wishTitleAuthorRecords           Wish[]                   @relation("WishTitleAuthor")
+  wishlistDescriptionAuthorRecords Wishlist[]               @relation("WishlistDescriptionAuthor")
+  wishlistTitleAuthorRecords       Wishlist[]               @relation("WishlistTitleAuthor")
+  id                               String                   @id @default(cuid())
+  createdAt                        DateTime                 @default(now())
+  username                         String                   @unique @db.VarChar(40)
+  name                             String?                  @db.VarChar(80)
+  description                      String?                  @db.VarChar(1000)
+  showPremiumBadge                 Boolean                  @default(false)
+  email                            String                   @unique @db.VarChar(254)
+  emailVerified                    Boolean                  @default(false)
+  locale                           String                   @default("en") @db.VarChar(2)
+  passwordHash                     String?
+  identities                       AuthIdentity[]
+  appleGrant                       AppleGrant?
+  image                            Media?
+  mobileOperations                 MobileOperation[]
+  submittedReports                 ContentReport[]
+  blocks                           AccountBlock[]           @relation("BlockSender")
+  blockedBy                        AccountBlock[]           @relation("BlockRecipient")
+  suspendedByReport                String?                  @unique
+  postingRulesVersion              Int?
+  postingRulesAcceptedAt           DateTime?
+  sessions                         Session[]
+  passwordResetTokens              PasswordResetToken[]
+  emailVerificationTokens          EmailVerificationToken[]
+  ownedLists                       Wishlist[]               @relation("ListOwner")
+  authoredWishes                   Wish[]                   @relation("WishAuthor")
+  memberships                      Membership[]
+  reservationParticipants          ReservationParticipant[] @relation("ReservationParticipant")
+  reservationInvitations           ReservationParticipant[] @relation("ReservationInviter")
+  reservations                     Reservation[]
+  premiumGrants                    PremiumGrant[]
+  promoRedemptions                 PromoRedemption[]
+  sentInvitations                  Invitation[]             @relation("InvitationSender")
+  receivedInvitations              Invitation[]             @relation("InvitationRecipient")
+  billingAccounts                  BillingAccount[]
+  accountEmails                    AccountEmail[]
+  favoriteLists                    FavoriteList[]
+  favoriteWishes                   FavoriteWish[]
+  favoritePeople                   FavoritePerson[]         @relation("FavoriteOwner")
+  favoritedBy                      FavoritePerson[]         @relation("FavoritePerson")
 }
 
 // Private operator queue. Keep a reference rather than copying the reported content.
@@ -228,6 +235,10 @@ model AuthRateLimit {
 }
 
 model Wishlist {
+  descriptionAuthorId String?
+  descriptionAuthor   User?          @relation("WishlistDescriptionAuthor", fields: [descriptionAuthorId], references: [id], onDelete: SetNull)
+  titleAuthorId       String?
+  titleAuthor         User?          @relation("WishlistTitleAuthor", fields: [titleAuthorId], references: [id], onDelete: SetNull)
   id                  String         @id @default(cuid())
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
@@ -247,6 +258,8 @@ model Wishlist {
   guestLinks          GuestLink[]
   favorites           FavoriteList[]
 
+  @@index([descriptionAuthorId])
+  @@index([titleAuthorId])
   @@index([ownerId, archivedAt, createdAt])
   @@index([visibility, publication, archivedAt, createdAt])
 }
@@ -265,15 +278,18 @@ model Membership {
 }
 
 model GuestLink {
-  id         String    @id @default(cuid())
-  createdAt  DateTime  @default(now())
-  label      String    @db.VarChar(80)
-  tokenHash  String    @unique @db.VarChar(64)
-  expiresAt  DateTime
-  revokedAt  DateTime?
-  wishlistId String
-  wishlist   Wishlist  @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  labelAuthorId String?
+  labelAuthor   User?     @relation("GuestLinkLabelAuthor", fields: [labelAuthorId], references: [id], onDelete: SetNull)
+  id            String    @id @default(cuid())
+  createdAt     DateTime  @default(now())
+  label         String    @db.VarChar(80)
+  tokenHash     String    @unique @db.VarChar(64)
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  wishlistId    String
+  wishlist      Wishlist  @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
 
+  @@index([labelAuthorId])
   @@index([wishlistId, createdAt])
 }
 
@@ -310,25 +326,34 @@ model Invitation {
 }
 
 model Wish {
-  id           String         @id @default(cuid())
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  title        String         @db.VarChar(200)
-  description  String?        @db.VarChar(4000)
-  externalUrl  String?        @db.VarChar(2048)
-  priceMinor   Int?
-  currency     Currency?
-  priority     Int?           @db.SmallInt
-  hidden       Boolean        @default(false)
-  fulfilledAt  DateTime?
-  wishlistId   String
-  authorId     String?
-  wishlist     Wishlist       @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
-  author       User?          @relation("WishAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  reservations Reservation[]
-  image        Media?
-  favorites    FavoriteWish[]
+  urlAuthorId         String?
+  urlAuthor           User?          @relation("WishUrlAuthor", fields: [urlAuthorId], references: [id], onDelete: SetNull)
+  descriptionAuthorId String?
+  descriptionAuthor   User?          @relation("WishDescriptionAuthor", fields: [descriptionAuthorId], references: [id], onDelete: SetNull)
+  titleAuthorId       String?
+  titleAuthor         User?          @relation("WishTitleAuthor", fields: [titleAuthorId], references: [id], onDelete: SetNull)
+  id                  String         @id @default(cuid())
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  title               String         @db.VarChar(200)
+  description         String?        @db.VarChar(4000)
+  externalUrl         String?        @db.VarChar(2048)
+  priceMinor          Int?
+  currency            Currency?
+  priority            Int?           @db.SmallInt
+  hidden              Boolean        @default(false)
+  fulfilledAt         DateTime?
+  wishlistId          String
+  authorId            String?
+  wishlist            Wishlist       @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  author              User?          @relation("WishAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  reservations        Reservation[]
+  image               Media?
+  favorites           FavoriteWish[]
 
+  @@index([urlAuthorId])
+  @@index([descriptionAuthorId])
+  @@index([titleAuthorId])
   @@index([wishlistId, hidden, fulfilledAt, createdAt])
   @@index([authorId])
 }
@@ -448,6 +473,8 @@ model RestrictedImage {
 }
 
 model Media {
+  uploaderId     String?
+  uploader       User?         @relation("MediaUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
   uploadHash     String?       @db.Char(64)
   storedHash     String?       @db.Char(64)
   id             String        @id @default(cuid())
@@ -469,6 +496,7 @@ model Media {
   wish           Wish?         @relation(fields: [wishId], references: [id], onDelete: SetNull)
   user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@index([uploaderId])
   @@index([cleanupAfter])
 }
 

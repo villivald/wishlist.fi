@@ -264,12 +264,12 @@ const information = (
         </p>
         <p>
           {t(
-            "Account deletion removes sign-in access and your profile. Shared lists may transfer to another admin or be archived; wishes you added can remain without your name. Payment records needed to resolve payments can remain without a linked profile.",
+            "Account deletion removes your profile, personal lists and wishes you created on any list. Your identifiable uploads and text edits are removed, including from shared lists. A shared list can pass to another admin. Without a successor, remaining shared content is archived and inaccessible.",
           )}
         </p>
         <p>
           {t(
-            "Account data is kept while your account exists. Shared content and reservation history can remain with a list after an account is deleted. The app does not automatically purge archived lists or all historical records after a fixed period.",
+            "Removed image files are queued for deletion. Older content with unknown authorship, other people’s contributions and related reservation history can remain. Archives have no fixed deletion date. Payment records may remain separately to resolve payments.",
           )}
         </p>
         <h2>{t("Why we process data")}</h2>

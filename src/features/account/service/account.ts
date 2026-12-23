@@ -20,6 +20,11 @@ import { lockWishlist } from "@/features/wishlist/service/lock";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/utils/crypto";
+import {
+  affectedContent,
+  eraseContent,
+  planContentDeletion,
+} from "./deletion-content";
 import { deleteAccountSchema, profileSchema } from "./schemas";
 
 const currentAccount = async (
@@ -37,6 +42,10 @@ const currentAccount = async (
       id: true,
       email: true,
       passwordHash: true,
+      identities: {
+        where: { pendingVerification: false },
+        select: { provider: true, subject: true },
+      },
       sessions: {
         where: { id: sessionId },
         select: { googleReauthenticatedAt: true },
@@ -166,29 +175,13 @@ export const updateProfile = async (
   }
 };
 
-const deletionImpact = async (tx: Prisma.TransactionClient, userId: string) => {
-  const lists = await tx.wishlist.findMany({
-    where: { ownerId: userId, archivedAt: null },
-    orderBy: { id: "asc" },
-    select: {
-      id: true,
-      title: true,
-      memberships: {
-        where: {
-          userId: { not: userId },
-          role: "ADMIN",
-          user: { emailVerified: true },
-        },
-        orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
-        take: 1,
-        select: { userId: true, user: { select: { username: true } } },
-      },
-    },
-  });
-  const outcomes = lists.map(({ memberships, ...list }) => ({
-    ...list,
-    successor: memberships[0] ?? null,
-  }));
+const deletionImpact = async (
+  tx: Prisma.TransactionClient,
+  userId: string,
+  mobileSessionId?: string,
+) => {
+  const content = await planContentDeletion(tx, userId);
+  const outcomes = content.plans.filter((plan) => plan.active);
   const reservations = await tx.reservation.findMany({
     where: { userId, endedAt: null },
     select: {
@@ -223,13 +216,25 @@ const deletionImpact = async (tx: Prisma.TransactionClient, userId: string) => {
     select: {
       subscriptions: {
         where: { status: { not: "canceled" } },
+        orderBy: { id: "asc" },
+        select: { id: true, status: true, cancelAt: true, interval: true },
+      },
+      checkouts: {
+        where: { closedAt: null },
+        orderBy: { id: "asc" },
         select: { id: true },
       },
-      checkouts: { where: { closedAt: null }, select: { id: true } },
     },
   });
 
+  const grants = await tx.premiumGrant.findMany({
+    where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+    select: { id: true, startsAt: true, expiresAt: true },
+    orderBy: { id: "asc" },
+  });
   return {
+    groupCount: groupMemberships.filter((p) => p.status === "ACCEPTED").length,
+    organizedCount: reservations.filter((r) => r.groupEnabled).length,
     subscriptionCount: billing.reduce(
       (sum, account) => sum + account.subscriptions.length,
       0,
@@ -239,40 +244,59 @@ const deletionImpact = async (tx: Prisma.TransactionClient, userId: string) => {
       0,
     ),
     outcomes,
+    content,
     reservationCount: reservations.length,
     membershipCount: memberships.length,
     impactToken: hashToken(
       JSON.stringify({
         userId,
-        outcomes,
+        content: content.lists,
         reservations,
         groupMemberships,
         memberships,
         billing,
+        grants,
+        mobileSessionId,
       }),
     ),
   };
 };
 
-export const readDeletionImpact = async (userId: string) => {
-  const impact = await prisma.$transaction((tx) => deletionImpact(tx, userId), {
-    isolationLevel: "RepeatableRead",
-  });
+export const readDeletionImpact = async (
+  userId: string,
+  mobileSessionId?: string,
+) => {
+  const impact = await prisma.$transaction(
+    (tx) => deletionImpact(tx, userId, mobileSessionId),
+    {
+      isolationLevel: "RepeatableRead",
+    },
+  );
 
   return {
     impactToken: impact.impactToken,
+    groupCount: impact.groupCount,
+    organizedCount: impact.organizedCount,
     subscriptionCount: impact.subscriptionCount,
     checkoutCount: impact.checkoutCount,
     reservationCount: impact.reservationCount,
     membershipCount: impact.membershipCount,
     transferCount: impact.outcomes.filter((list) => list.successor).length,
-    archiveCount: impact.outcomes.filter((list) => !list.successor).length,
+    archiveCount: impact.outcomes.filter((list) => list.action === "archive")
+      .length,
+    deleteCount: impact.outcomes.filter((list) => list.action === "delete")
+      .length,
+    wishCount: impact.content.wishIds.length,
+    imageCount: impact.content.imageIds.length,
     listCount: impact.outcomes.length,
-    lists: impact.outcomes.slice(0, 20).map(({ id, title, successor }) => ({
-      id,
-      title,
-      successor: successor?.user.username ?? null,
-    })),
+    lists: impact.outcomes
+      .slice(0, 20)
+      .map(({ id, title, successor, action }) => ({
+        action,
+        id,
+        title,
+        successor: successor?.user.username ?? null,
+      })),
   };
 };
 
@@ -280,6 +304,9 @@ export const deleteAccount = async (
   userId: string,
   sessionId: string,
   input: unknown,
+  mobile?: {
+    apple?: { subject: string; encryptedGrant: string; expiresAt: Date };
+  },
 ) => {
   const data = deleteAccountSchema.parse(input);
   await consumeRateLimit("account-delete", userId, 5, 15 * 60 * 1000);
@@ -291,10 +318,24 @@ export const deleteAccount = async (
   ) {
     throw new AuthError("Incorrect current password");
   }
-  const checkGoogleConfirmation = (account: typeof user) => {
+  const checkIdentity = (account: typeof user) => {
+    if (mobile?.apple) {
+      if (
+        account.passwordHash ||
+        mobile.apple.expiresAt <= new Date() ||
+        !account.identities.some(
+          (i) => i.provider === "apple" && i.subject === mobile.apple?.subject,
+        )
+      )
+        throw new AuthError(
+          "Confirm with Apple again before deleting your account.",
+        );
+      return;
+    }
     if (
       !account.passwordHash &&
-      (!account.sessions[0]?.googleReauthenticatedAt ||
+      (!account.identities.some((i) => i.provider === "google") ||
+        !account.sessions[0]?.googleReauthenticatedAt ||
         account.sessions[0].googleReauthenticatedAt.getTime() <
           Date.now() - GOOGLE_REAUTH_MS)
     )
@@ -302,7 +343,7 @@ export const deleteAccount = async (
         "Confirm with Google again before deleting your account.",
       );
   };
-  checkGoogleConfirmation(user);
+  checkIdentity(user);
 
   const { billingIds, appleGrant } = await prisma.$transaction(
     async (tx) => {
@@ -315,30 +356,22 @@ export const deleteAccount = async (
       if (current.passwordHash !== user.passwordHash) {
         throw new AuthError("Your password changed. Please sign in again.");
       }
-      checkGoogleConfirmation(current);
+      checkIdentity(current);
 
       // Lock every parent affected by cascades, in one consistent order.
       const affected = await tx.wishlist.findMany({
         where: {
           OR: [
-            { ownerId: userId },
+            affectedContent(userId),
             { memberships: { some: { userId } } },
             {
               wishes: {
                 some: {
-                  OR: [
-                    { authorId: userId },
-                    {
-                      reservations: {
-                        some: {
-                          OR: [
-                            { userId },
-                            { participants: { some: { userId } } },
-                          ],
-                        },
-                      },
+                  reservations: {
+                    some: {
+                      OR: [{ userId }, { participants: { some: { userId } } }],
                     },
-                  ],
+                  },
                 },
               },
             },
@@ -351,43 +384,35 @@ export const deleteAccount = async (
         await lockWishlist(tx, list.id);
       }
 
-      const impact = await deletionImpact(tx, userId);
+      const impact = await deletionImpact(
+        tx,
+        userId,
+        mobile ? sessionId : undefined,
+      );
       if (impact.impactToken !== data.impactToken) {
         throw new AuthError(
           "Your lists or reservations changed. Refresh this page and review the updated summary before deleting.",
         );
       }
 
-      for (const list of impact.outcomes) {
-        await tx.wishlist.update({
-          where: { id: list.id },
-          data: list.successor
-            ? { ownerId: list.successor.userId }
-            : { ownerId: null, archivedAt: new Date() },
-        });
-      }
-
-      // Previously archived content must not appear in the review page. Detach
-      // any retained ownership without changing its original archive date.
-      await tx.wishlist.updateMany({
-        where: { ownerId: userId, archivedAt: { not: null } },
-        data: { ownerId: null },
-      });
-
-      // Only the personal avatar is deleted. List/wish images belong to retained
-      // content; archived images remain inaccessible under the media access policy.
-      await tx.media.updateMany({
-        where: { userId },
-        data: { userId: null, cleanupAfter: new Date() },
-      });
-      // Cascades revoke all sessions/tokens/memberships/reservations, while wishes
-      // retain their content with a null author. Archiving ends all other reservations.
+      await eraseContent(tx, userId, impact.content);
       await tx.invitation.deleteMany({ where: { email: current.email } });
       const billing = await tx.billingAccount.findMany({
         where: { userId },
         select: { id: true },
       });
       await detachBilling(tx, userId);
+      if (mobile?.apple) {
+        const grant = {
+          ciphertext: mobile.apple.encryptedGrant,
+          keyVersion: 1,
+        };
+        await tx.appleGrant.upsert({
+          where: { userId },
+          create: { userId, ...grant },
+          update: grant,
+        });
+      }
       const { appleGrant } = await tx.user.delete({
         where: { id: userId },
         select: { appleGrant: { select: { id: true } } },

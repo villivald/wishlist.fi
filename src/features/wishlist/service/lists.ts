@@ -221,6 +221,8 @@ export async function createWishlistInTransaction(
       ...data,
       description: data.description || null,
       ownerId: user.id,
+      titleAuthorId: user.id,
+      descriptionAuthorId: data.description ? user.id : null,
       publication,
       visibility,
       memberships: { create: { userId: user.id, role: "ADMIN" } },
@@ -270,7 +272,13 @@ export async function updateWishlistInTransaction(
   await checkPosting(tx, userId, data);
   const current = await tx.wishlist.findUniqueOrThrow({
     where: { id },
-    select: { theme: true, ownerId: true, image: { select: imageFields } },
+    select: {
+      title: true,
+      description: true,
+      theme: true,
+      ownerId: true,
+      image: { select: imageFields },
+    },
   });
   if (current.image) await checkImages(tx, [current.image]);
   if (data.theme && data.theme !== current.theme && data.theme !== "classic") {
@@ -278,7 +286,14 @@ export async function updateWishlistInTransaction(
   }
   await tx.wishlist.update({
     where: { id },
-    data: { ...data, description: data.description || null },
+    data: {
+      ...data,
+      description: data.description || null,
+      ...(data.title !== current.title && { titleAuthorId: userId }),
+      ...((data.description || null) !== current.description && {
+        descriptionAuthorId: data.description ? userId : null,
+      }),
+    },
   });
 }
 

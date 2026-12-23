@@ -135,6 +135,17 @@ describe.each([
         api.appleOptions(signal, token),
         api.googleOptions(signal),
         api.profile(token, signal),
+        api.deletionReview(token, signal),
+        api.deletionApple("fi", token, signal),
+        api.deleteAccount(
+          {
+            method: "google",
+            confirmation: "DELETE",
+            impactToken: "a".repeat(64),
+          },
+          token,
+          signal,
+        ),
         api.saveEmailLanguage("fi", token, signal),
         api.blocks(undefined, token, signal),
         api.listSettings(wish.listId, token, signal),

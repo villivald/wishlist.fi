@@ -26,6 +26,7 @@ const run = randomUUID();
 const member = `list${run.slice(0, 8)}`;
 const owner = `host${run.slice(0, 8)}`;
 const groups = process.argv.includes("--groups");
+const deletion = process.argv.includes("--deletion");
 const title = "Spring";
 const token = generateRandomToken();
 const membership = { userId: member, wishlistId: run };
@@ -51,6 +52,7 @@ try {
       id: run,
       ownerId: owner,
       title,
+      ...(deletion && { titleAuthorId: member, descriptionAuthorId: owner }),
       description: "Tea",
       visibility: "PRIVATE",
       publication: "PUBLISHED",
@@ -64,7 +66,7 @@ try {
         create: [
           {
             id: run,
-            authorId: owner,
+            authorId: deletion ? member : owner,
             title: "A picnic",
             reservations: { create: { id: run, userId: member } },
           },
@@ -116,7 +118,111 @@ try {
       },
     });
   }
-  if (groups) {
+  if (deletion) {
+    await db.wishlist.create({
+      data: {
+        id: `personal${run}`,
+        ownerId: owner,
+        title: "Winter",
+        visibility: "PRIVATE",
+        memberships: { create: { userId: owner, role: "ADMIN" } },
+      },
+    });
+    for (const locale of ["en", "fi"]) {
+      await page.setViewportSize({
+        width: locale === "en" ? 1280 : 320,
+        height: 900,
+      });
+      await page.goto(`${origin}/${locale}/account/delete`);
+      const main = page.getByRole("main");
+      await expect(main).toContainText(
+        locale === "en" ? "Deleted permanently" : "Poistetaan pysyvästi",
+      );
+      await expect(main).toContainText(`e2e-${member}`);
+      const wishes = main.locator("dl > div").filter({
+        hasText:
+          locale === "en"
+            ? "Wishes deleted across all lists"
+            : "Kaikilta listoilta poistettavat toiveet",
+      });
+      await expect(wishes.locator("dd")).toHaveText("1");
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      );
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const size = simulatorTextSize();
+    const original = size();
+    assert.equal(original, "large");
+    try {
+      await simulatorCheck(
+        run,
+        {
+          async kept() {
+            assert.ok(await db.user.findUnique({ where: { id: owner } }));
+            await review(title, "Tea");
+          },
+          async maximum() {
+            size("accessibility-extra-extra-extra-large");
+          },
+          async restore() {
+            size(original);
+          },
+          async changed() {
+            await db.wishlist.update({
+              where: { id: run },
+              data: { title: "Spring flowers" },
+            });
+          },
+          async deleted() {
+            assert.equal(
+              await db.user.findUnique({ where: { id: owner } }),
+              null,
+            );
+            assert.equal(
+              (await db.wishlist.findUniqueOrThrow({ where: { id: run } }))
+                .ownerId,
+              member,
+            );
+            assert.equal(
+              await db.wishlist.findUnique({ where: { id: `personal${run}` } }),
+              null,
+            );
+            assert.equal(
+              await db.wish.count({ where: { wishlistId: run } }),
+              1,
+            );
+            assert.equal(
+              await db.reservation.count({ where: { id: run, endedAt: null } }),
+              1,
+            );
+            await page.goto(`${origin}/en/lists/${run}/edit`);
+            await expect(page).toHaveURL(/sign-in/);
+            const replacement = generateRandomToken();
+            await createSession(replacement, member, db);
+            await context.addCookies([
+              {
+                url: origin,
+                name: "session",
+                value: replacement,
+                httpOnly: true,
+                secure: true,
+              },
+            ]);
+            await review("Spring flowers", "");
+          },
+        },
+        "deletion",
+      );
+    } finally {
+      size(original);
+    }
+    console.log(
+      "Passed keep, changed impact, deletion, web sign-out, transfer and personal content removal checks.",
+    );
+  } else if (groups) {
     await db.reservation.update({
       where: { id: run },
       data: {
@@ -768,6 +874,10 @@ try {
     }
   }
   if (created) {
+    if (deletion)
+      await db.wishlist.deleteMany({
+        where: { id: { in: [run, `personal${run}`] } },
+      });
     await db.wishlist.deleteMany({ where: { id: "d" + run, ownerId: member } });
     await db.wishlist.deleteMany({
       where: { id: { in: [run, "h" + run] }, ownerId: owner },

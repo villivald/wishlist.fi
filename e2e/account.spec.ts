@@ -30,6 +30,7 @@ const seedList = async (successor = false) => {
       data: {
         id: "e2e-account-list",
         title: "Shared birthday gifts",
+        titleAuthorId: successor ? "e2e-member" : "e2e-owner",
         ownerId: "e2e-owner",
         publication: "PUBLISHED",
         reservationsEnabled: true,
@@ -45,7 +46,7 @@ const seedList = async (successor = false) => {
           create: {
             id: "e2e-account-wish",
             title: "A garden book",
-            authorId: "e2e-owner",
+            authorId: successor ? "e2e-member" : "e2e-owner",
           },
         },
       },
@@ -239,9 +240,7 @@ test("register, create a visible list, reserve, cancel, fulfill and delete witho
     await page
       .getByRole("link", { name: "Delete account", exact: true })
       .click();
-    await expect(page.getByRole("main")).toContainText(
-      "Archive; no one can access it",
-    );
+    await expect(page.getByRole("main")).toContainText("Deleted permanently");
     await confirmDeletion(page, "wrong-password");
     await expect(page.getByRole("main").getByRole("alert")).toHaveText(
       "Incorrect current password",
@@ -270,7 +269,7 @@ test("register, create a visible list, reserve, cancel, fulfill and delete witho
       ).toBeNull();
       expect(
         await prisma.wishlist.findUnique({ where: { id: listId } }),
-      ).toMatchObject({ ownerId: null, archivedAt: expect.any(Date) });
+      ).toBeNull();
     } finally {
       await prisma.$disconnect();
     }

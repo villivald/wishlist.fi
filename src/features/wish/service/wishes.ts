@@ -290,7 +290,14 @@ export async function createWishInTransaction(
 
   await checkPosting(tx, userId, data);
   const wish = await tx.wish.create({
-    data: { ...data, wishlistId: listId, authorId: userId },
+    data: {
+      ...data,
+      wishlistId: listId,
+      authorId: userId,
+      titleAuthorId: userId,
+      descriptionAuthorId: data.description ? userId : null,
+      urlAuthorId: data.externalUrl ? userId : null,
+    },
     select: { id: true },
   });
   if (imageId) {
@@ -315,7 +322,14 @@ const lockManagedWish = async (
 
   const wish = await tx.wish.findFirst({
     where: { id: wishId, wishlistId: listId },
-    select: { id: true, fulfilledAt: true, image: { select: imageFields } },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      externalUrl: true,
+      fulfilledAt: true,
+      image: { select: imageFields },
+    },
   });
 
   if (!wish) {
@@ -361,7 +375,19 @@ export const updateWish = async (
       });
     }
 
-    await tx.wish.update({ where: { id: wishId }, data });
+    await tx.wish.update({
+      where: { id: wishId },
+      data: {
+        ...data,
+        ...(current.title !== data.title && { titleAuthorId: userId }),
+        ...(current.description !== data.description && {
+          descriptionAuthorId: data.description ? userId : null,
+        }),
+        ...(current.externalUrl !== data.externalUrl && {
+          urlAuthorId: data.externalUrl ? userId : null,
+        }),
+      },
+    });
     if (imageId) await attachStagedImage(tx, userId, target, imageId);
     else if (image === null) await detachImage(tx, userId, target);
   });

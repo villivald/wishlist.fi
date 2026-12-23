@@ -34,6 +34,7 @@ export const createGuestLink = async (
     const link = await tx.guestLink.create({
       data: {
         label: data.label,
+        labelAuthorId: userId,
         tokenHash: hashToken(token),
         wishlistId: listId,
         expiresAt: new Date(Date.now() + data.days * 86400000),

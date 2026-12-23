@@ -1,4 +1,10 @@
 import {
+  deletionReview,
+  deletionRequest,
+  appleDeletionStart,
+  type DeletionRequest,
+} from "@/mobile-api/v1/deletion-contracts";
+import {
   cardRequest,
   guestRead,
   guestPage,
@@ -110,6 +116,8 @@ export type Failure =
   | "local_only"
   | "sent"
   | "password_changed"
+  | "account_deleted"
+  | "deletion_uncertain"
   | "password_uncertain"
   | "provider_uncertain"
   | "password-setup"
@@ -587,6 +595,35 @@ export function createApi(
         source,
         size,
       );
+    },
+    async deletionReview(token: string, signal: AbortSignal) {
+      const response = await get(token, signal)("account/deletion");
+      return deletionReview.parse(await response.json());
+    },
+    async deletionApple(locale: Locale, token: string, signal: AbortSignal) {
+      const response = await send(
+        "account/deletion/apple",
+        "POST",
+        signal,
+        token,
+        appleDeletionStart.parse({ locale }),
+      );
+      if (response.status !== 201) throw new RequestError("apple_failed");
+      return appleStartResponse.parse(await response.json());
+    },
+    async deleteAccount(
+      input: DeletionRequest,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        "account/deletion",
+        "POST",
+        signal,
+        token,
+        deletionRequest.parse(input),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
     },
     async groupInbox(page: number, token: string, signal: AbortSignal) {
       const response = await get(token, signal)(`groups?page=${page}`);

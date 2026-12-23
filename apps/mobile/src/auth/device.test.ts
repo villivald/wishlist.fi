@@ -61,6 +61,9 @@ function setup() {
     blocks: vi.fn(),
     changeBlock: vi.fn(),
     links: vi.fn(),
+    deletionReview: vi.fn(),
+    deletionApple: vi.fn(),
+    deleteAccount: vi.fn(),
     groupInbox: vi.fn(),
     group: vi.fn(),
     groupPeople: vi.fn(),
@@ -732,6 +735,58 @@ describe("Google sign-in on iPhone", () => {
   });
 });
 
+describe("account deletion", () => {
+  const input = {
+    method: "password",
+    password: "current",
+    confirmation: "DELETE",
+    impactToken: "a".repeat(64),
+  } as const;
+  it("clears the credential and drops all private session state on confirmation", async () => {
+    const { api, device, current, store } = setup();
+    await device.restore();
+    await Promise.all([
+      device.deleteAccount(input),
+      device.deleteAccount(input),
+    ]);
+    expect(api.deleteAccount).toHaveBeenCalledOnce();
+    expect(store.clear).toHaveBeenCalledOnce();
+    expect(current()).toEqual({
+      status: "signedOut",
+      notice: "account_deleted",
+    });
+    await expect(
+      device.deletionReview(new AbortController().signal),
+    ).rejects.toMatchObject({ code: "session_required" });
+    expect(api.deletionReview).not.toHaveBeenCalled();
+  });
+  it("hides private data after an interrupted deletion without replaying it", async () => {
+    const { api, device, current } = setup();
+    await device.restore();
+    api.deleteAccount.mockRejectedValueOnce(new RequestError("connection"));
+    await device.deleteAccount(input);
+    expect(current()).toEqual({
+      status: "locked",
+      notice: "deletion_uncertain",
+    });
+    await device.deleteAccount(input);
+    api.read.mockRejectedValueOnce(new RequestError("session_required"));
+    await device.restore();
+    expect(current().status).toBe("signedOut");
+    expect(api.deleteAccount).toHaveBeenCalledOnce();
+  });
+  it("leaves the account signed in after a stale review", async () => {
+    const { api, device, current, store } = setup();
+    await device.restore();
+    api.deleteAccount.mockRejectedValueOnce(new RequestError("stale_version"));
+    await device.deleteAccount(input);
+    expect(current()).toMatchObject({
+      status: "signedIn",
+      notice: "stale_version",
+    });
+    expect(store.clear).not.toHaveBeenCalled();
+  });
+});
 describe("group reservation sessions", () => {
   it("discards a late roster and prevents further reads after sign-out", async () => {
     const { device, api } = setup();

@@ -1,3 +1,5 @@
+import { AccountDeletion } from "./deletion";
+import { Help } from "./help";
 import { fetch as expoFetch } from "expo/fetch";
 import { Image } from "expo-image";
 import { useLocales } from "expo-localization";
@@ -133,8 +135,20 @@ function ConnectedScreens({
   const [arrival, setArrival] = useState<Arrival>();
   const [entry, setEntry] = useState<Entry>();
   useEffect(
-    () => (ownerMode ? undefined : listenForLinks(setArrival)),
-    [ownerMode],
+    () =>
+      ownerMode
+        ? undefined
+        : listenForLinks(setArrival, () => {
+            Alert.alert(
+              locale === "fi"
+                ? "Linkkiä ei voitu avata"
+                : "Couldn’t open this link",
+              locale === "fi"
+                ? "Tarkista linkki tai avaa se selaimessa."
+                : "Check the link or open it in your browser.",
+            );
+          }),
+    [ownerMode, locale],
   );
   const [controller] = useState(() =>
     deviceSession(api, credentials(origin), (next) => {
@@ -152,6 +166,10 @@ function ConnectedScreens({
         next.status === "signedOut" &&
         (next.notice === "session_required" || next.notice === "local_only")
       ) {
+        setEntry({ mode: "sessions" });
+      }
+      if (next.status === "signedOut" && next.notice === "account_deleted") {
+        setArrival(undefined);
         setEntry({ mode: "sessions" });
       }
       if (next.status !== "checking") setWorkspaceUser(next.session?.user);
@@ -397,6 +415,7 @@ function AccountScreen({
   const c = palettes[theme];
   const t = createText(locale);
   const tr = (en: string, fi: string) => (locale === "fi" ? fi : en);
+  const [help, showHelp] = useState(false);
   const [mode, setMode] = useState<Form>(initialMode ?? "sessions");
   const { initial, clearSecrets, update, read } = useFormDraft();
   const [inputs] = useState(
@@ -430,6 +449,13 @@ function AccountScreen({
     switch (code) {
       case undefined:
         return "";
+      case "account_deleted":
+        return t("Your account has been deleted.");
+      case "deletion_uncertain":
+        return tr(
+          "We couldn’t confirm deletion. Check your sign-in before trying again.",
+          "Poistoa ei voitu vahvistaa. Tarkista kirjautumisesi ennen uutta yritystä.",
+        );
       case "apple_canceled":
         if (session)
           return tr(
@@ -688,6 +714,7 @@ function AccountScreen({
         styles.body,
         {
           color:
+            state.notice === "account_deleted" ||
             state.notice === "sent" ||
             state.notice === "recovery" ||
             state.notice === "password-setup"
@@ -826,7 +853,8 @@ function AccountScreen({
             <>
               {feedback}
               {button(
-                state.notice === "password_uncertain" ||
+                state.notice === "deletion_uncertain" ||
+                  state.notice === "password_uncertain" ||
                   state.notice === "provider_uncertain"
                   ? tr("Check sign-in", "Tarkista kirjautuminen")
                   : t("Try again"),
@@ -839,13 +867,17 @@ function AccountScreen({
             <>
               {back ? (
                 <Label kind="heading">
-                  {section === "blocks"
-                    ? t("Blocked accounts")
-                    : section === "preferences"
-                      ? preferenceTitle
-                      : section === "profile"
-                        ? t("Profile and settings")
-                        : t("Account")}
+                  {section === "help"
+                    ? t("Help and information")
+                    : section === "deletion"
+                      ? t("Delete your account")
+                      : section === "blocks"
+                        ? t("Blocked accounts")
+                        : section === "preferences"
+                          ? preferenceTitle
+                          : section === "profile"
+                            ? t("Profile and settings")
+                            : t("Account")}
                 </Label>
               ) : (
                 <Text
@@ -875,19 +907,14 @@ function AccountScreen({
                   )}
                 </>
               )}
-              {session &&
-                settings &&
-                section !== "preferences" &&
-                section !== "blocks" && (
-                  <ProfilePanel
-                    card={settings.card}
-                    username={session.user.username}
-                    busy={!!busy}
-                    editProfile={
-                      section === "profile" ? editProfile : undefined
-                    }
-                  />
-                )}
+              {session && settings && (!section || section === "profile") && (
+                <ProfilePanel
+                  card={settings.card}
+                  username={session.user.username}
+                  busy={!!busy}
+                  editProfile={section === "profile" ? editProfile : undefined}
+                />
+              )}
               {session && nav && !section && (
                 <>
                   {!ownerMode && (
@@ -916,12 +943,46 @@ function AccountScreen({
                       onPress={() => nav.settings("blocks")}
                     />
                   )}
+                  {!ownerMode && session.user.emailVerified && (
+                    <>
+                      <Button
+                        kind="row"
+                        icon="questionmark.circle"
+                        label={t("Help and information")}
+                        testID="account-help"
+                        disabled={busy}
+                        onPress={() => nav.settings("help")}
+                      />
+                      <Button
+                        kind="row"
+                        icon="trash"
+                        label={t("Delete account")}
+                        testID="account-deletion"
+                        disabled={busy}
+                        onPress={() => {
+                          controller.resetNotice();
+                          nav.settings("deletion");
+                        }}
+                      />
+                    </>
+                  )}
                 </>
               )}
               {!ownerMode &&
                 session?.user.emailVerified &&
                 section === "blocks" && (
                   <BlockedAccounts controller={controller} />
+                )}
+              {section === "help" && !ownerMode && <Help />}
+              {section === "deletion" &&
+                !ownerMode &&
+                session?.user.emailVerified &&
+                back && (
+                  <AccountDeletion
+                    controller={controller}
+                    state={state}
+                    back={back}
+                  />
                 )}
               {section === "preferences" && (
                 <>
@@ -1167,6 +1228,22 @@ function AccountScreen({
                   false,
                   busy,
                 )}
+              {!ownerMode && !session && !section && !challenge && (
+                <>
+                  <Button
+                    testID="public-help"
+                    label={
+                      help
+                        ? tr("Close help", "Sulje ohjeet")
+                        : t("Help and information")
+                    }
+                    kind="plain"
+                    disabled={busy}
+                    onPress={() => showHelp(!help)}
+                  />
+                  {help && <Help />}
+                </>
+              )}
               {session && !section && logout}
               {back && !ownerMode && !section && (
                 <Label kind="note">
