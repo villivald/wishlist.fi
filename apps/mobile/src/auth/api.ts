@@ -71,6 +71,16 @@ import {
 } from "../records/load";
 import type { z } from "zod";
 import {
+  groupInbox,
+  groupStart,
+  groupAction,
+  groupQuery,
+  groupDetails,
+  groupMatches,
+  type GroupStart,
+  type GroupAction,
+} from "@/mobile-api/v1/group-contracts";
+import {
   appleExchangeRequest,
   appleOptions,
   appleStartRequest,
@@ -577,6 +587,62 @@ export function createApi(
         source,
         size,
       );
+    },
+    async groupInbox(page: number, token: string, signal: AbortSignal) {
+      const response = await get(token, signal)(`groups?page=${page}`);
+      const result = groupInbox.parse(await response.json());
+      if (result.page !== page) throw new RequestError("connection");
+      return result;
+    },
+    async group(id: string, token: string, signal: AbortSignal) {
+      const response = await get(
+        token,
+        signal,
+      )(`groups/${wishlistIdSchema.parse(id)}`);
+      const result = groupDetails.parse(await response.json());
+      if (result.id !== id) throw new RequestError("connection");
+      return result;
+    },
+    async groupPeople(
+      id: string,
+      query: string,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        `groups/${wishlistIdSchema.parse(id)}/people`,
+        "POST",
+        signal,
+        token,
+        groupQuery.parse({ query }),
+      );
+      return groupMatches.parse(await response.json());
+    },
+    async startGroup(input: GroupStart, token: string, signal: AbortSignal) {
+      const response = await send(
+        "groups",
+        "POST",
+        signal,
+        token,
+        groupStart.parse(input),
+      );
+      if (response.status !== 201) throw new RequestError("connection");
+      return createdResponse.parse(await response.json()).id;
+    },
+    async changeGroup(
+      id: string,
+      input: GroupAction,
+      token: string,
+      signal: AbortSignal,
+    ) {
+      const response = await send(
+        `groups/${wishlistIdSchema.parse(id)}`,
+        "POST",
+        signal,
+        token,
+        groupAction.parse(input),
+      );
+      if (response.status !== 204) throw new RequestError("connection");
     },
     async sharing(
       listId: string,

@@ -6,8 +6,9 @@ import { phoneTestPaths, phoneTestWebsite } from "./test-links";
 
 export type RecordTarget = Extract<Destination, { kind: "wish" | "list" }>;
 export type InvitationTarget = { kind: "invitation"; invitationId: string };
+export type GroupTarget = { kind: "group"; reservationId: string };
 export type Arrival = {
-  target: RecordTarget | InvitationTarget;
+  target: RecordTarget | InvitationTarget | GroupTarget;
   locale: Locale;
 };
 export const liveWebsite = "https://wishlist.fi";
@@ -55,6 +56,11 @@ export function parseRecordLink(value: string, origin: string): Arrival | null {
   const locale = path.slice(0, 2);
   if (!isLocale(locale)) return null;
   if (origin !== liveWebsite && value.startsWith(testWebsite + "/")) {
+    const group = /^\/reservations\/([a-zA-Z0-9_-]{1,128})$/.exec(
+      path.slice(2),
+    );
+    if (group)
+      return { locale, target: { kind: "group", reservationId: group[1] } };
     const match = /^\/invitations\/([a-zA-Z0-9_-]{1,128})$/.exec(path.slice(2));
     if (match)
       return { locale, target: { kind: "invitation", invitationId: match[1] } };

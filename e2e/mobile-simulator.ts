@@ -112,6 +112,7 @@ export async function simulatorCheck(
     | "list-settings"
     | "list-management"
     | "wish-management"
+    | "groups"
     | "guests"
     | "sharing"
     | "favorites"
@@ -166,6 +167,7 @@ export async function simulatorCheck(
       timeout:
         mode === "categories" ||
         mode === "list-management" ||
+        mode === "groups" ||
         mode === "guests" ||
         mode === "sharing" ||
         mode === "favorites" ||

@@ -51,6 +51,8 @@ import type { SendBlock } from "../auth/blocked-accounts";
 import { ReportMenu, type SendReport } from "./report-menu";
 import { LeaveList, type LeaveAction } from "./leave-list";
 import { wishTotals } from "./list-summary";
+import { GroupInvitations } from "./groups";
+import type { GroupTarget } from "./links";
 import { IncomingInvitations, type SharingTarget } from "./sharing";
 import { ShareRecord } from "./share";
 import { Card, Grid } from "../cards";
@@ -66,6 +68,7 @@ type Props = {
     target:
       | EditorTarget
       | WishTarget
+      | GroupTarget
       | SharingTarget
       | { kind: "settings"; listId: string },
   ) => void;
@@ -75,6 +78,7 @@ type Props = {
   nav: Navigation;
   controller: Reader;
   locale: Locale;
+  groupInbox?: React.ComponentProps<typeof GroupInvitations>["load"];
   incoming?: React.ComponentProps<typeof IncomingInvitations>["load"];
   favorite?: SendFavorite;
   report?: SendReport;
@@ -164,6 +168,7 @@ export function RecordsScreen({
   locale,
   username,
   incoming,
+  groupInbox,
   favorite,
   report,
   block,
@@ -365,6 +370,18 @@ export function RecordsScreen({
     if (ownerMode || typeof result !== "object" || result.kind !== "wish")
       return null;
     const { wish } = result;
+    const booking = wish.reservation;
+    if (booking.state === "group" && edit)
+      return (
+        <Button
+          testID="manage-group"
+          kind="primary"
+          label={t("Manage group reservation")}
+          onPress={() =>
+            edit({ kind: "group", reservationId: booking.reservationId })
+          }
+        />
+      );
     if (wish.reservation.state === "mine" || wish.reservation.state === "group")
       return (
         <Button
@@ -551,6 +568,15 @@ export function RecordsScreen({
                       })
                     }
                   />
+                  {!ownerMode && groupEnabled && edit && (
+                    <Button
+                      kind="row"
+                      testID={`group-${id}`}
+                      label={t("Manage group reservation")}
+                      spokenLabel={`${t("Manage group reservation")}, ${wish.title}`}
+                      onPress={() => edit({ kind: "group", reservationId: id })}
+                    />
+                  )}
                   {!ownerMode && !groupEnabled && (
                     <Button
                       kind="danger"
@@ -981,8 +1007,39 @@ export function RecordsScreen({
                 onPress={() => manage("delete")}
               />
             )}
+            {!ownerMode && username && booking.state === "available" && (
+              <Button
+                testID="reserve-together"
+                icon="person.2"
+                label={t("Reserve with others")}
+                disabled={disabled}
+                onPress={() =>
+                  nav.open({
+                    kind: "review",
+                    action: "reserve",
+                    together: true,
+                    listId: wish.wishlist.id,
+                    wishId: wish.id,
+                  })
+                }
+              />
+            )}
             {!ownerMode && booking.state === "mine" && (
               <>
+                <Button
+                  testID="convert-group"
+                  label={t("Start group reservation")}
+                  disabled={disabled}
+                  onPress={() =>
+                    nav.open({
+                      kind: "review",
+                      action: "convert",
+                      reservationId: booking.reservationId,
+                      listId: wish.wishlist.id,
+                      wishId: wish.id,
+                    })
+                  }
+                />
                 <Button
                   label={tr("Who sees what?", "Mitä muut näkevät?")}
                   onPress={() =>
@@ -1210,6 +1267,9 @@ export function RecordsScreen({
             </>
           )}
           {target.kind === "reservations" && heading(t("My reservations"))}
+          {target.kind === "reservations" && groupInbox && edit && (
+            <GroupInvitations load={groupInbox} open={edit} />
+          )}
           {(target.kind === "browse" || target.kind === "favorites") && (
             <CollectionHeader
               counts={counts}

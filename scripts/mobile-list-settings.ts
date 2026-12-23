@@ -25,6 +25,7 @@ const origin = "https://127.0.0.1:3018";
 const run = randomUUID();
 const member = `list${run.slice(0, 8)}`;
 const owner = `host${run.slice(0, 8)}`;
+const groups = process.argv.includes("--groups");
 const title = "Spring";
 const token = generateRandomToken();
 const membership = { userId: member, wishlistId: run };
@@ -67,12 +68,16 @@ try {
             title: "A picnic",
             reservations: { create: { id: run, userId: member } },
           },
-          { authorId: owner, title: "A book" },
+          {
+            ...(groups ? { id: `book${run}` } : {}),
+            authorId: owner,
+            title: "A book",
+          },
         ],
       },
     },
   });
-  await createSession(token, owner, db);
+  await createSession(token, groups ? member : owner, db);
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   await context.addCookies([
     {
@@ -111,7 +116,117 @@ try {
       },
     });
   }
-  if (process.argv.includes("--guest-browser")) {
+  if (groups) {
+    await db.reservation.update({
+      where: { id: run },
+      data: {
+        groupEnabled: true,
+        participants: {
+          create: {
+            userId: owner,
+            inviterId: member,
+            expiresAt: new Date(Date.now() + 7 * 86400000),
+          },
+        },
+      },
+    });
+    const booking = () =>
+      db.reservation.findFirstOrThrow({
+        where: { wishId: `book${run}`, endedAt: null, groupEnabled: true },
+        include: { participants: true },
+      });
+    await simulatorCheck(
+      run,
+      {
+        async invited() {
+          const group = await booking();
+          assert.equal(group.userId, owner);
+          assert.equal(group.participants[0]?.userId, member);
+          assert.equal(group.participants[0]?.status, "PENDING");
+          await page.goto(`${origin}/en/reservations/${group.id}`);
+          await page.locator('input[name="confirm"]').check();
+          await page
+            .getByRole("button", { name: "Accept invitation", exact: true })
+            .click();
+          await expect
+            .poll(async () => (await booking()).participants[0]?.status, {
+              timeout: 15000,
+            })
+            .toBe("ACCEPTED");
+        },
+        async transferred() {
+          const group = await booking();
+          assert.equal(group.userId, member);
+          assert.ok(
+            group.participants.some(
+              (p) => p.userId === owner && p.status === "ACCEPTED",
+            ),
+          );
+        },
+        async joined() {
+          const first = await booking();
+          assert.ok(
+            !first.participants.some(
+              (p) => p.userId === owner && p.status === "ACCEPTED",
+            ),
+          );
+          assert.equal(
+            await db.reservationParticipant.count({
+              where: { reservationId: run, userId: owner, status: "ACCEPTED" },
+            }),
+            1,
+          );
+        },
+        async left() {
+          assert.equal(
+            await db.reservationParticipant.count({
+              where: { reservationId: run, userId: owner, status: "ACCEPTED" },
+            }),
+            0,
+          );
+          assert.equal(
+            await db.reservation.count({
+              where: {
+                userId: member,
+                endedAt: null,
+                wish: { wishlistId: run },
+              },
+            }),
+            2,
+          );
+          await db.wish.create({
+            data: {
+              id: `solo${run}`,
+              title: "A gift",
+              authorId: owner,
+              wishlistId: run,
+              reservations: { create: { id: `solo${run}`, userId: owner } },
+            },
+          });
+        },
+        async converted() {
+          const group = await db.reservation.findUniqueOrThrow({
+            where: { id: `solo${run}` },
+          });
+          assert.ok(group.groupEnabled && !group.endedAt);
+        },
+        async canceled() {
+          const group = await db.reservation.findUniqueOrThrow({
+            where: { id: `solo${run}` },
+          });
+          assert.ok(group.endedAt);
+          assert.equal(
+            await db.reservation.count({ where: { wishId: group.wishId } }),
+            1,
+          );
+        },
+      },
+      "groups",
+    );
+    console.log(
+      "Passed iPhone group creation, browser acceptance, transfer, joining, leaving, Finnish conversion and cancellation.",
+    );
+  } else if (process.argv.includes("--guest-browser")) {
     // Exercise the real mobile and website origins with live reload enabled.
     const mobile = generateRandomToken();
     await createSession(mobile, owner, db, "MOBILE");

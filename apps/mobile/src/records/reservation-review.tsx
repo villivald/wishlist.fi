@@ -1,16 +1,18 @@
 import { resolveLocale } from "@/i18n/config";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Button,
+  Toggle,
   Choices,
   Label,
   Panel,
   styles,
   useControls,
 } from "../prototype/ui";
-import type { Reader } from "./artwork";
+import { RequestError } from "../auth/api";
+import type { Controller } from "./artwork";
 import type { Change } from "./changes";
 import type { Review } from "./history";
 import { useRecords } from "./use-records";
@@ -23,18 +25,93 @@ export function ReservationReview({
   controller,
   back,
   submit,
+  started,
+  reservations,
+  setBusy,
   disabled,
+  saving,
 }: {
   target: Review;
-  controller: Reader;
+  controller: Controller;
+  started: (id: string) => void;
+  reservations: () => void;
+  setBusy: (value: boolean) => void;
   back: () => void;
   submit: (change: Change) => void;
   disabled: boolean;
+  saving: boolean;
 }) {
   const { t, c } = useControls();
   const tr = (en: string, fi: string) => (t.locale === "fi" ? fi : en);
   const [perspective, choose] = useState<"owner" | "visitor">("owner");
   const { listId, wishId, action } = target;
+  const [mode, chooseMode] = useState(
+    target.action === "convert" ||
+      (target.action === "reserve" && target.together)
+      ? "together"
+      : "alone",
+  );
+  const together = mode === "together";
+  const [consent, agree] = useState(false);
+  const [failure, warn] = useState("");
+  const job = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      if (job.current) setBusy(false);
+      job.current?.abort();
+      job.current = null;
+    },
+    [setBusy],
+  );
+  async function start() {
+    if (
+      !consent ||
+      disabled ||
+      job.current ||
+      !(target.action === "reserve" || target.action === "convert")
+    )
+      return;
+    const task = new AbortController();
+    job.current = task;
+    setBusy(true);
+    const timeout = setTimeout(() => task.abort(), 24000);
+    try {
+      let id: string;
+      if (target.action === "convert") {
+        id = target.reservationId;
+        await controller.changeGroup(
+          id,
+          { action: "convert", consent: true },
+          task.signal,
+        );
+      } else
+        id = await controller.startGroup(
+          { listId, wishId, consent: true },
+          task.signal,
+        );
+      if (job.current === task) started(id);
+    } catch (error) {
+      if (job.current !== task) return;
+      agree(false);
+      warn(
+        error instanceof RequestError && error.code === "unavailable"
+          ? tr(
+              "This wish is unavailable or reservations are disabled.",
+              "Toive ei ole saatavilla tai varaukset on poistettu käytöstä.",
+            )
+          : tr(
+              "Couldn’t confirm the reservation. Check My reservations before trying again.",
+              "Varausta ei voitu vahvistaa. Tarkista Omat varaukset ennen uutta yritystä.",
+            ),
+      );
+    } finally {
+      clearTimeout(timeout);
+      if (job.current === task) {
+        job.current = null;
+        setBusy(false);
+      }
+    }
+  }
   const [request] = useState(() => ({ kind: "wish" as const, listId, wishId }));
   const { result, refresh } = useRecords(
     controller,
@@ -55,43 +132,59 @@ export function ReservationReview({
           wish.reservation.reservationId === target.reservationId);
   const { fontScale, height } = useWindowDimensions();
   const inline = fontScale > 1.55 || height < 600;
-  const confirm = matches && action !== "privacy" && (
-    <Button
-      kind={action === "reserve" ? "primary" : "danger"}
-      disabled={disabled}
-      testID={
-        action === "reserve"
-          ? "confirm-reservation"
-          : action === "revoke"
-            ? "confirm-revoke"
-            : "confirm-release"
-      }
-      label={
-        action === "reserve"
-          ? tr("Confirm reservation", "Vahvista varaus")
-          : action === "revoke"
-            ? t("Revoke reservation")
-            : tr("Release this wish", "Vapauta toive")
-      }
-      onPress={() =>
-        submit(
-          target.action === "reserve"
-            ? { kind: "reserve", listId, wishId }
-            : {
-                kind: target.action === "revoke" ? "revoke" : "cancel",
-                listId,
-                wishId,
-                reservationId: target.reservationId,
-              },
-        )
-      }
-    />
-  );
+  const confirm =
+    matches &&
+    action !== "privacy" &&
+    (failure ? (
+      <>
+        <Label kind="error">{failure}</Label>
+        <Button label={t("View my reservations")} onPress={reservations} />
+      </>
+    ) : together ? (
+      <Button
+        kind="primary"
+        label={t("Start group reservation")}
+        testID="start-group"
+        disabled={disabled || !consent}
+        onPress={() => void start()}
+      />
+    ) : (
+      <Button
+        kind={action === "reserve" ? "primary" : "danger"}
+        disabled={disabled}
+        testID={
+          action === "reserve"
+            ? "confirm-reservation"
+            : action === "revoke"
+              ? "confirm-revoke"
+              : "confirm-release"
+        }
+        label={
+          action === "reserve"
+            ? tr("Confirm reservation", "Vahvista varaus")
+            : action === "revoke"
+              ? t("Revoke reservation")
+              : tr("Release this wish", "Vapauta toive")
+        }
+        onPress={() =>
+          submit(
+            target.action === "reserve"
+              ? { kind: "reserve", listId, wishId }
+              : {
+                  kind: target.action === "revoke" ? "revoke" : "cancel",
+                  listId,
+                  wishId,
+                  reservationId: target.reservationId,
+                },
+          )
+        }
+      />
+    ));
   return (
     <SafeAreaView
       edges={action === "privacy" ? ["top", "left", "right"] : undefined}
       style={{ flex: 1, backgroundColor: c.paper }}
-      onAccessibilityEscape={back}
+      onAccessibilityEscape={saving ? undefined : back}
     >
       <View style={styles.header}>
         <Button
@@ -100,6 +193,7 @@ export function ReservationReview({
           kind="plain"
           icon={action === "privacy" ? "chevron.left" : undefined}
           label={action === "privacy" ? tr("Back", "Takaisin") : t("Cancel")}
+          disabled={saving}
           onPress={back}
         />
       </View>
@@ -111,7 +205,9 @@ export function ReservationReview({
               ? t("Cancel reservation")
               : action === "revoke"
                 ? t("Revoke reservation")
-                : t("Reserve wish")}
+                : together
+                  ? t("Start group reservation")
+                  : t("Reserve wish")}
         </Label>
         {!result ? (
           <LoadingRecords />
@@ -188,18 +284,66 @@ export function ReservationReview({
               <Label kind="title">{wish.title}</Label>
               <Label>{wish.wishlist.title}</Label>
             </Panel>
-            <Label>
-              {tr(
-                "You’ll be the one getting this gift. The owner sees that it’s reserved, but won’t see your name.",
-                "Sinä hankit tämän lahjan. Omistaja näkee varauksen, mutta ei nimeäsi.",
-              )}
-            </Label>
-            <Label kind="note">
-              {tr(
-                "Reserving doesn’t buy the item.",
-                "Varaus ei osta tuotetta.",
-              )}
-            </Label>
+            {action === "reserve" && !failure && (
+              <Choices
+                items={[
+                  ["alone", tr("Just me", "Yksin")],
+                  ["together", tr("Together", "Yhdessä")],
+                ]}
+                selected={mode}
+                choose={(value) => {
+                  if (!disabled) {
+                    agree(false);
+                    chooseMode(value);
+                  }
+                }}
+              />
+            )}
+            {together ? (
+              <>
+                <Label>
+                  {tr(
+                    "You organize the gift. Invite people after reserving. They choose whether to join. No payment is collected.",
+                    "Sinä järjestät lahjan. Kutsu muut mukaan varauksen jälkeen. He päättävät itse liittymisestä. Maksua ei peritä.",
+                  )}
+                </Label>
+                {action === "convert" && (
+                  <Label kind="note">
+                    {tr(
+                      "Your existing reservation becomes a group reservation.",
+                      "Nykyinen varauksesi muuttuu ryhmävaraukseksi.",
+                    )}
+                  </Label>
+                )}
+                {!failure && (
+                  <Toggle
+                    testID="group-consent"
+                    value={consent}
+                    onChange={(value) => {
+                      if (!disabled) agree(value);
+                    }}
+                    label={t(
+                      "Share my name and username with invitees and people who join this group.",
+                    )}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <Label>
+                  {tr(
+                    "You’ll be the one getting this gift. The owner sees that it’s reserved, but won’t see your name.",
+                    "Sinä hankit tämän lahjan. Omistaja näkee varauksen, mutta ei nimeäsi.",
+                  )}
+                </Label>
+                <Label kind="note">
+                  {tr(
+                    "Reserving doesn’t buy the item.",
+                    "Varaus ei osta tuotetta.",
+                  )}
+                </Label>
+              </>
+            )}
           </>
         )}
         {inline && confirm}

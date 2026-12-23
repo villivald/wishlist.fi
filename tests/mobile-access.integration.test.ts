@@ -10,6 +10,15 @@ import { POST as changeFavorite } from "@/app/api/v1/favorites/route";
 import { POST as exchange } from "@/app/api/v1/google/exchange/route";
 import { GET as google } from "@/app/api/v1/google/route";
 import { POST as start } from "@/app/api/v1/google/start/route";
+import { POST as searchGroup } from "@/app/api/v1/groups/[reservationId]/people/route";
+import {
+  GET as groupRead,
+  POST as changeGroup,
+} from "@/app/api/v1/groups/[reservationId]/route";
+import {
+  GET as groupInbox,
+  POST as startGroup,
+} from "@/app/api/v1/groups/route";
 import { POST as guest } from "@/app/api/v1/guest/route";
 import {
   GET as invitation,
@@ -223,6 +232,11 @@ async function closedRoutes(token: string, creation = false) {
     manageLinks(post(), context),
     card(post(), context),
     sharing(request(token), context),
+    groupInbox(request(token)),
+    startGroup(post()),
+    groupRead(request(token), context),
+    changeGroup(post(), context),
+    searchGroup(post(), context),
     manageSharing(post(), context),
     incoming(request(token)),
     invitation(request(token), context),

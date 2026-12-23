@@ -14,6 +14,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("only opens a group review for an exact local reservation address", () => {
+  const path = "/fi/reservations/group-7";
+  expect(parseRecordLink(testWebsite + path, testWebsite)).toEqual({
+    locale: "fi",
+    target: { kind: "group", reservationId: "group-7" },
+  });
+  for (const suffix of ["/", "?accept=1", "#secret", "%2fother", "/edit"])
+    expect(
+      parseRecordLink(testWebsite + path + suffix, testWebsite),
+    ).toBeNull();
+  expect(parseRecordLink(liveWebsite + path, liveWebsite)).toBeNull();
+  expect(parseRecordLink(testWebsite + path, liveWebsite)).toBeNull();
+});
 it("keeps invitation reviews on exact local website paths", () => {
   const path = "/fi/invitations/abc-123";
   expect(parseRecordLink(testWebsite + path, testWebsite)).toEqual({

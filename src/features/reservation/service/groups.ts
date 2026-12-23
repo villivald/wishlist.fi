@@ -397,6 +397,7 @@ export const respondToReservation = async (
   userId: string,
   reservationId: string,
   accept: boolean,
+  invitationId?: string,
 ) => {
   const emailId = await changeGroup(
     userId,
@@ -407,7 +408,11 @@ export const respondToReservation = async (
         throw new ReservationError(unavailable);
       const invitee = await readGroupInvitee(tx, userId);
       const invitation = await tx.reservationParticipant.findFirst({
-        where: { reservationId, ...pendingGroupInvitation(userId, invitee) },
+        where: {
+          reservationId,
+          ...(invitationId && { id: invitationId }),
+          ...pendingGroupInvitation(userId, invitee),
+        },
       });
       if (!invitation) throw new ReservationError(unavailable);
       if (accept) requireEnabled(group.wish.wishlist.reservationsEnabled);
@@ -436,6 +441,7 @@ export const removeReservationParticipant = (
   userId: string,
   reservationId: string,
   targetId: string,
+  reviewed?: "accepted" | { invitationId: string },
 ) =>
   changeGroup(userId, reservationId, targetId, async (tx, group) => {
     if (!group.groupEnabled || (userId !== targetId && userId !== group.userId))
@@ -448,7 +454,15 @@ export const removeReservationParticipant = (
       where: {
         reservationId,
         userId: targetId,
-        status: { in: ["PENDING", "ACCEPTED"] },
+        ...(reviewed === "accepted"
+          ? { status: "ACCEPTED" as const }
+          : reviewed
+            ? {
+                status: "PENDING" as const,
+                id: reviewed.invitationId,
+                expiresAt: { gt: new Date() },
+              }
+            : { status: { in: ["PENDING", "ACCEPTED"] } }),
       },
       data: { status: userId === targetId ? "LEFT" : "REVOKED" },
     });

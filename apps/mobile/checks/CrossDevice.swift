@@ -553,6 +553,102 @@ extension Sessions {
     signOut()
   }
 
+  func testGroups() throws {
+    prepare()
+    let run = URL(string: "CHECK_URL")!.lastPathComponent
+    login("host" + String(run.prefix(8)))
+    func reveal(_ item: XCUIElement) {
+      wait(item, 18)
+      for _ in 0..<7 {
+        if item.isHittable { return }
+        if item.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+      }
+      XCTAssertTrue(item.isHittable, item.description)
+    }
+    func choose(_ id: String) {
+      let button = app.buttons[id].firstMatch
+      reveal(button)
+      button.tap()
+    }
+    func confirm(_ label: String) {
+      let button = app.alerts.buttons[label]
+      wait(button)
+      button.tap()
+    }
+    let member = "list" + String(run.prefix(8))
+    choose("record-" + run)
+    choose("record-book" + run)
+    choose("reserve-together")
+    let consent = app.switches["group-consent"]
+    reveal(consent)
+    XCTAssertFalse(app.buttons["start-group"].isEnabled)
+    capture("Group consent")
+    consent.tap()
+    choose("start-group")
+    let query = app.textFields["group-query"]
+    reveal(query)
+    capture("Group organizer")
+    query.tap()
+    query.typeText(member)
+    choose("group-find")
+    choose("group-person-" + member)
+    choose("group-send")
+    confirm("Send invitation")
+    wait(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'withdraw-'")).firstMatch,18)
+    checkpoint("invited")
+    reveal(app.buttons["transfer-" + member])
+    capture("Group members")
+    choose("transfer-" + member)
+    confirm("Transfer coordination")
+    reveal(app.buttons["leave-group"])
+    checkpoint("transferred")
+    choose("leave-group")
+    confirm("Leave group")
+    choose("group-invitation-" + run)
+    let join = app.switches["join-consent"]
+    reveal(join)
+    XCTAssertFalse(app.buttons["join-group"].isEnabled)
+    capture("Group invitation")
+    join.tap()
+    choose("join-group")
+    confirm("Join group")
+    reveal(app.buttons["leave-group"])
+    capture("Group participant")
+    checkpoint("joined")
+    choose("leave-group")
+    confirm("Leave group")
+    wait(app.staticTexts["No reservations yet"],18)
+    checkpoint("left")
+    tap("Account")
+    tap("Language and appearance")
+    tap("Dark")
+    tap("Suomi")
+    tap("Takaisin")
+    tap("Takaisin")
+    // Returning from Account refreshes the current Reservations tab.
+    choose("record-solo" + run)
+    choose("convert-group")
+    reveal(consent)
+    XCTAssertFalse(app.buttons["start-group"].isEnabled)
+    capture("Group conversion in Finnish")
+    consent.tap()
+    choose("start-group")
+    reveal(query)
+    checkpoint("converted")
+    capture("Group organizer in Finnish")
+    choose("cancel-group")
+    confirm("Peru ryhmävaraus")
+    wait(app.staticTexts["Ei vielä varauksia"], 18)
+    checkpoint("canceled")
+    tap("Tili")
+    tap("Kieli ja ulkoasu")
+    tap("English")
+    tap("System")
+    tap("Back")
+    tap("Back")
+    signOut()
+  }
+
   func testGuests() throws {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent

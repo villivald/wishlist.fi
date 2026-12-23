@@ -61,6 +61,11 @@ function setup() {
     blocks: vi.fn(),
     changeBlock: vi.fn(),
     links: vi.fn(),
+    groupInbox: vi.fn(),
+    group: vi.fn(),
+    groupPeople: vi.fn(),
+    startGroup: vi.fn(),
+    changeGroup: vi.fn(),
     manageLinks: vi.fn(),
     card: vi.fn(),
     openGuest: vi.fn(),
@@ -724,6 +729,48 @@ describe("Google sign-in on iPhone", () => {
     });
     expect(api.googleExchange).not.toHaveBeenCalled();
     expect(store.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("group reservation sessions", () => {
+  it("discards a late roster and prevents further reads after sign-out", async () => {
+    const { device, api } = setup();
+    await device.restore();
+    const pending = Promise.withResolvers<unknown>();
+    api.group.mockReturnValueOnce(pending.promise);
+    const signal = new AbortController().signal;
+    const result = device.group("group-1", signal);
+    await device.signOut();
+    pending.resolve({ role: "organizer", people: [{ username: "private" }] });
+    await expect(result).rejects.toMatchObject({ code: "connection" });
+    await expect(device.groupInbox(1, signal)).rejects.toMatchObject({
+      code: "session_required",
+    });
+    expect(api.groupInbox).not.toHaveBeenCalled();
+  });
+  it("never replays a lost group start or a canceled invitation response", async () => {
+    const { device, api } = setup();
+    await device.restore();
+    const task = new AbortController();
+    api.startGroup.mockRejectedValueOnce(new RequestError("connection"));
+    await expect(
+      device.startGroup(
+        { wishId: "wish-1", listId: "list-1", consent: true },
+        task.signal,
+      ),
+    ).rejects.toMatchObject({ code: "connection" });
+    const pending = Promise.withResolvers<void>();
+    api.changeGroup.mockReturnValueOnce(pending.promise);
+    const change = device.changeGroup(
+      "group-1",
+      { action: "accept", invitationId: "invite-1", consent: true },
+      task.signal,
+    );
+    task.abort();
+    pending.resolve();
+    await expect(change).rejects.toMatchObject({ code: "connection" });
+    expect(api.startGroup).toHaveBeenCalledOnce();
+    expect(api.changeGroup).toHaveBeenCalledOnce();
   });
 });
 

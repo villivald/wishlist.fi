@@ -23,8 +23,8 @@ export function promptForLink(
   Alert.prompt(
     fi ? "Avaa linkki" : "Open link",
     fi
-      ? "Liitä Wishlistin testilinkki listaan, toiveeseen tai kutsuun tai liitä vieraslinkki."
-      : "Paste a Wishlist test link for a list, wish, invitation or guest view.",
+      ? "Liitä Wishlistin testilinkki listaan, toiveeseen, ryhmävaraukseen tai kutsuun tai liitä vieraslinkki."
+      : "Paste a Wishlist test link for a list, wish, group reservation, invitation or guest view.",
     [
       { text: fi ? "Peru" : "Cancel", style: "cancel" },
       {

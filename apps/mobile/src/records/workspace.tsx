@@ -51,7 +51,7 @@ import {
 } from "./navigation";
 import { saves, type SaveState } from "./saves";
 import type { PublicTarget } from "./history";
-import type { Arrival } from "./links";
+import { type Arrival, receiveLink, type GroupTarget } from "./links";
 import { ReservationReview } from "./reservation-review";
 import { Home } from "./home";
 import { ListSettingsEditor } from "./list-settings-editor";
@@ -60,7 +60,7 @@ import type { Profile } from "./profile";
 import { tabRead } from "./tab-read";
 import { screenKey } from "./load";
 import { useLeaveList } from "./leave-list";
-import { receiveLink } from "./links";
+import { GroupEditor } from "./groups";
 import { SharingEditor, type SharingTarget } from "./sharing";
 import { RecordsScreen } from "./screen";
 
@@ -112,6 +112,7 @@ function WorkspaceScreens({
   const ownerRead = ownerMode === "read";
   const [editor, edit] = useState<
     | EditorTarget
+    | GroupTarget
     | SharingTarget
     | WishTarget
     | { kind: "settings"; listId: string }
@@ -296,7 +297,7 @@ function WorkspaceScreens({
       return;
     }
     const target = arrival.target;
-    if (target.kind === "invitation") {
+    if (target.kind === "invitation" || target.kind === "group") {
       // Let the previous editor finish dismissing before opening the review.
       const frame = requestAnimationFrame(() => {
         edit(target);
@@ -369,6 +370,41 @@ function WorkspaceScreens({
                   close={() => {
                     controller.resetNotice();
                     edit(undefined);
+                  }}
+                />
+              ) : editor?.kind === "group" ? (
+                <GroupEditor
+                  key={editor.reservationId}
+                  id={editor.reservationId}
+                  controller={controller}
+                  active={!checking && visible && !blocked}
+                  busy={savingEditor}
+                  setBusy={setSavingEditor}
+                  cancelRef={cancelRef}
+                  close={() => {
+                    edit(undefined);
+                    read.cancel();
+                    rebuildStack((n) => n + 1);
+                  }}
+                  switchAccount={async () => {
+                    await controller.signOut();
+                    receiveLink({ locale, target: editor });
+                  }}
+                  exit={() => {
+                    edit(undefined);
+                    read.cancel();
+                    nav.select("reservations", true);
+                    rebuildStack((n) => n + 1);
+                  }}
+                  openWish={(listId, wishId) => {
+                    edit(undefined);
+                    read.cancel();
+                    if (
+                      nav.current.kind !== "wish" ||
+                      nav.current.wishId !== wishId
+                    )
+                      nav.open({ kind: "wish", listId, wishId });
+                    rebuildStack((n) => n + 1);
                   }}
                 />
               ) : editor?.kind === "sharing" ||
@@ -506,7 +542,16 @@ function WorkspaceScreens({
                   controller={controller}
                   target={nav.current}
                   back={nav.back ?? nav.reset}
-                  disabled={!!retryAt || !!ownerMode}
+                  disabled={!!retryAt || !!ownerMode || savingEditor}
+                  saving={savingEditor}
+                  setBusy={setSavingEditor}
+                  started={(reservationId) => {
+                    read.cancel();
+                    nav.select("reservations", true);
+                    edit({ kind: "group", reservationId });
+                    rebuildStack((n) => n + 1);
+                  }}
+                  reservations={() => nav.select("reservations", true)}
                   submit={(input) => {
                     if (!ownerMode) void changes.submit(input);
                   }}
@@ -534,6 +579,7 @@ function WorkspaceScreens({
                   target={nav.current}
                   controller={read.reader}
                   incoming={ownerMode ? undefined : controller.incoming}
+                  groupInbox={ownerMode ? undefined : controller.groupInbox}
                   favorite={ownerMode ? undefined : controller.favorite}
                   report={ownerMode ? undefined : controller.report}
                   leave={ownerMode ? undefined : leave}

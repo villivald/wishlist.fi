@@ -140,7 +140,8 @@ function ConnectedScreens({
     deviceSession(api, credentials(origin), (next) => {
       if (next.status === "signingOut" || next.status === "locked") {
         setArrival((link) =>
-          next.status === "signingOut" && link?.target.kind === "invitation"
+          next.status === "signingOut" &&
+          (link?.target.kind === "invitation" || link?.target.kind === "group")
             ? link
             : undefined,
         );

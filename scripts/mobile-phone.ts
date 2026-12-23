@@ -56,11 +56,14 @@ const server = createServer(
       key.length === pairing.length && timingSafeEqual(key, pairing);
     const manage =
       /^\/api\/v1\/lists\/[\w-]{1,128}\/wishes\/[\w-]{1,128}\/manage$/;
+    const group = /^\/api\/v1\/groups\/[\w-]{1,128}$/;
     const readRecord =
       method === "GET" &&
-      (/^\/api\/v1\/(?:lists|library|reservations|lists\/[\w-]{1,128}\/wishes)(?:\?page=[1-9]\d{0,4})?$/.test(
-        url ?? "",
-      ) ||
+      (group.test(url ?? "") ||
+        /^\/api\/v1\/groups\?page=[1-9]\d{0,4}$/.test(url ?? "") ||
+        /^\/api\/v1\/(?:lists|library|reservations|lists\/[\w-]{1,128}\/wishes)(?:\?page=[1-9]\d{0,4})?$/.test(
+          url ?? "",
+        ) ||
         /^\/api\/v1\/lists\/[\w-]{1,128}(?:\/wishes\/[\w-]{1,128})?(?:\?lang=(?:en|fi)(?:&from=(?:pick|browse))?)?$/.test(
           url ?? "",
         ) ||
@@ -91,6 +94,9 @@ const server = createServer(
       (method === "POST" &&
         (manage.test(url ?? "") ||
           url === "/api/v1/guest" ||
+          url === "/api/v1/groups" ||
+          group.test(url ?? "") ||
+          /^\/api\/v1\/groups\/[\w-]{1,128}\/people$/.test(url ?? "") ||
           /^\/api\/v1\/lists\/[\w-]{1,128}\/(?:guest-links|sharing-card)$/.test(
             url ?? "",
           ) ||

@@ -443,6 +443,26 @@ export function deviceSession(
       input: Parameters<typeof api.card>[1],
       signal: AbortSignal,
     ) => authorizedRequest(signal, (key) => api.card(id, input, key, signal)),
+    groupInbox: (page: number, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.groupInbox(page, key, signal)),
+    group: (id: string, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) => api.group(id, key, signal)),
+    groupPeople: (id: string, query: string, signal: AbortSignal) =>
+      authorizedRequest(signal, (key) =>
+        api.groupPeople(id, query, key, signal),
+      ),
+    startGroup: (
+      input: Parameters<typeof api.startGroup>[0],
+      signal: AbortSignal,
+    ) => authorizedRequest(signal, (key) => api.startGroup(input, key, signal)),
+    changeGroup: (
+      id: string,
+      input: Parameters<typeof api.changeGroup>[1],
+      signal: AbortSignal,
+    ) =>
+      authorizedRequest(signal, (key) =>
+        api.changeGroup(id, input, key, signal),
+      ),
     sharing: (
       id: string,
       members: number,
