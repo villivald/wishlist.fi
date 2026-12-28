@@ -537,6 +537,7 @@ export function ListSettingsEditor({
                     )}
                     <ThemeChoices
                       value={input.theme}
+                      allowed={latest.premiumActive ? undefined : latest.theme}
                       choose={(theme) => edit({ ...input, theme })}
                     />
                     <CoverField

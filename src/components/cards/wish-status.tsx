@@ -20,7 +20,9 @@ export function WishStatus({
   return (
     <div className={styles.states}>
       {(hidden || (showVisible && !fulfilled)) && (
-        <span className={styles.state}>
+        <span
+          className={hidden ? `${styles.state} ${styles.hidden}` : styles.state}
+        >
           {hidden ? (
             <EyeOff size={16} aria-hidden="true" />
           ) : (

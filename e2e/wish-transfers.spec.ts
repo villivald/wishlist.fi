@@ -57,7 +57,9 @@ test("a viewer can copy a wish to an owned list and still open the original", as
   await expect(page.getByRole("heading", { name: "Copy wish" })).toBeVisible();
   await page.getByRole("link", { name: "Cancel", exact: true }).click();
   await expect(page).toHaveURL(`/en${sourcePath}?from=browse`);
-  await page.getByRole("link", { name: "Copy wish", exact: true }).click();
+  await page
+    .getByRole("link", { name: "Copy wish to a list", exact: true })
+    .click();
 
   const destination = page.getByRole("checkbox", {
     name: /Invited people · Private/,
@@ -232,4 +234,42 @@ test("wish cards offer the copy picker in Browse, Favorites and My reservations"
   } finally {
     await db.$disconnect();
   }
+});
+
+test("share uses only the localized wish URL and offers manual copying on failure", async ({
+  page,
+}) => {
+  await signIn(page, accounts.member);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", {
+      writable: true,
+      value: ({ url }: ShareData) => {
+        document.body.dataset.shared = url;
+        return Promise.reject(new DOMException("Canceled", "AbortError"));
+      },
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("Unavailable")) },
+    });
+  });
+  await page.goto("/fi" + sourcePath + "?from=browse");
+  const expected = new URL("/fi" + sourcePath, page.url()).href;
+  const share = page.getByRole("button", { name: "Jaa toive", exact: true });
+  await share.click();
+  await expect(page.locator("body")).toHaveAttribute("data-shared", expected);
+  const manual = page.getByLabel("Valitse linkki ja kopioi se.", {
+    exact: true,
+  });
+  await expect(manual).toHaveCount(0);
+  await page.evaluate(() => {
+    navigator.share = () => Promise.reject(new Error("Unavailable"));
+  });
+  await share.click();
+  await expect(manual).toHaveValue(expected);
+  await page
+    .getByRole("button", { name: "Kopioi linkki", exact: true })
+    .click();
+  await expect(manual).toHaveValue(expected);
+  await manual.focus();
+  await expect(manual).toHaveJSProperty("selectionEnd", expected.length);
 });

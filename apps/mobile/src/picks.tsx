@@ -25,7 +25,6 @@ function PickButton({
   return (
     <Pressable
       accessibilityRole="button"
-
       accessibilityLabel={
         compact || !pick.intro ? pick.name : `${pick.name}, ${pick.intro}`
       }
@@ -41,17 +40,20 @@ function PickButton({
           backgroundColor: c.tones[index % 3],
           opacity: pressed ? 0.65 : 1,
         },
-        row && { flex: 1 },
+        row && { flex: 1, flexDirection: "column", alignItems: "center" },
       ]}
     >
       {pick.media}
-      <View style={styles.copy}>
+      <View style={row ? { maxWidth: "100%" } : styles.copy}>
         <Label kind={compact ? "bold" : "title"}>{pick.name}</Label>
         {!compact && !!pick.intro && <Label kind="note">{pick.intro}</Label>}
       </View>
     </Pressable>
   );
 }
+export const picksFit = (width: number, count: number) =>
+  width >= 355 && count <= 3;
+
 export function PickRows({
   compact = false,
   picks,
@@ -61,7 +63,7 @@ export function PickRows({
 }) {
   const { t } = useControls();
   const { width, fontScale } = useWindowDimensions();
-  const row = compact && width / fontScale >= 355 && picks.length <= 3;
+  const row = compact && picksFit(width / fontScale, picks.length);
   if (!picks.length) return null;
   return (
     <View style={{ gap: 8 }}>

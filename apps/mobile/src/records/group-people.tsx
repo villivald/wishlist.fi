@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ActionSheet, MemberRow } from "./rows";
 import { View } from "react-native";
 import { emailSchema } from "@/features/auth/service/schemas";
 import type {
@@ -110,8 +111,7 @@ function FindPeople({ controller, group, review }: Props) {
     "Vastaanottaja saa sähköpostin, jos hän voi liittyä ryhmään. Kutsu on voimassa seitsemän päivää. Se ei anna pääsyä listalle.",
   );
   return (
-    <Panel>
-      <Label kind="title">{t("Invite people")}</Label>
+    <>
       <Label kind="note">{explain}</Label>
       <Choices
         items={[
@@ -236,11 +236,17 @@ function FindPeople({ controller, group, review }: Props) {
           ))}
         </>
       )}
-    </Panel>
+    </>
   );
 }
-export function Members({ group, controller, review }: Props) {
-  const { t } = useControls();
+export function Members({
+  group,
+  controller,
+  review,
+  busy,
+}: Props & { busy: boolean }) {
+  const [inviting, setInviting] = useState(false);
+  const { t, c } = useControls();
   const tr = (en: string, fi: string) => (t.locale === "fi" ? fi : en);
   const manager = group.management;
   return (
@@ -251,59 +257,79 @@ export function Members({ group, controller, review }: Props) {
           "Only people who join this group can see its members. Invitations never grant access to a private list.",
         )}
       </Label>
-      <Panel tone={2}>
+      <View>
         {group.people.map((p) => (
-          <View key={p.id} style={{ gap: 8 }}>
-            <Label kind="bold">{personName(p)}</Label>
-            {p.organizer ? (
-              <Label>{t("Organizer")}</Label>
-            ) : (
-              manager && (
-                <>
-                  {p.canTransfer && (
-                    <Button
-                      testID={`transfer-${p.id}`}
-                      label={t("Transfer coordination")}
-                      spokenLabel={`${t("Transfer coordination")}, ${personName(p)}`}
-                      onPress={() =>
-                        review(
-                          t("Transfer coordination"),
-                          t(
-                            "Make {name} the organizer. I will remain a participant. Pending invitations will be canceled.",
-                            { name: personName(p) },
-                          ),
-                          {
-                            action: "transfer",
-                            personId: p.id,
-                            confirmed: true,
-                          },
-                        )
-                      }
-                    />
-                  )}
+          <MemberRow
+            key={p.id}
+            name={p.name}
+            username={p.username}
+            role={
+              p.organizer ? t("Organizer") : tr("Participant", "Osallistuja")
+            }
+          >
+            {manager && !p.organizer && (
+              <>
+                {p.canTransfer && (
                   <Button
-                    kind="danger"
-                    testID={`remove-${p.id}`}
-                    label={t("Remove from group")}
-                    spokenLabel={`${t("Remove from group")}, ${personName(p)}`}
+                    testID={`transfer-${p.id}`}
+                    label={t("Transfer coordination")}
+                    spokenLabel={`${t("Transfer coordination")}, ${personName(p)}`}
                     onPress={() =>
                       review(
-                        t("Remove from group"),
-                        personName(p),
-                        { action: "remove", personId: p.id, confirmed: true },
-                        true,
+                        t("Transfer coordination"),
+                        t(
+                          "Make {name} the organizer. I will remain a participant. Pending invitations will be canceled.",
+                          { name: personName(p) },
+                        ),
+                        {
+                          action: "transfer",
+                          personId: p.id,
+                          confirmed: true,
+                        },
                       )
                     }
                   />
-                </>
-              )
+                )}
+                <Button
+                  kind="danger"
+                  testID={`remove-${p.id}`}
+                  label={t("Remove from group")}
+                  spokenLabel={`${t("Remove from group")}, ${personName(p)}`}
+                  onPress={() =>
+                    review(
+                      t("Remove from group"),
+                      personName(p),
+                      { action: "remove", personId: p.id, confirmed: true },
+                      true,
+                    )
+                  }
+                />
+              </>
             )}
-          </View>
+          </MemberRow>
         ))}
-      </Panel>
+      </View>
       {manager ? (
         <>
-          <Label kind="bold">
+          <View
+            style={{
+              height: 7,
+              backgroundColor: c.border,
+              borderRadius: 4,
+              overflow: "hidden",
+            }}
+            accessible={false}
+          >
+            <View
+              style={{
+                height: 7,
+                width: `${(manager.occupied / manager.limit) * 100}%`,
+                backgroundColor: c.ink,
+                borderRadius: 4,
+              }}
+            />
+          </View>
+          <Label kind="note">
             {t("{count} of 10 places used, including pending invitations.", {
               count: manager.occupied,
             })}
@@ -321,7 +347,22 @@ export function Members({ group, controller, review }: Props) {
               )}
             </Label>
           ) : (
-            <FindPeople {...{ controller, group, review }} />
+            <>
+              <Button
+                icon="person.badge.plus"
+                testID="invite-group-member"
+                label={t("Invite people")}
+                onPress={() => setInviting(true)}
+              />
+              {inviting && !busy && (
+                <ActionSheet
+                  title={t("Invite people")}
+                  close={() => setInviting(false)}
+                >
+                  <FindPeople {...{ controller, group, review }} />
+                </ActionSheet>
+              )}
+            </>
           )}
           {manager.invitations.length > 0 && (
             <Label kind="title">

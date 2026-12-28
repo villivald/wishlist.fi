@@ -1,5 +1,18 @@
-import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Keyboard, Modal, ScrollView } from "react-native";
+import { ActionRow } from "./rows";
+import {
+  type ReactNode,
+  type ComponentRef,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  AccessibilityInfo,
+  Keyboard,
+  Modal,
+  ScrollView,
+  View,
+} from "react-native";
 import {
   reportCopy,
   type ReportContext,
@@ -19,11 +32,13 @@ export type SendReport = Controller["report"];
 
 export function ReportMenu({
   send,
+  thumbnail,
   block,
   refresh,
   ...context
 }: ReportContext & {
   send: SendReport;
+  thumbnail?: ReactNode;
   block?: SendBlock;
   refresh: () => void;
 }) {
@@ -35,7 +50,8 @@ export function ReportMenu({
       <Button
         label={copy.menu}
         testID="report-options"
-        icon="ellipsis"
+        compact
+        icon={copy.reportOnly ? "flag" : "ellipsis"}
         iconOnly
         onPress={() => setOpen(true)}
       />
@@ -43,6 +59,7 @@ export function ReportMenu({
         <ReportSheet
           key={context.targetId}
           send={send}
+          thumbnail={thumbnail}
           block={block}
           context={context}
           close={() => setOpen(false)}
@@ -55,12 +72,14 @@ export function ReportMenu({
 
 function ReportSheet({
   send,
+  thumbnail,
   block,
   context,
   refresh,
   close,
 }: {
   send: SendReport;
+  thumbnail?: ReactNode;
   block?: SendBlock;
   context: ReportContext;
   refresh: () => void;
@@ -81,7 +100,9 @@ function ReportSheet({
         }}
       />
     ) : null;
-  const [target, select] = useState<ReportTarget>();
+  const [target, select] = useState<ReportTarget | undefined>(
+    copy.reportOnly && copy.targets.length === 1 ? copy.targets[0] : undefined,
+  );
   const [reason, choose] = useState<ReportInput["reason"]>();
   const [note, edit] = useState("");
   const [result, show] = useState<ReportResult>();
@@ -131,95 +152,111 @@ function ReportSheet({
     AccessibilityInfo.announceForAccessibility(copy.status[status]);
   }
   return (
-    <Modal
-      presentationStyle="pageSheet"
-      animationType="slide"
-      onRequestClose={dismiss}
-    >
-      <ScrollView
-        ref={scroll}
-        style={{ backgroundColor: c.paper }}
-        contentContainerStyle={{ padding: 20, gap: 12, paddingBottom: 50 }}
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
+    <Modal transparent animationType="slide" onRequestClose={dismiss}>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "flex-end",
+          backgroundColor: "#19182966",
+        }}
       >
-        {blocking && person && block ? (
-          <BlockConfirmation
-            username={person.username}
-            change={{ action: "block", ...person }}
-            send={block}
-            busyChanged={setBusy}
-            close={() => {
-              close();
-              refresh();
-            }}
-            cancel={() => confirmBlock(false)}
-          />
-        ) : (
-          <>
-            <Label kind="heading">
-              {target ? copy.labels[target.kind] : context.title}
-            </Label>
-            {target && <Label kind="bold">{context.title}</Label>}
-            {result && (
-              <Label kind={result === "sent" ? "body" : "error"}>
-                {copy.status[result]}
+        <ScrollView
+          ref={scroll}
+          style={{
+            backgroundColor: c.paper,
+            flexGrow: 0,
+            maxHeight: "92%",
+            borderTopLeftRadius: 26,
+            borderTopRightRadius: 26,
+          }}
+          contentContainerStyle={{ padding: 20, gap: 12, paddingBottom: 50 }}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+        >
+          {blocking && person && block ? (
+            <BlockConfirmation
+              username={person.username}
+              change={{ action: "block", ...person }}
+              send={block}
+              busyChanged={setBusy}
+              close={() => {
+                close();
+                refresh();
+              }}
+              cancel={() => confirmBlock(false)}
+            />
+          ) : (
+            <>
+              <Label kind="heading">
+                {target ? copy.labels[target.kind] : context.title}
               </Label>
-            )}
-            {result === "sent" && startBlock}
-            {finished ? (
-              <Button label={copy.close} kind="primary" onPress={dismiss} />
-            ) : target ? (
-              <>
-                <Label kind="note">{copy.privacy}</Label>
-                <Label kind="bold">{copy.why}</Label>
-                {copy.reasons.map(({ label, value }) => (
-                  <Button
-                    key={value}
-                    label={label}
-                    testID={"report-" + value}
-                    selected={reason === value}
-                    disabled={busy}
-                    onPress={() => choose(value)}
+              {target && <Label kind="bold">{context.title}</Label>}
+              {result && (
+                <Label kind={result === "sent" ? "body" : "error"}>
+                  {copy.status[result]}
+                </Label>
+              )}
+              {result === "sent" && startBlock}
+              {finished ? (
+                <Button label={copy.close} kind="primary" onPress={dismiss} />
+              ) : target ? (
+                <>
+                  <Label kind="note">{copy.privacy}</Label>
+                  <Label kind="bold">{copy.why}</Label>
+                  {copy.reasons.map(({ label, value }) => (
+                    <Button
+                      key={value}
+                      label={label}
+                      testID={"report-" + value}
+                      selected={reason === value}
+                      disabled={busy}
+                      onPress={() => choose(value)}
+                    />
+                  ))}
+                  <Field
+                    label={copy.details}
+                    testID="report-note"
+                    multiline
+                    maxLength={500}
+                    editable={!busy}
+                    onChangeText={edit}
                   />
-                ))}
-                <Field
-                  label={copy.details}
-                  testID="report-note"
-                  multiline
-                  maxLength={500}
-                  editable={!busy}
-                  onChangeText={edit}
-                />
-                <Row>
-                  <Button label={copy.cancel} disabled={busy} onPress={close} />
-                  <Button
-                    label={copy.send}
-                    testID="send-report"
-                    kind="primary"
-                    busy={busy}
-                    disabled={!reason || busy}
-                    onPress={() => void submit()}
-                  />
-                </Row>
-              </>
-            ) : (
-              <>
-                {copy.targets.map((item) => (
-                  <Button
-                    key={item.kind}
-                    testID={"report-" + item.kind}
-                    label={copy.labels[item.kind]}
-                    onPress={() => select(item)}
-                  />
-                ))}
-                {startBlock}
-                <Button label={copy.cancel} kind="plain" onPress={close} />
-              </>
-            )}
-          </>
-        )}
-      </ScrollView>
+                  <Row>
+                    <Button
+                      label={copy.cancel}
+                      disabled={busy}
+                      onPress={close}
+                    />
+                    <Button
+                      label={copy.send}
+                      testID="send-report"
+                      kind="primary"
+                      busy={busy}
+                      disabled={!reason || busy}
+                      onPress={() => void submit()}
+                    />
+                  </Row>
+                </>
+              ) : (
+                <>
+                  {copy.targets.map((item) => (
+                    <ActionRow
+                      icon="flag"
+                      leading={item.kind === "image" ? thumbnail : undefined}
+                      key={item.kind}
+                      testID={"report-" + item.kind}
+                      label={copy.labels[item.kind]}
+                      onPress={() => select(item)}
+                    />
+                  ))}
+                  {startBlock}
+                  <Button label={copy.cancel} kind="plain" onPress={close} />
+                </>
+              )}
+            </>
+          )}
+        </ScrollView>
+      </View>
     </Modal>
   );
 }

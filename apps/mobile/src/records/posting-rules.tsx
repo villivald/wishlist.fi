@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { postingCopy } from "@/features/moderation/posting-rules";
-import { Button, Label, styles, useControls } from "../prototype/ui";
+import { Button, Icon, Label, styles, useControls } from "../prototype/ui";
 import type { Controller } from "./artwork";
 
 export function PostingRules({
@@ -75,8 +75,29 @@ export function PostingRules({
         ) : (
           <>
             <Label kind="heading">{copy.title}</Label>
-            {copy.rules.map((rule) => (
-              <Label key={rule}>{rule}</Label>
+            {copy.rules.map((rule, index) => (
+              <View
+                key={rule}
+                style={[styles.split, { alignItems: "flex-start" }]}
+              >
+                <View
+                  style={{
+                    borderRadius: 22,
+                    padding: 10,
+                    backgroundColor: c.tones[index],
+                  }}
+                >
+                  <Icon
+                    name={
+                      index === 0 ? "heart" : index === 1 ? "photo" : "link"
+                    }
+                  />
+                </View>
+                <View style={styles.copy}>
+                  <Label kind="bold">{copy.headings[index]}</Label>
+                  <Label>{rule}</Label>
+                </View>
+              </View>
             ))}
             <Label kind="note">{copy.help}</Label>
             <Button

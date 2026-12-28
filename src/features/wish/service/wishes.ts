@@ -185,6 +185,7 @@ function describeWish(
     reservationId:
       canManage || isReservedByYou ? (reservations[0]?.id ?? null) : null,
     canOpenList: canInteract || memberships.length > 0,
+    canShare: canInteract && publication === "PUBLISHED" && !details.hidden,
     canInteract,
     canReserve:
       canInteract &&

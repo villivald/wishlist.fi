@@ -12,26 +12,25 @@ const hashId = (id: string) => {
 
 export const wishTone = (id: string): WishTone => wishTones[hashId(id) % 3];
 
-// Balance the collection in stable ID order. Each choice uses the ID hash,
-// varies successive groups, and never depends on render timing.
-// Sorting keeps colours stable; filtering can rebalance the collection.
+// A wish keeps its colour across list, search, favourites and reservation views.
 export const createWishTones = (
   ids: readonly string[],
-): Record<string, WishTone> => {
-  const counts = { butter: 0, lilac: 0, sage: 0 };
-  let previousGroupStart: WishTone | undefined;
-  return Object.fromEntries(
-    [...new Set(ids)].sort().map((id, index) => {
-      const minimum = Math.min(...Object.values(counts));
-      const available = wishTones.filter((tone) => counts[tone] === minimum);
-      const varied =
-        index % wishTones.length === 0
-          ? available.filter((tone) => tone !== previousGroupStart)
-          : available;
-      const tone = varied[hashId(id) % varied.length];
-      counts[tone] += 1;
-      if (index % wishTones.length === 0) previousGroupStart = tone;
-      return [id, tone];
-    }),
-  );
-};
+): Record<string, WishTone> =>
+  Object.fromEntries(ids.map((id) => [id, wishTone(id)]));
+
+// Use only local, decorative archive prints. A fallback is never an uploaded
+// photo, a report target, or a candidate for another list's photo collage.
+export const archivePrints = {
+  citrus: "hero-bizzarria-citrus.webp",
+  flowers: "hero-redon-flowers.webp",
+  tulips: "wirt-tulips.webp",
+  leaves: "hero-shin-bijutsukai-0089.webp",
+  abstract: "hero-childhood-print.webp",
+} as const;
+export function archivePrint(kind: "list" | "wish", title: string) {
+  const covers =
+    kind === "list"
+      ? (["citrus", "flowers", "tulips"] as const)
+      : (["leaves", "abstract"] as const);
+  return covers[hashId(title) % covers.length];
+}

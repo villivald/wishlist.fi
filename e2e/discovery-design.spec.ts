@@ -106,7 +106,8 @@ test.beforeEach(async () => {
               priority: 3,
             },
             { id: "e2e-design-book", title: "Garden book" },
-            { id: "e2e-design-trip", title: "Weekend trip" },
+            // These fixed IDs exercise all three tones without rebalancing after filtering.
+            { id: "e2e-design-weekend", title: "Weekend trip" },
             { id: "e2e-design-secret", title: "Secret marker", hidden: true },
           ],
         },
@@ -254,9 +255,11 @@ test("image previews, placeholders, ownership and card actions work", async ({
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`/en/lists/${listId}`);
   await expect(page.getByText("A little wish", { exact: true })).toHaveCount(0);
-  await expect(
-    page.locator('[class*="placeholder-title"]').first(),
-  ).toBeVisible();
+  const decorative = page.locator('[data-art="wish"] img').first();
+  await expectImageLoaded(decorative);
+  await expect(decorative).toHaveAttribute("alt", "");
+  await expect(decorative).toHaveAttribute("src", /illustrations.*archive/);
+
   await page.screenshot({
     path: info.outputPath("wish-placeholders.png"),
     fullPage: true,
@@ -264,7 +267,7 @@ test("image previews, placeholders, ownership and card actions work", async ({
   await page
     .getByRole("link", { name: "Edit Weekend trip", exact: true })
     .click();
-  await expect(page).toHaveURL(/e2e-design-trip\/edit$/);
+  await expect(page).toHaveURL(/e2e-design-weekend\/edit$/);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
   await page.goto("/en/browse");
@@ -464,7 +467,13 @@ test("wish images fill thumbnails, details keep their proportions and the grid u
       ),
     ).size,
   ).toBe(3);
+  const tones = new Map<string, string>();
   for (const alt of ["A portrait book", "A landscape cup"]) {
+    const tone = await cards
+      .filter({ has: page.getByRole("img", { name: alt }) })
+      .getAttribute("data-wish-tone");
+    expect(tone).toBeTruthy();
+    tones.set(alt, tone!);
     await expect(page.getByRole("img", { name: alt })).toHaveCSS(
       "object-fit",
       "cover",
@@ -475,6 +484,10 @@ test("wish images fill thumbnails, details keep their proportions and the grid u
     ["cup", "A landscape cup", 1000 / 350],
   ] as const) {
     await page.goto(`/en/lists/${listId}/wishes/e2e-design-${id}`);
+    await expect(page.locator("main [data-wish-tone]").first()).toHaveAttribute(
+      "data-wish-tone",
+      tones.get(alt)!,
+    );
     const image = page.getByRole("img", { name: alt });
     await expectImageLoaded(image);
     const bounds = await image.boundingBox();
@@ -483,10 +496,91 @@ test("wish images fill thumbnails, details keep their proportions and the grid u
       .locator('[class*="detail-image"]:visible')
       .boundingBox();
     expect(Math.abs(frame!.height - bounds!.height)).toBeLessThan(1);
+    if (id === "cup") {
+      const report = page.getByRole("button", {
+        name: "Report wish, Coffee cup",
+        exact: true,
+      });
+      await report.click();
+      const photo = page.getByRole("button", {
+        name: "Report wish photo",
+        exact: true,
+      });
+      await expectImageLoaded(photo.locator("img"));
+      await photo.click();
+      await expect(
+        page.getByRole("dialog", { name: "Report wish photo" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Send report" }),
+      ).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(report).toBeFocused();
+    }
     if (id === "book")
       await expect(
         page.getByText("About this wish", { exact: true }),
       ).toHaveCount(0);
     await accessible(page);
   }
+});
+
+test("Classic archive prints and theme artwork stay decorative across web languages and views", async ({
+  page,
+}, info) => {
+  const db = testPrisma();
+  try {
+    await db.wishlist.update({
+      where: { id: listId },
+      data: { theme: "botanical" },
+    });
+    for (const [id, title] of [
+      ["citrus", "Koti"],
+      ["flowers", "Kevät"],
+    ]) {
+      await db.wishlist.create({
+        data: {
+          id: "e2e-design-" + id,
+          title,
+          ownerId: "e2e-owner",
+          memberships: { create: { userId: "e2e-owner", role: "ADMIN" } },
+        },
+      });
+    }
+  } finally {
+    await db.$disconnect();
+  }
+  await signIn(page);
+  for (const [url, scheme] of [
+    ["/fi/lists", "light"],
+    ["/en/browse", "dark"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(url);
+    for (const [name, source] of [
+      ["Koti", "hero-bizzarria-citrus"],
+      ["Kevät", "hero-redon-flowers"],
+      [title, "shin-bijutsukai-0031"],
+    ]) {
+      const card = page
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("heading", { name, exact: true }) });
+      const print = card.locator("[data-art] img");
+      await print.scrollIntoViewIfNeeded();
+      await expectImageLoaded(print);
+      await expect(print).toHaveAttribute("src", new RegExp(source));
+      await expect(print).toHaveAttribute("alt", "");
+    }
+    await page.screenshot({
+      path: info.outputPath("list-art-" + scheme + ".png"),
+      fullPage: true,
+    });
+  }
+  await page.goto("/fi/lists/" + listId);
+  await page
+    .getByRole("button", { name: "Ilmoita listasta, " + title, exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ilmoita listasta" });
+  await expect(dialog.getByRole("radio")).toHaveCount(5);
+  await expect(dialog.getByText("Ilmoita listan kansikuvasta")).toHaveCount(0);
 });

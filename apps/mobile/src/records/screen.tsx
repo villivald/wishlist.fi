@@ -15,6 +15,7 @@ import {
   AccessibilityInfo,
   Linking,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   View,
@@ -22,14 +23,15 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Locale } from "@/i18n/config";
-import { Byline, PublicProfile } from "./discovery";
+import { ListPreview, Byline, PublicProfile } from "./discovery";
 import { Pagination } from "./pagination";
 import { Collection, CollectionHeader } from "./collection";
 import { formatWishPrice } from "@/features/wish/utils/money";
 import type { TabRead } from "./tab-read";
 import { TabTransition, useTabContent } from "../tab-transition";
 import { useRecords } from "./use-records";
-import { covers } from "../prototype/themes";
+import { ThemeBanner } from "../theme-choices";
+import { ActionRow } from "./rows";
 import {
   FocusContext,
   Button,
@@ -51,12 +53,12 @@ import type { OwnerMode } from "../auth/api";
 import type { SendBlock } from "../auth/blocked-accounts";
 import { ReportMenu, type SendReport } from "./report-menu";
 import { LeaveList, type LeaveAction } from "./leave-list";
-import { wishTotals } from "./list-summary";
+import { ListCounts } from "./list-counts";
 import { GroupInvitations } from "./groups";
 import type { GroupTarget } from "./links";
 import { IncomingInvitations, type SharingTarget } from "./sharing";
 import { ShareRecord } from "./share";
-import { Card, Grid } from "../cards";
+import { Card, Grid, StatusBadge } from "../cards";
 import { spokenWishInfo } from "../prototype/library";
 import { FavoriteButton, type SendFavorite } from "./favorite";
 import type { EditorTarget } from "./editor";
@@ -179,12 +181,17 @@ export function RecordsScreen({
   edit,
   disabled,
 }: Props) {
-  const { result, refresh, recheck, counts, pendingOwnRows } = useRecords(
-    controller,
-    target,
-    locale,
-    tabRead,
-  );
+  const [screenReader, setScreenReader] = useState(false);
+  useEffect(() => {
+    void AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader);
+    const subscription = AccessibilityInfo.addEventListener(
+      "screenReaderChanged",
+      setScreenReader,
+    );
+    return () => subscription.remove();
+  }, []);
+  const { result, refresh, recheck, pull, pulling, counts, pendingOwnRows } =
+    useRecords(controller, target, locale, tabRead);
   useTabContent(result !== undefined);
   const [linkFailed, setLinkFailed] = useState(false);
   const { c, t } = useControls();
@@ -269,15 +276,6 @@ export function RecordsScreen({
       wish.priceMinor !== null
         ? formatWishPrice(wish.priceMinor, wish.currency, t)
         : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  }
-  function meta(wish: Wish) {
-    return [
-      wish.management?.fulfilled && t("Fulfilled"),
-      wish.management?.hidden && t("Hidden"),
-      price(wish),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -489,14 +487,11 @@ export function RecordsScreen({
           info={[
             shared && list.ownerUsername && `@${list.ownerUsername}`,
             `${role}\u00a0· ${access(list)}`,
-            ownerMode && !list.reservationsEnabled
-              ? null
-              : wishTotals(list, locale),
           ]
             .filter(Boolean)
             .join("\n")}
-          source={covers[list.theme]}
-          media={picture(list.image)}
+          list={list}
+          media={<ListPreview small list={list} controller={controller} />}
           onPress={() => nav.open({ kind: "list", listId: list.id, page: 1 })}
         />
       );
@@ -550,10 +545,11 @@ export function RecordsScreen({
             {data.collection.items.map(
               ({ id, wishlist, wish, groupEnabled }) => (
                 <Panel key={id}>
-                  {groupEnabled && (
+                  {groupEnabled && (ownerMode || !edit) && (
                     <Label kind="bold">{t("Group reservation")}</Label>
                   )}
                   <Card
+                    inline
                     id={id}
                     copy={copy ? () => copy(wishlist.id, wish.id) : undefined}
                     name={wish.title}
@@ -570,18 +566,22 @@ export function RecordsScreen({
                     }
                   />
                   {!ownerMode && groupEnabled && edit && (
-                    <Button
-                      kind="row"
+                    <ActionRow
+                      divider
+                      icon="person.2"
+                      tail={tr("Manage", "Hallitse")}
                       testID={`group-${id}`}
-                      label={t("Manage group reservation")}
+                      label={t("Group reservation")}
                       spokenLabel={`${t("Manage group reservation")}, ${wish.title}`}
                       onPress={() => edit({ kind: "group", reservationId: id })}
                     />
                   )}
                   {!ownerMode && !groupEnabled && (
-                    <Button
-                      kind="danger"
-                      label={t("Cancel reservation")}
+                    <ActionRow
+                      divider
+                      icon="person"
+                      tail={t("Cancel")}
+                      label={tr("Individual reservation", "Oma varaus")}
                       spokenLabel={`${t("Cancel reservation")}, ${wish.title}`}
                       disabled={disabled}
                       testID={`release-${id}`}
@@ -619,15 +619,16 @@ export function RecordsScreen({
           (!list.canManage || (target.kind === "list" && !!target.from));
         const grid = (items: Wish[]) => (
           <Grid>
-            {items.map((wish, index) => (
+            {items.map((wish) => (
               <Card
                 tile
                 id={wish.id}
                 copy={copy ? () => copy(list.id, wish.id) : undefined}
                 key={wish.id}
                 name={wish.title}
-                tone={index}
-                info={meta(wish)}
+                hidden={wish.management?.hidden}
+                fulfilled={wish.management?.fulfilled}
+                info={price(wish)}
                 media={picture(wish.image, "wishTile")}
                 status={
                   wish.reservation.state === "available" ||
@@ -680,13 +681,7 @@ export function RecordsScreen({
               target={{ kind: "list", listId: list.id, page: 1 }}
             />
           );
-        const cover = picture(list.image) ?? (
-          <Image
-            source={covers[list.theme]}
-            style={styles.thumb}
-            accessible={false}
-          />
-        );
+        const cover = picture(list.image);
         return (
           <>
             {report ? (
@@ -700,11 +695,14 @@ export function RecordsScreen({
                   targetId={list.id}
                   title={list.title}
                   imageId={list.image?.id}
+                  thumbnail={picture(list.image, "report")}
                 />
               </Row>
             ) : (
               heading(list.title)
             )}
+            <ThemeBanner theme={list.theme} />
+            {publicView && cover}
             {list.canManage && edit && (!ownerMode || list.canAddOwnerWish) && (
               <Button
                 kind="primary"
@@ -733,7 +731,7 @@ export function RecordsScreen({
                   {heart}
                 </View>
                 {list.description && body(list.description)}
-                {note(wishTotals(list, locale))}
+                <ListCounts list={list} />
               </>
             ) : (
               <>
@@ -750,7 +748,9 @@ export function RecordsScreen({
                     {note(
                       `${access(list)} · ${list.reservationsEnabled && list.access !== "HIDDEN" ? t("Reservations enabled") : tr("Reservations off", "Varaukset pois")}`,
                     )}
-                    {!ownerMode && note(wishTotals(list, locale, false))}
+                    {!ownerMode && (
+                      <ListCounts list={list} showStatus={false} />
+                    )}
                   </View>
                 </View>
                 {list.description && body(list.description)}
@@ -824,7 +824,7 @@ export function RecordsScreen({
         const { wish } = data;
         const { reservation: booking, externalUrl: productUrl } = wish;
         const mine = booking.state === "mine" || booking.state === "group";
-        const info = meta(wish);
+        const info = price(wish);
         const manage = (mode: WishTarget["mode"]) =>
           edit?.({
             kind: "manageWish",
@@ -857,6 +857,7 @@ export function RecordsScreen({
                   targetId={wish.id}
                   title={wish.title}
                   imageId={wish.image?.id}
+                  thumbnail={picture(wish.image, "report")}
                 />
               </Row>
             ) : (
@@ -864,14 +865,33 @@ export function RecordsScreen({
             )}
             {mine && <Notice>{status(booking.state)}</Notice>}
             {picture(wish.image, "wish")}
-            <Row>
-              {!!info && (
-                <Label kind="bold" spokenLabel={spokenWishInfo(info, tr)}>
-                  {info}
-                </Label>
-              )}
-              {!mine && note(status(booking.state))}
-            </Row>
+            {(wish.management?.hidden ||
+              wish.management?.fulfilled ||
+              booking.state === "reserved") && (
+              <Row>
+                {wish.management?.hidden && (
+                  <StatusBadge label={t("Hidden")} kind="hidden" />
+                )}
+                {wish.management?.fulfilled && (
+                  <StatusBadge label={t("Fulfilled")} kind="fulfilled" />
+                )}
+                {booking.state === "reserved" && (
+                  <StatusBadge label={status(booking.state)} kind="reserved" />
+                )}
+              </Row>
+            )}
+            {(!!info || (!mine && booking.state !== "reserved")) && (
+              <Row>
+                {!!info && (
+                  <Label kind="bold" spokenLabel={spokenWishInfo(info, tr)}>
+                    {info}
+                  </Label>
+                )}
+                {!mine &&
+                  booking.state !== "reserved" &&
+                  note(status(booking.state))}
+              </Row>
+            )}
             {wish.description && body(wish.description)}
             {data.wishOnly ? (
               note(wish.wishlist.title)
@@ -981,24 +1001,24 @@ export function RecordsScreen({
               </>
             )}
             {copy && !data.wishOnly && (
-              <Row>
-                <Button
-                  compact
+              <>
+                <ActionRow
+                  divider
+                  icon="text.badge.plus"
                   testID="copy-wish"
-                  icon="doc.on.doc"
-                  label={tr("Copy wish", "Kopioi toive")}
+                  label={t("Copy wish to a list")}
                   onPress={() => manage("copy")}
                 />
                 {managing && (
-                  <Button
-                    compact
+                  <ActionRow
+                    divider
                     testID="move-wish"
                     icon="arrow.right"
                     label={t("Move wish")}
                     onPress={() => manage("move")}
                   />
                 )}
-              </Row>
+              </>
             )}
             {managing && (
               <Button
@@ -1110,20 +1130,20 @@ export function RecordsScreen({
         content(result)
       )}
       {inline && reservation}
-      {(result || !!pendingOwnRows?.length) && (!nav.back || ownerMode) && (
-        <Row>
-          {!nav.back && username && note(`@${username}`)}
-          {note(
-            ownerMode === "create"
-              ? tr("Private lists only", "Vain yksityiset listat")
-              : ownerMode
-                ? tr("Read only", "Vain luku")
-                : origin === liveWebsite
-                  ? "wishlist.fi"
+      {(ownerMode || origin !== liveWebsite) &&
+        (result || !!pendingOwnRows?.length) &&
+        (!nav.back || ownerMode) && (
+          <Row>
+            {!nav.back && username && note(`@${username}`)}
+            {note(
+              ownerMode === "create"
+                ? tr("Private lists only", "Vain yksityiset listat")
+                : ownerMode
+                  ? tr("Read only", "Vain luku")
                   : tr("Test data", "Testitiedot"),
-          )}
-        </Row>
-      )}
+            )}
+          </Row>
+        )}
     </>
   );
   return (
@@ -1182,25 +1202,37 @@ export function RecordsScreen({
               leading={accountAvatar}
               onPress={nav.account}
             />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={tr("Refresh", "Päivitä")}
-              onPress={() => {
-                restored.current = false;
-                refresh();
-              }}
-              style={({ pressed }) => ({
-                padding: 10,
-                minWidth: 44,
-                minHeight: 44,
-                opacity: pressed ? 0.6 : 1,
-              })}
-            >
-              <SymbolView name="arrow.clockwise" size={24} tintColor={c.ink} />
-            </Pressable>
+            {screenReader && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tr("Refresh", "Päivitä")}
+                onPress={() => {
+                  pull();
+                }}
+                style={({ pressed }) => ({
+                  padding: 10,
+                  minWidth: 44,
+                  minHeight: 44,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <SymbolView
+                  name="arrow.clockwise"
+                  size={24}
+                  tintColor={c.ink}
+                />
+              </Pressable>
+            )}
           </Row>
         </View>
         <ScrollView
+          refreshControl={
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={pull}
+              tintColor={c.ink}
+            />
+          }
           ref={scroll}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -1259,10 +1291,7 @@ export function RecordsScreen({
               </Row>
               {!ownerMode && (
                 <Toggle
-                  label={tr(
-                    "Show lists shared with me",
-                    "Näytä minulle jaetut listat",
-                  )}
+                  label={t("Include shared lists")}
                   value={!!target.shared}
                   onChange={nav.shared}
                 />

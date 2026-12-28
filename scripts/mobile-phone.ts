@@ -153,6 +153,9 @@ const server = createServer(
           ...(headers["x-wishlist-counts"] === "1" && {
             "x-wishlist-counts": "1",
           }),
+          ...(headers["x-wishlist-previews"] === "1" && {
+            "x-wishlist-previews": "1",
+          }),
           ...(headers["x-wishlist-membership"] === "1" && {
             "x-wishlist-membership": "1",
           }),

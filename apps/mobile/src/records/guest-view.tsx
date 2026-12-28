@@ -16,7 +16,7 @@ import {
   useColorScheme,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { Image } from "expo-image";
+
 import { formatWishPrice } from "@/features/wish/utils/money";
 import { createText } from "@/i18n/text";
 import type { Locale } from "@/i18n/config";
@@ -35,7 +35,7 @@ import {
   styles,
   useControls,
 } from "../prototype/ui";
-import { covers } from "../prototype/themes";
+import { ThemeBanner } from "../theme-choices";
 import { Card, Grid } from "../cards";
 import { Picture, type Reader } from "./artwork";
 import { Pagination } from "./pagination";
@@ -265,18 +265,13 @@ function GuestContent({
   return (
     <>
       <Label kind="heading">{result.title}</Label>
+      {"items" in result && <ThemeBanner theme={result.theme} />}
       {result.image ? (
         <Picture
           key={result.image.id}
           source={result.image}
           controller={reader}
           size={"items" in result ? "thumbnail" : "wish"}
-        />
-      ) : "items" in result ? (
-        <Image
-          style={styles.thumb}
-          source={covers[result.theme]}
-          accessible={false}
         />
       ) : null}
       {!!result.description && <Label>{result.description}</Label>}

@@ -176,34 +176,77 @@ export default async function SharingPage({
 
       <section
         className={managementStyles.panel}
-        aria-labelledby="invite-heading"
+        aria-labelledby="members-heading"
       >
         <div className={managementStyles.heading}>
-          <h2 id="invite-heading" className={sharingStyles["section-title"]}>
-            <Mail size={21} aria-hidden="true" />{" "}
-            <span>{t("Invite people")}</span>
+          <h2
+            id="members-heading"
+            className={sharingStyles["section-title"]}
+            tabIndex={-1}
+          >
+            <Users size={21} aria-hidden="true" />{" "}
+            <span>{t("People with access")}</span>{" "}
+            <span className={sharingStyles.count}>
+              {list._count.memberships}
+            </span>
           </h2>
           <p className={styles.muted}>
-            {t(
-              "They join with an account and can reserve gifts when reservations are enabled.",
+            {t("Manage each person’s role or remove their membership.")}
+            {list.premium && list._count.memberships === 1 && (
+              <>
+                {" "}
+                {t(
+                  "You’re the only member so far. Invite people to give them access.",
+                )}
+              </>
             )}
           </p>
         </div>
-
-        {list.premium ? (
-          <InvitationForm
-            publication={list.publication}
-            visibility={list.visibility}
-            guestLinks={list._count.guestLinks}
-            favorites={list.favorites}
-            listId={listId}
-            previousRecipients={list.previousRecipients}
-          />
-        ) : (
-          <p className={styles.muted}>
-            {t("Invitations are available when the owner has Premium.")}
-          </p>
-        )}
+        <ul className={sharingStyles.resources}>
+          {list.memberships.map((member) => (
+            <MemberAccess
+              key={member.id}
+              member={member}
+              listId={listId}
+              ownerId={list.ownerId}
+              viewerId={user.id}
+              premium={list.premium}
+              hidden={!visible}
+            />
+          ))}
+        </ul>
+        <details className={sharingStyles["role-help"]}>
+          <summary>{t("About roles and ownership")}</summary>
+          <div className={sharingStyles["role-help-body"]}>
+            <p>
+              <strong>{t("Members")}</strong>{" "}
+              {t(
+                "can view available wishes and reserve gifts when enabled. They cannot open hidden lists.",
+              )}
+            </p>
+            <p>
+              <strong>{t("Admins")}</strong>{" "}
+              {t(
+                "can edit wishes and settings, invite people, and manage access. Some changes need the owner’s Premium plan.",
+              )}
+            </p>
+            <p>
+              <Shield size={16} aria-hidden="true" />{" "}
+              <strong>{t("The owner")}</strong>{" "}
+              {t(
+                "is also an admin. Only the owner can transfer the list to another admin, and must do that before leaving.",
+              )}
+            </p>
+          </div>
+        </details>
+        <Pagination
+          label={t("Member pages")}
+          page={list.membersPage}
+          total={list.memberPages}
+          href={(target) =>
+            `${pageUrl(target, list.invitationsPage)}#members-heading`
+          }
+        />
       </section>
 
       <section
@@ -288,9 +331,7 @@ export default async function SharingPage({
           <p className={styles.muted}>
             {list.invitationsPage > 1
               ? t("No invitations on this page.")
-              : list.premium
-                ? t("No pending invitations. Send one above to get started.")
-                : t("No pending invitations.")}
+              : t("No pending invitations.")}
           </p>
         )}
         <Pagination
@@ -305,78 +346,40 @@ export default async function SharingPage({
 
       <section
         className={managementStyles.panel}
-        aria-labelledby="members-heading"
+        aria-labelledby="invite-heading"
       >
         <div className={managementStyles.heading}>
           <h2
-            id="members-heading"
-            className={sharingStyles["section-title"]}
             tabIndex={-1}
+            id="invite-heading"
+            className={sharingStyles["section-title"]}
           >
-            <Users size={21} aria-hidden="true" />{" "}
-            <span>{t("People with access")}</span>{" "}
-            <span className={sharingStyles.count}>
-              {list._count.memberships}
-            </span>
+            <Mail size={21} aria-hidden="true" />{" "}
+            <span>{t("Invite people")}</span>
           </h2>
           <p className={styles.muted}>
-            {t("Manage each person’s role or remove their membership.")}
-            {list.premium && list._count.memberships === 1 && (
-              <>
-                {" "}
-                {t(
-                  "Only you have joined so far. Invite someone above to share this list.",
-                )}
-              </>
+            {t(
+              "They join with an account and can reserve gifts when reservations are enabled.",
             )}
           </p>
         </div>
-        <ul className={sharingStyles.resources}>
-          {list.memberships.map((member) => (
-            <MemberAccess
-              key={member.id}
-              member={member}
-              listId={listId}
-              ownerId={list.ownerId}
-              viewerId={user.id}
-              premium={list.premium}
-              hidden={!visible}
-            />
-          ))}
-        </ul>
-        <details className={sharingStyles["role-help"]}>
-          <summary>{t("About roles and ownership")}</summary>
-          <div className={sharingStyles["role-help-body"]}>
-            <p>
-              <strong>{t("Members")}</strong>{" "}
-              {t(
-                "can view available wishes and reserve gifts when enabled. They cannot open hidden lists.",
-              )}
-            </p>
-            <p>
-              <strong>{t("Admins")}</strong>{" "}
-              {t(
-                "can edit wishes and settings, invite people, and manage access. Some changes need the owner’s Premium plan.",
-              )}
-            </p>
-            <p>
-              <Shield size={16} aria-hidden="true" />{" "}
-              <strong>{t("The owner")}</strong>{" "}
-              {t(
-                "is also an admin. Only the owner can transfer the list to another admin, and must do that before leaving.",
-              )}
-            </p>
-          </div>
-        </details>
-        <Pagination
-          label={t("Member pages")}
-          page={list.membersPage}
-          total={list.memberPages}
-          href={(target) =>
-            `${pageUrl(target, list.invitationsPage)}#members-heading`
-          }
-        />
+
+        {list.premium ? (
+          <InvitationForm
+            publication={list.publication}
+            visibility={list.visibility}
+            guestLinks={list._count.guestLinks}
+            favorites={list.favorites}
+            listId={listId}
+            previousRecipients={list.previousRecipients}
+          />
+        ) : (
+          <p className={styles.muted}>
+            {t("Invitations are available when the owner has Premium.")}
+          </p>
+        )}
       </section>
+
       <section
         className={`${managementStyles.panel} ${sharingStyles["guest-section"]}`}
         aria-labelledby="guest-access-heading"

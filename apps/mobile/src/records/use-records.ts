@@ -36,6 +36,7 @@ export function useRecords(
       ? response.value
       : undefined;
   const previous = useRef(target);
+  const [pendingPull, startPull] = useState<ReadTarget>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const last = previous.current;
@@ -47,8 +48,10 @@ export function useRecords(
       target.q &&
       (last.kind === "browse" || last.kind === "favorites") &&
       last.q !== target.q;
-    const setResult = (value: Content | "missing" | "offline") =>
+    const setResult = (value: Content | "missing" | "offline") => {
+      startPull(undefined);
       receive({ target, value });
+    };
     const first = tabRead?.take(target);
     const task = first?.task ?? new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -113,6 +116,16 @@ export function useRecords(
       response.value.kind === "collection"
         ? response.value.collection.counts
         : undefined,
+    pulling: pendingPull === target,
+    pull: () => {
+      if (
+        (target.kind === "browse" || target.kind === "favorites") &&
+        (target.q?.length ?? 0) > 120
+      )
+        return;
+      startPull(target);
+      setRevision((n) => n + 1);
+    },
     recheck: () => setRevision((n) => n + 1),
     refresh: () => {
       receive({ target });

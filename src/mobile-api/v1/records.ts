@@ -45,7 +45,10 @@ export const listsPage = pageResponse(
 export const libraryPage = pageResponse(
   z.union([
     z.strictObject({ hidden: z.literal(true), membershipId: id.optional() }),
-    listCard.extend({ isOwner: z.boolean() }),
+    listCard.extend({
+      isOwner: z.boolean(),
+      previewImages: z.array(artwork).max(3).optional(),
+    }),
   ]),
 );
 export const ownProfile = z.strictObject({

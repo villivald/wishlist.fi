@@ -161,6 +161,7 @@ export default async function ListPage({
                     targetId={list.id}
                     title={title}
                     imageId={list.image?.id}
+                    image={list.image}
                   />
                 )}
                 {list.canInteract && user?.emailVerified && (

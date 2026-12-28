@@ -126,12 +126,19 @@ export const library = dailyEndpoint(async (request) => {
     page(request),
     true,
   );
+  const previews = request.headers.get("X-Wishlist-Previews") === "1";
   const expanded = includeMembership(request);
   const totals = includesWishCounts(request);
   const items = lists.map((list) =>
     list.title === null
       ? { hidden: true, ...(expanded && { membershipId: list.membership.id }) }
-      : { ...card(list, totals), isOwner: list.isOwner },
+      : {
+          ...card(list, totals),
+          isOwner: list.isOwner,
+          ...(previews && {
+            previewImages: list.image ? [] : list.previewImages.map(image),
+          }),
+        },
   );
   return json(libraryPage.parse({ ...paging, items }));
 }, "page");

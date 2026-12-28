@@ -1,11 +1,14 @@
-import { BookOpen, UserRound } from "lucide-react";
+import { Gift, UserRound } from "lucide-react";
+import Image from "next/image";
 import type { ReactNode } from "react";
 import { MediaImage } from "@/features/media/components/media-image";
 import type { MediaImage as ImageDetails } from "@/features/media/types";
 import { CARD_IMAGE_SIZES, STACK_IMAGE_SIZES } from "@/features/media/variants";
+import { listThemes, resolveListTheme } from "@/features/premium/themes";
 import { Link } from "@/i18n/navigation";
 import { useText } from "@/i18n/use-text";
 import styles from "./cards.module.css";
+import { archivePrint, archivePrints } from "./wish-tones";
 
 export function CardMediaLink({
   path,
@@ -31,19 +34,24 @@ export function CardMediaLink({
 export function CardMedia({
   image,
   kind = "wish",
+  priority = false,
   curated = false,
   singleOnMobile = false,
   guestListId,
   title,
+  theme,
 }: {
+  theme?: string;
   image: ImageDetails | null;
+  priority?: boolean;
   kind?: "wish" | "list";
   curated?: boolean;
   singleOnMobile?: boolean;
   guestListId?: string;
   title?: string;
 }) {
-  const t = useText();
+  const art =
+    kind === "list" ? listThemes[resolveListTheme(theme)].artwork : null;
   const sizes = [
     singleOnMobile && "(max-width: 760px) min(25vw, 7rem)",
     curated && "(max-width: 640px) 112px",
@@ -69,17 +77,28 @@ export function CardMedia({
           sizes={sizes}
         />
       ) : (
-        <div className={styles.placeholder} aria-hidden="true">
-          {(curated || singleOnMobile) && (
-            <BookOpen
-              className={styles["cover-icon"]}
-              size={26}
-              aria-hidden="true"
-            />
+        <div
+          className={styles.placeholder}
+          aria-hidden="true"
+          data-art={art ? "theme" : kind}
+        >
+          <Image
+            loading={priority ? "eager" : "lazy"}
+            alt=""
+            src={
+              art
+                ? `/illustrations/themes/${art}`
+                : `/illustrations/archive/${archivePrints[archivePrint(kind, title ?? "")]}`
+            }
+            width={400}
+            height={400}
+            sizes={sizes}
+          />
+          {kind === "wish" && (
+            <span className={styles.seal}>
+              <Gift size={26} />
+            </span>
           )}
-          <span className={styles["placeholder-title"]}>
-            {title ?? (kind === "wish" ? t("Wish") : t("List"))}
-          </span>
         </div>
       )}
     </div>
@@ -92,7 +111,9 @@ export function ListPreview({
   curated = false,
   singleOnMobile = false,
   title,
+  theme,
 }: {
+  theme?: string;
   image: ImageDetails | null;
   images: ImageDetails[];
   curated?: boolean;
@@ -105,6 +126,7 @@ export function ListPreview({
     return (
       <CardMedia
         image={image}
+        theme={theme}
         curated={curated}
         singleOnMobile={singleOnMobile}
         kind="list"

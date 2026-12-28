@@ -64,8 +64,7 @@ try {
     page.getByRole("button", { name, exact: true });
   await page.goto(origin + "/en/lists/" + id);
   await page.waitForLoadState("networkidle");
-  await button("More options for " + title).click();
-  await button("Report list").click();
+  await button("Report list, " + title).click();
   await expect(button("Send report")).toBeDisabled();
   await dialog.getByLabel("Spam or scam").check();
   await button("Send report").click();
@@ -73,7 +72,7 @@ try {
     timeout: 12000,
   });
   await button("Close").click();
-  await expect(button("More options for " + title)).toBeFocused();
+  await expect(button("Report list, " + title)).toBeFocused();
   assert.deepEqual(await reports(), [
     { targetId: id, reason: "spam", note: "" },
   ]);
@@ -81,8 +80,7 @@ try {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(origin + "/fi/lists/" + id + "/wishes/" + wishId);
   await page.waitForLoadState("networkidle");
-  await button("Lisää valintoja kohteelle Flowers").click();
-  await button("Ilmoita toiveesta").click();
+  await button("Ilmoita toiveesta, Flowers").click();
   await dialog.getByLabel("Häirintä tai uhkailu").check();
   await dialog.getByRole("textbox").fill("Testi");
   await expect(button("Lähetä ilmoitus")).toBeEnabled();
@@ -101,8 +99,7 @@ try {
           assert.equal((await reports()).length, 1);
         },
         async restrict() {
-          await button("Lisää valintoja kohteelle Flowers").click();
-          await button("Ilmoita toiveesta").click();
+          await button("Ilmoita toiveesta, Flowers").click();
           await dialog.getByLabel("Häirintä tai uhkailu").check();
           await dialog.getByRole("textbox").fill("Private sample note");
           await db.wishlist.update({
@@ -112,9 +109,7 @@ try {
           await button("Lähetä ilmoitus").click();
           await expect(dialog.getByRole("alert")).toBeVisible();
           await button("Sulje").click();
-          await expect(button("Lisää valintoja kohteelle Flowers")).toHaveCount(
-            0,
-          );
+          await expect(button("Ilmoita toiveesta, Flowers")).toHaveCount(0);
         },
       },
       "reports",

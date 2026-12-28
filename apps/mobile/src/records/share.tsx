@@ -1,3 +1,4 @@
+import { ActionRow } from "./rows";
 import { setStringAsync } from "expo-clipboard";
 import { useState } from "react";
 import { AccessibilityInfo, Alert, Share, Text, View } from "react-native";
@@ -65,7 +66,7 @@ export function ShareRecord({
   locale: Locale;
   target: RecordTarget;
 }) {
-  const { c } = useControls();
+  const { c, t } = useControls();
   const fi = locale === "fi";
   const [expanded, expand] = useState(standalone);
   const url = recordLink(origin, locale, target);
@@ -75,9 +76,28 @@ export function ShareRecord({
       ? fi
         ? "Jaa lista"
         : "Share list"
-      : fi
-        ? "Jaa toive"
-        : "Share wish";
+      : t("Share wish");
+  if (target.kind === "wish")
+    return (
+      <>
+        <ActionRow
+          icon="square.and.arrow.up"
+          label={title}
+          spokenLabel={title}
+          detail={t("The link doesn’t change access.")}
+          onPress={async () => {
+            try {
+              // Pass the complete address as text so Copy also works in plain-text fields.
+              await Share.share({ message: url });
+              expand(false);
+            } catch {
+              expand(true);
+            }
+          }}
+        />
+        {expanded && <LinkActions locale={locale} url={url} copyOnly />}
+      </>
+    );
   const trigger = (
     <Button
       label={title}
@@ -126,10 +146,12 @@ export function LinkActions({
   locale,
   url,
   primary = false,
+  copyOnly = false,
 }: {
   locale: Locale;
   url: string;
   primary?: boolean;
+  copyOnly?: boolean;
 }) {
   const { c } = useControls();
   const fi = locale === "fi";
@@ -170,25 +192,27 @@ export function LinkActions({
           icon="doc.on.doc"
           onPress={() => void copy()}
         />
-        <Button
-          compact={!primary}
-          paired={primary}
-          kind={primary ? "primary" : "outline"}
-          icon="square.and.arrow.up"
-          label={
-            primary
-              ? fi
-                ? "Jaa linkki"
-                : "Share link"
-              : fi
-                ? "Jaa…"
-                : "Share…"
-          }
-          onPress={() => {
-            show("");
-            void Share.share({ url }).catch(() => show(manual));
-          }}
-        />
+        {!copyOnly && (
+          <Button
+            compact={!primary}
+            paired={primary}
+            kind={primary ? "primary" : "outline"}
+            icon="square.and.arrow.up"
+            label={
+              primary
+                ? fi
+                  ? "Jaa linkki"
+                  : "Share link"
+                : fi
+                  ? "Jaa…"
+                  : "Share…"
+            }
+            onPress={() => {
+              show("");
+              void Share.share({ url }).catch(() => show(manual));
+            }}
+          />
+        )}
       </View>
       {!!feedback && (
         <Text style={[styles.text, styles.note, { color: c.ink }]}>

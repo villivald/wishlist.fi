@@ -159,7 +159,7 @@ test("Open stays aligned with four, five and six wish actions", async ({
     .getByText("Your list", { exact: true })
     .boundingBox())!;
   const placeholder = (await six
-    .locator('[class*="_placeholder-title"]')
+    .locator('[data-art="wish"] svg')
     .boundingBox())!;
   expect(placeholder.y).toBeGreaterThanOrEqual(badge.y + badge.height);
   await six.screenshot({

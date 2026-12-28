@@ -878,6 +878,11 @@ describe("signed-in record reads", () => {
         "X-Wishlist-Membership",
       ),
     ).toBe("1");
+    expect(
+      new Headers(transport.mock.calls[0][1]?.headers).get(
+        "X-Wishlist-Previews",
+      ),
+    ).toBe("1");
     await expect(api.records(shared, token, signal)).rejects.toThrow();
     const input = {
       membershipId: row.membershipId,

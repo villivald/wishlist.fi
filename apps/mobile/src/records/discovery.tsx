@@ -5,21 +5,21 @@ import { Image } from "expo-image";
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { useCardDisplay } from "../tab-transition";
 import { Card, Grid, PremiumBadge } from "../cards";
-import { PickRows } from "../picks";
+import { PickRows, picksFit } from "../picks";
 import { covers } from "../prototype/themes";
 import {
   Avatar,
   Button,
-  Icon,
   Label,
   Row,
   styles,
   useControls,
   useTrigger,
+  art,
 } from "../prototype/ui";
-import { Picture, type Reader } from "./artwork";
+import { Picture, pickFrames, type Reader } from "./artwork";
 import type { Content, Artwork } from "./load";
-import { wishTotals } from "./list-summary";
+import { archivePrint } from "@/components/cards/wish-tones";
 import type { Navigation } from "./navigation";
 
 type Profile = Extract<Content, { kind: "person" }>["profile"];
@@ -38,10 +38,16 @@ export function DiscoveryPicks({
     id: string;
     title: string;
     description?: string | null;
+    theme?: List["theme"];
     image: Artwork | null;
     previewImages?: Artwork[];
   }[];
 }) {
+  const { width, fontScale } = useWindowDimensions();
+  const size =
+    compact && picksFit(width / fontScale, items.length)
+      ? "compactPick"
+      : "pick";
   return (
     <PickRows
       compact={compact}
@@ -55,11 +61,15 @@ export function DiscoveryPicks({
             <Picture
               key={source.id}
               source={source}
-              size={compact ? "compactPick" : "pick"}
+              size={size}
               controller={controller}
             />
           ) : (
-            <Icon name="gift" size={compact ? 20 : 32} />
+            <Image
+              source={listPrint(item)}
+              style={pickFrames[size]}
+              accessible={false}
+            />
           ),
           open: () =>
             nav.open({ kind: "list", listId: item.id, page: 1, from: "pick" }),
@@ -69,7 +79,21 @@ export function DiscoveryPicks({
   );
 }
 
-function ListPreview({ list, controller }: { list: List; controller: Reader }) {
+function listPrint(list: { title: string; theme?: List["theme"] }) {
+  return list.theme && list.theme !== "classic"
+    ? covers[list.theme]
+    : art[archivePrint("list", list.title)];
+}
+
+export function ListPreview({
+  list,
+  controller,
+  small = false,
+}: {
+  list: Pick<List, "title" | "image" | "previewImages" | "theme">;
+  controller: Reader;
+  small?: boolean;
+}) {
   const displayed = useCardDisplay(!list.image && !list.previewImages?.length);
   if (list.image)
     return (
@@ -77,30 +101,33 @@ function ListPreview({ list, controller }: { list: List; controller: Reader }) {
         key={list.image.id}
         source={list.image}
         controller={controller}
-        size="listTile"
+        size={small ? "thumbnail" : "listTile"}
       />
     );
   const images = list.previewImages ?? [];
   if (!images.length)
     return (
       <Image
-        source={covers[list.theme]}
+        source={listPrint(list)}
         onDisplay={displayed}
         onError={displayed}
-        style={[styles.hero, { aspectRatio: 4 / 3 }]}
+        style={small ? styles.thumb : [styles.hero, { aspectRatio: 4 / 3 }]}
         accessible={false}
       />
     );
   const photo = (image: Artwork) => (
     <View key={image.id} style={{ flex: 1 }}>
-      <Picture source={image} controller={controller} size="preview" />
+      <Picture
+        source={image}
+        controller={controller}
+        size={small ? "smallPreview" : "preview"}
+      />
     </View>
   );
   return (
     <View
       style={{
-        width: "100%",
-        aspectRatio: 4 / 3,
+        ...(small ? styles.thumb : { width: "100%", aspectRatio: 4 / 3 }),
         flexDirection: "row",
         overflow: "hidden",
         borderRadius: 14,
@@ -123,7 +150,6 @@ export function ListGallery({
   controller,
   source,
 }: Props & { items: List[]; source: "browse" | "favorites" | "person" }) {
-  const { t } = useControls();
   return (
     <Grid>
       {items.map((list, index) => {
@@ -134,11 +160,11 @@ export function ListGallery({
             id={list.id}
             name={list.title}
             tone={index}
+            list={list}
             info={[
               source !== "person" &&
                 list.ownerUsername &&
                 `@${list.ownerUsername}`,
-              wishTotals(list, t.locale === "fi" ? "fi" : "en"),
             ]
               .filter(Boolean)
               .join("\n")}
@@ -278,6 +304,15 @@ export function PublicProfile({
             title={"@" + profile.username}
             targetId={profile.reportRef}
             imageId={profile.image?.id}
+            thumbnail={
+              profile.image && (
+                <Picture
+                  source={profile.image}
+                  controller={controller}
+                  size="report"
+                />
+              )
+            }
           />
         )}
       </Row>

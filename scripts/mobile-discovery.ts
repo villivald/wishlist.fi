@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { assertTestDatabase, testEnvironment } from "../e2e/environment";
 import { simulatorCheck } from "../e2e/mobile-simulator";
 import { imageStoragePaths } from "../src/features/media/variants";
+import { postingVersion } from "../src/features/moderation/posting-rules";
 
 Object.assign(process.env, testEnvironment);
 assertTestDatabase(process.env);
@@ -32,6 +33,8 @@ try {
         username: id,
         email: `${id}@example.test`,
         emailVerified: true,
+        postingRulesVersion: postingVersion,
+        postingRulesAcceptedAt: new Date(),
         name: id === person ? "Aino Lehtinen" : "Editorial team",
         description:
           id === person ? "I love growing flowers and sharing books." : null,

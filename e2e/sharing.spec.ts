@@ -281,9 +281,7 @@ test("wrong accounts cannot inspect invitations; revocation invalidates an open 
     await page
       .getByRole("button", { name: "Cancel invitation", exact: true })
       .click();
-    await expect(
-      page.getByText("No pending invitations. Send one above to get started."),
-    ).toBeVisible();
+    await expect(page.getByText("No pending invitations.")).toBeVisible();
     await other
       .getByRole("checkbox", { name: /I accept this invitation/ })
       .check();

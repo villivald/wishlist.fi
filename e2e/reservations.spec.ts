@@ -271,7 +271,7 @@ test("disabling preserves reservations, fulfillment ends them, and reopening nev
     await owner.goto("/fi/lists");
     await expect(
       card.getByText("0 vapaata toivetta", { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(card.getByText("1 varattuna", { exact: true })).toBeVisible();
     await expect(
       card.getByText("Varaukset pois käytöstä", { exact: true }),
@@ -307,6 +307,9 @@ test("disabling preserves reservations, fulfillment ends them, and reopening nev
     await owner.goto("/en/lists");
     await expect(
       card.getByText("1 available wish", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      card.getByText("Reservations off", { exact: true }),
     ).toBeVisible();
     await expect(card.getByText("0 reserved", { exact: true })).toHaveCount(0);
     await page.goto(wishUrl);

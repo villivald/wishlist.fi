@@ -282,6 +282,7 @@ export function createApi(
           (path.startsWith("library?") ||
             /^lists\/[\w-]+(?:\?|$)/.test(path)) && {
             "X-Wishlist-Membership": "1",
+            ...(path.startsWith("library?") && { "X-Wishlist-Previews": "1" }),
           }),
         ...(!restricted &&
           method === "GET" &&

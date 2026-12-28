@@ -24,7 +24,14 @@ export function reportCopy(
     profile: t("Report profile"),
     list: t("Report list"),
     wish: t("Report wish"),
-    image: t("Report image"),
+    image:
+      kind === "list"
+        ? t("Report list cover")
+        : kind === "wish"
+          ? t("Report wish photo")
+          : kind === "profile"
+            ? t("Report profile photo")
+            : t("Report image"),
     invitation: t("Report invitation"),
     groupInvitation: t("Report invitation"),
   };
@@ -32,7 +39,11 @@ export function reportCopy(
   const targets: ReportTarget[] = [{ kind, targetId }];
   if (imageId) targets.push({ kind: "image", targetId: imageId });
   return {
-    menu: t("More options for {title}", { title }),
+    reportOnly: kind === "list" || kind === "wish",
+    menu:
+      kind === "list" || kind === "wish"
+        ? [labels[kind], title].join(", ")
+        : t("More options for {title}", { title }),
     targets,
     labels,
     reasons: reportReasons.map((value) => ({ value, label: reasons[value] })),

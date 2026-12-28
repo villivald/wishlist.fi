@@ -54,8 +54,10 @@ export function useAccountAvatar(
   );
 }
 export type PictureSize =
+  | "report"
   | "pick"
   | "compactPick"
+  | "smallPreview"
   | "preview"
   | "thumbnail"
   | "listTile"
@@ -64,14 +66,21 @@ export type PictureSize =
   | "wish";
 const pixels = {
   thumbnail: 200,
+  report: 200,
   pick: 200,
   compactPick: 200,
+  smallPreview: 200,
   preview: 400,
   avatar: 200,
   listTile: 400,
   wishTile: 400,
   wish: 800,
 };
+export const pickFrames = {
+  pick: { width: 62, height: 62, borderRadius: 9 },
+  compactPick: { width: "100%", height: 50, borderRadius: 9 },
+} as const;
+
 export function Picture({
   source,
   controller,
@@ -94,8 +103,9 @@ export function Picture({
   );
   const frame = {
     thumbnail: styles.thumb,
-    pick: { width: 62, height: 62, borderRadius: 9 },
-    compactPick: { width: 32, height: 32, borderRadius: 9 },
+    ...pickFrames,
+    report: { width: 40, height: 40, borderRadius: 8 },
+    smallPreview: { width: "100%", height: "100%", borderRadius: 0 },
     preview: { width: "100%", height: "100%", borderRadius: 0 },
     avatar: {
       width: avatarSize,

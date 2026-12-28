@@ -221,14 +221,13 @@ export function Collection({
       )}
       {data.view === "wishes" && (
         <Grid>
-          {data.items.map((wish, index) => (
+          {data.items.map((wish) => (
             <Card
               tile
               key={wish.id}
               id={wish.id}
               copy={copy ? () => copy(wish.listId, wish.id) : undefined}
               name={wish.title}
-              tone={index}
               info={[
                 wish.ownerUsername ? `@${wish.ownerUsername}` : "Wishlist",
                 price(wish),

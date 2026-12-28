@@ -31,6 +31,7 @@ export function MyListCard({
 }) {
   const t = useText();
   const title = getCuratedWishlistCopy(list, t.locale)?.title ?? list.title;
+  const enabled = list.publication === "PUBLISHED" && list.reservationsEnabled;
   const path = navigationPath(listPath(list.id), "lists");
   return (
     <li className={shell["list-card"]}>
@@ -38,6 +39,7 @@ export function MyListCard({
         {title ? (
           <CardMediaLink path={path} title={title}>
             <ListPreview
+              theme={list.theme}
               image={list.image}
               images={list.previewImages}
               title={title}
@@ -84,10 +86,11 @@ export function MyListCard({
         {title ? (
           <>
             <ListWishCounts
+              enabled={enabled}
               availableWishCount={list.availableWishCount}
               reservedWishCount={list.reservedWishCount}
             />
-            <ReservationAvailability enabled={list.reservationsEnabled} />
+            <ReservationAvailability enabled={enabled} />
             <CardActions
               path={listPath(list.id)}
               section="lists"

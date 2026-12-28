@@ -38,7 +38,10 @@ export function cardPhotos(reader: Reader) {
       for (const { wish } of data.collection.items) start(wish.image, 200);
     } else if (data.kind === "lists") {
       for (const item of data.collection.items)
-        if ("image" in item) start(item.image, 200);
+        if ("image" in item) {
+          if (item.image) start(item.image, 200);
+          else for (const photo of item.previewImages ?? []) start(photo, 200);
+        }
     } else if (data.kind === "collection") {
       const { collection } = data;
       if (collection.view === "lists") {

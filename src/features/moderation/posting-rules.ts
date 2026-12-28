@@ -38,6 +38,11 @@ export class PostingError extends Error {
 export function postingCopy(t: ReturnType<typeof createTranslator>) {
   return {
     title: t("Before you post"),
+    headings: [
+      t("Respect others"),
+      t("Photos and privacy"),
+      t("Product links"),
+    ],
     rules: [
       t(
         "Treat people with respect. No harassment, threats, hate speech or sexual exploitation.",

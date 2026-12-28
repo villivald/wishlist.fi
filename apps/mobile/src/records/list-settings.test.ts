@@ -70,14 +70,16 @@ it("keeps counts with their labels in both languages and omits empty reservation
     reservedWishCount: 2,
     reservationsEnabled: false,
   };
-  expect(wishTotals(counts, "en")).toBe(
-    "0\u00a0available\u00a0· 2\u00a0reserved\u00a0· Reservations off",
-  );
-  expect(wishTotals(counts, "fi", false)).toBe(
-    "Vapaana\u00a00\u00a0· 2\u00a0varattuna",
-  );
+  expect(wishTotals(counts, "en")).toBe("2\u00a0reserved, Reservations off");
+  expect(
+    wishTotals(
+      { ...counts, access: "HIDDEN", reservationsEnabled: true },
+      "en",
+    ),
+  ).toBe("2\u00a0reserved, Reservations off");
+  expect(wishTotals(counts, "fi", false)).toBe("2\u00a0varattuna");
   expect(wishTotals({ ...counts, reservedWishCount: 0 }, "fi")).toBe(
-    "Vapaana\u00a00\u00a0· Varaukset pois",
+    "Varaukset pois",
   );
   expect(
     wishTotals({ availableWishCount: 1, reservationsEnabled: true }, "en"),

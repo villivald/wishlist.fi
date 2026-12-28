@@ -1,7 +1,15 @@
+import {
+  archivePrint,
+  wishTone,
+  wishTones,
+} from "@/components/cards/wish-tones";
+import { ListCounts } from "./records/list-counts";
+import { wishTotals, type Counts } from "./records/list-summary";
 import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import {
+  art,
   Avatar,
   Icon,
   Label,
@@ -51,6 +59,10 @@ export function Card({
   tone = 0,
   person = false,
   premium = false,
+  list,
+  hidden,
+  fulfilled,
+  inline = false,
 }: {
   name: string;
   id?: string;
@@ -64,13 +76,20 @@ export function Card({
   tone?: number;
   person?: boolean;
   premium?: boolean;
+  list?: Counts;
+  hidden?: boolean;
+  fulfilled?: boolean;
+  inline?: boolean;
 }) {
   const { c, t } = useControls();
   const tr = (en: string, fi: string) => (t.locale === "fi" ? fi : en);
   const { width, fontScale } = useWindowDimensions();
   const testID = id ? `record-${id}` : undefined;
   const trigger = useTrigger(testID ?? name, onPress);
-  const displayed = useCardDisplay(media == null && !!source);
+  const fallback = !media && !source && !person;
+  const displayed = useCardDisplay(media == null && (!!source || fallback));
+  const cardTone =
+    id && !person && !list ? wishTones.indexOf(wishTone(id)) : tone;
   const wide = tile || width / fontScale < 290;
   const twoColumns = tile && width / fontScale >= 335;
   return (
@@ -81,7 +100,10 @@ export function Card({
       accessibilityLabel={[
         name,
         spokenWishInfo(info, tr),
+        hidden && t("Hidden"),
+        fulfilled && t("Fulfilled"),
         status,
+        list && wishTotals(list, t.locale === "fi" ? "fi" : "en"),
         premium && "Premium",
       ]
         .filter(Boolean)
@@ -102,8 +124,13 @@ export function Card({
         {
           padding: 11,
           opacity: pressed ? 0.65 : 1,
-          backgroundColor: tile ? c.tones[tone % 3] : c.surface,
+          backgroundColor: tile ? c.tones[cardTone % 3] : c.surface,
           borderColor: c.border,
+        },
+        inline && {
+          borderWidth: 0,
+          padding: 0,
+          backgroundColor: "transparent",
         },
         person && { width: "100%" },
         tile && { width: twoColumns ? "48%" : "100%" },
@@ -120,39 +147,49 @@ export function Card({
           />
         ) : person ? (
           <Avatar name={name.replace(/^@/, "")} tone={tone} />
-        ) : twoColumns ? (
+        ) : (
           <View
             style={[
-              styles.hero,
+              wide ? styles.hero : styles.thumb,
               {
                 backgroundColor: c.surface,
+                overflow: "hidden",
                 alignItems: "center",
                 justifyContent: "center",
               },
             ]}
           >
-            <Icon name="gift" size={44} color={c.muted} />
+            <Image
+              accessible={false}
+              onDisplay={displayed}
+              onError={displayed}
+              source={art[archivePrint("wish", name)]}
+              style={{
+                position: "absolute",
+                width: "100%",
+                height: "100%",
+                opacity: 0.65,
+              }}
+            />
+            <View
+              style={{
+                borderRadius: 32,
+                backgroundColor: c.surface,
+                padding: wide ? 12 : 8,
+              }}
+            >
+              <Icon name="gift" size={wide ? 26 : 20} />
+            </View>
           </View>
-        ) : (
-          <Icon name="gift" size={32} />
         ))}
       <View style={wide ? { gap: 6 } : styles.copy}>
         <Label kind="title">{name}</Label>
+        {hidden && <StatusBadge label={t("Hidden")} kind="hidden" />}
+        {fulfilled && <StatusBadge label={t("Fulfilled")} kind="fulfilled" />}
+        {status && <StatusBadge label={status} kind="reserved" />}
         {!!info && <Label kind="note">{info}</Label>}
+        {list && <ListCounts list={list} />}
         {premium && <PremiumBadge />}
-        {status && (
-          <View
-            style={{
-              alignSelf: "flex-start",
-              borderRadius: 10,
-              paddingHorizontal: 7,
-              paddingVertical: 4,
-              backgroundColor: c.surface,
-            }}
-          >
-            <Label kind="note">{status}</Label>
-          </View>
-        )}
       </View>
       {!wide && <Icon name="chevron.right" color={c.muted} size={14} />}
     </Pressable>
@@ -169,6 +206,54 @@ export function Grid({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+    </View>
+  );
+}
+
+export function StatusBadge({
+  label,
+  kind,
+}: {
+  label: string;
+  kind: "hidden" | "reserved" | "fulfilled";
+}) {
+  const { c } = useControls();
+  const hidden = kind === "hidden";
+  const { color, backgroundColor } = hidden ? c.hidden : c.reserved;
+  return (
+    <View
+      style={{
+        maxWidth: "100%",
+        alignSelf: "flex-start",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        paddingVertical: 4,
+        paddingHorizontal: 7,
+        borderRadius: 9,
+        backgroundColor,
+      }}
+    >
+      <Icon
+        name={
+          hidden
+            ? "eye.slash"
+            : kind === "reserved"
+              ? "bookmark.fill"
+              : "checkmark.circle"
+        }
+        color={color}
+        size={15}
+      />
+      <Text
+        style={[
+          styles.text,
+          styles.bold,
+          { flexShrink: 1, fontSize: 14, color },
+        ]}
+      >
+        {label}
+      </Text>
     </View>
   );
 }

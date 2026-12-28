@@ -77,6 +77,7 @@ export function CatalogueListCard({
           title={title}
         >
           <ListPreview
+            theme={list.theme}
             image={list.image}
             images={list.previewImages}
             curated={curated}
@@ -116,6 +117,7 @@ export function CatalogueListCard({
         )}
         <div className={cardStyles["list-footer"]}>
           <ListWishCounts
+            enabled={list.reservationsEnabled}
             availableWishCount={list.availableWishCount}
             reservedWishCount={list.reservedWishCount}
           />
@@ -227,6 +229,7 @@ export function CataloguePersonCard({
               username={user.username}
               targetId={user.reportRef}
               imageId={user.image?.id}
+              image={user.image}
               title={"@" + user.username}
             />
           )}

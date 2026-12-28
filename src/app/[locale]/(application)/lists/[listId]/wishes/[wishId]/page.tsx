@@ -18,6 +18,7 @@ import {
 import { BackLink } from "@/components/back-link";
 import { CardMedia } from "@/components/cards/card-media";
 import cardStyles from "@/components/cards/cards.module.css";
+import { ShareWish } from "@/components/cards/share-wish";
 import { WishStatus } from "@/components/cards/wish-status";
 import { wishTone } from "@/components/cards/wish-tones";
 import { ActionForm } from "@/components/form/action-form";
@@ -124,7 +125,7 @@ export default async function WishPage({
           {wish.image ? (
             <MediaImage image={wish.image} priority />
           ) : (
-            <CardMedia image={null} title={wish.title} />
+            <CardMedia priority image={null} title={wish.title} />
           )}
         </div>
         <div className={styles["wish-copy"]}>
@@ -145,6 +146,7 @@ export default async function WishPage({
                       targetId={wish.id}
                       title={wish.title}
                       imageId={wish.image?.id}
+                      image={wish.image}
                     />
                     {wish.canInteract && (
                       <>
@@ -154,15 +156,6 @@ export default async function WishPage({
                           saved={favoriteIds.includes(wish.id)}
                           title={wish.title}
                         />
-                        <Link
-                          className={styles["secondary-button"]}
-                          href={navigationPath(
-                            `${wishPath(listId, wishId)}/copy`,
-                            section,
-                          )}
-                        >
-                          <Copy size={18} aria-hidden="true" /> {t("Copy wish")}
-                        </Link>
                       </>
                     )}
                   </>
@@ -206,6 +199,21 @@ export default async function WishPage({
             </a>
           )}
 
+          {wish.canShare && <ShareWish path={wishPath(listId, wishId)} />}
+          {user?.emailVerified && wish.canInteract && (
+            <div className={styles.actions}>
+              {" "}
+              <Link
+                className={styles["secondary-button"]}
+                href={navigationPath(
+                  `${wishPath(listId, wishId)}/copy`,
+                  section,
+                )}
+              >
+                <Copy size={18} aria-hidden="true" /> {t("Copy wish to a list")}
+              </Link>
+            </div>
+          )}
           <ReservationControls wish={wish} user={user} />
         </div>
       </div>

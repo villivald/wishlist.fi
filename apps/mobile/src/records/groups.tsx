@@ -267,6 +267,7 @@ export function GroupEditor({
                 />
               ) : (
                 <Members
+                  busy={busy}
                   group={group}
                   controller={controller}
                   review={review}

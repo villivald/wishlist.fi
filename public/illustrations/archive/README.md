@@ -8,6 +8,10 @@ the previous response.
 The same selection is available before and after sign-in. Account actions depend
 on the user's verification state.
 
+## List and wish cards
+
+The website and iPhone use the same local files for decorative artwork when a card has no usable image. Classic lists use Bizzarria Citrus, Redon’s bouquet or Wirt’s tulips. Wishes use the Shin-Bijutsukai print or the Childhood hero crop. See the [shared selection](../../../src/components/cards/wish-tones.ts). The credits below cover these uses too.
+
 ## Hero artwork
 
 | File                           | Work                                                                                                                                                                | Print edge      |

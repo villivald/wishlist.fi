@@ -166,6 +166,15 @@ it("projects only readable fields, including zero prices and authorized variants
     previewImages: [{ id: imageId, alt: "Green cover" }],
   });
   expect(mine.items[0]).not.toHaveProperty("membership");
+  const legacy = await ok(await library(request(owner.token)));
+  expect(legacy.items[0]).not.toHaveProperty("previewImages");
+  const optedIn = request(owner.token);
+  optedIn.headers.set("X-Wishlist-Previews", "1");
+  const withPhotos = await ok(await library(optedIn));
+  expect(withPhotos.items[0]).toMatchObject({
+    id: listId,
+    previewImages: mine.items[0].previewImages,
+  });
   expect(await ok(await list(request(), parent))).toMatchObject({
     ownerUsername: owner.id,
     access: "PUBLIC",
@@ -280,6 +289,7 @@ it("limits profile and joined lists to the verified caller and masks hidden memb
 const expanded = (token?: string) => {
   const view = request(token);
   view.headers.set("X-Wishlist-Membership", "1");
+  view.headers.set("X-Wishlist-Previews", "1");
   return view;
 };
 const depart = (token: string | undefined, input: unknown) =>

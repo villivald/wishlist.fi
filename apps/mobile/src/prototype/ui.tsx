@@ -47,6 +47,7 @@ export const art = {
   waves: require("../../../../public/illustrations/themes/shin-bijutsukai-0016.webp"),
   leaves: require("../../../../public/illustrations/archive/hero-shin-bijutsukai-0089.webp"),
   citrus: require("../../../../public/illustrations/archive/hero-bizzarria-citrus.webp"),
+  abstract: require("../../../../public/illustrations/archive/hero-childhood-print.webp"),
   flowers: require("../../../../public/illustrations/archive/hero-redon-flowers.webp"),
   party: require("../../../../public/illustrations/themes/occasion-birthday.webp"),
   book: require("../../../../public/illustrations/archive/peto-books.webp"),
@@ -63,6 +64,8 @@ export const palettes = {
     border: "#d0ccc1",
     tray: "#eeebe1",
     danger: "#a12b41",
+    hidden: { color: "#503b66", backgroundColor: "#e7e3ef" },
+    reserved: { color: "#22563f", backgroundColor: "#d6eddb" },
     tones: ["#f4edca", "#ede5f2", "#e5eddf"],
   },
   dark: {
@@ -74,6 +77,8 @@ export const palettes = {
     border: "#565c51",
     tray: "#30352f",
     danger: "#ffb1bc",
+    hidden: { color: "#f1e4ff", backgroundColor: "#493f58" },
+    reserved: { color: "#e3fbe8", backgroundColor: "#294f3b" },
     tones: ["#373629", "#322e3c", "#2c382e"],
   },
 };
@@ -180,6 +185,7 @@ export function Label({
   return (
     <Text
       ref={textRef}
+      lineBreakStrategyIOS={kind === "bold" ? "push-out" : undefined}
       accessibilityLabel={spokenLabel}
       accessibilityLanguage={t.locale}
       accessibilityRole={
@@ -385,6 +391,14 @@ export function Button({
           paddingHorizontal: 10,
         },
         compact && { borderRadius: 24, paddingHorizontal: 10 },
+        iconOnly &&
+          compact && {
+            width: 44,
+            height: 44,
+            paddingHorizontal: 0,
+            paddingVertical: 0,
+            borderRadius: 22,
+          },
         kind === "plain" && { paddingHorizontal: 3 },
         row && { minHeight: 58 },
       ]}

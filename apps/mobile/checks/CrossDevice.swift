@@ -3,6 +3,13 @@
 // simulator at each step. No test hooks or fixture URLs ship in the app.
 @available(iOS 17.0, *)
 extension Sessions {
+  private func copyWishLink() {
+    tap("Share wish")
+    let nativeCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+    wait(nativeCopy, 10)
+    nativeCopy.tap()
+    XCTAssertTrue(nativeCopy.waitForNonExistence(timeout: 8))
+  }
   func checkpoint(_ name: String) {
     let ready = expectation(description: name)
     let url = URL(string: "CHECK_URL/" + name)!
@@ -674,6 +681,7 @@ extension Sessions {
     capture("Group consent")
     consent.tap()
     choose("start-group")
+    choose("invite-group-member")
     let query = app.textFields["group-query"]
     reveal(query)
     capture("Group organizer")
@@ -685,6 +693,7 @@ extension Sessions {
     confirm("Send invitation")
     wait(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'withdraw-'")).firstMatch,18)
     checkpoint("invited")
+    choose("member-actions-e2e-" + member)
     reveal(app.buttons["transfer-" + member])
     capture("Group members")
     choose("transfer-" + member)
@@ -722,7 +731,7 @@ extension Sessions {
     capture("Group conversion in Finnish")
     consent.tap()
     choose("start-group")
-    reveal(query)
+    reveal(app.buttons["invite-group-member"])
     checkpoint("converted")
     capture("Group organizer in Finnish")
     choose("cancel-group")
@@ -908,7 +917,7 @@ extension Sessions {
     wait(app.alerts.firstMatch)
     app.alerts.buttons.firstMatch.tap()
     checkpoint("joined")
-    let toggle = app.switches["Show lists shared with me"]
+    let toggle = app.switches["Include lists I’ve been given access to"]
     wait(toggle)
     if toggle.value as? String == "0" { toggle.tap() }
     tap("record-" + run)
@@ -921,8 +930,10 @@ extension Sessions {
     capture("Visibility")
     tap("Cancel")
     let field = app.textFields["invite-email"]
-    reveal(field)
     capture("List access")
+    let options = app.buttons["member-actions-e2e-host" + suffix]
+    reveal(options)
+    options.tap()
     let block = app.buttons["block-member-e2e-host" + suffix]
     reveal(block)
     block.tap()
@@ -930,6 +941,10 @@ extension Sessions {
     reveal(cancel)
     cancel.tap()
     XCTAssertFalse(app.buttons["confirm-block"].exists)
+    let add = app.buttons["invite-member"]
+    reveal(add)
+    add.tap()
+    if app.buttons["Email"].waitForExistence(timeout: 1) { tap("Email") }
     reveal(field)
     field.tap()
     let email = "guest" + suffix + "@example.test"
@@ -977,7 +992,7 @@ extension Sessions {
       let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", save ? "Remove from favorites" : "Add to favorites"), object: button)
       wait(for: [changed], timeout: 10)
     }
-    let toggle = app.switches["Show lists shared with me"]
+    let toggle = app.switches["Include lists I’ve been given access to"]
     wait(toggle)
     toggle.tap()
     choose("record-" + run)
@@ -1030,7 +1045,7 @@ extension Sessions {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent
     login("list" + String(run.prefix(8)))
-    let toggle = app.switches["Show lists shared with me"]
+    let toggle = app.switches["Include lists I’ve been given access to"]
     wait(toggle)
     toggle.tap()
     func choose(_ id: String) {
@@ -1186,7 +1201,7 @@ extension Sessions {
       }
       XCTAssertTrue(item.isHittable, item.description)
     }
-    let toggle = app.switches["Show lists shared with me"]
+    let toggle = app.switches["Include lists I’ve been given access to"]
     wait(toggle)
     toggle.tap()
     tap("record-" + run)
@@ -1247,6 +1262,7 @@ extension Sessions {
     let theme = app.buttons["Botanical"]
     reveal(theme)
     theme.tap()
+    capture("Theme choices")
     let chooseCover = app.buttons["choose-cover"]
     reveal(chooseCover)
     chooseCover.tap()
@@ -1290,11 +1306,11 @@ extension Sessions {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent
     login("list" + String(run.prefix(8)))
-    let toggle = app.switches["Show lists shared with me"]
+    let toggle = app.switches["Include lists I’ve been given access to"]
     wait(toggle)
     toggle.tap()
     tap("record-" + run)
-    wait(app.staticTexts["1\u{00a0}available\u{00a0}· 1\u{00a0}reserved"])
+    wait(app.descendants(matching: .any)["1\u{00a0}available, 1\u{00a0}reserved"].firstMatch)
     tap("list-settings")
     let title = app.textFields["settings-title"]
     let notes = app.textViews["settings-description"]
@@ -1374,7 +1390,7 @@ extension Sessions {
     prepare()
     let run = URL(string: "CHECK_URL")!.lastPathComponent
     login("exit" + String(run.prefix(8)))
-    let toggle = app.switches["Show lists shared with me"]
+    let toggle = app.switches["Include lists I’ve been given access to"]
     wait(toggle)
     toggle.tap()
     wait(app.staticTexts["Hidden list"])
@@ -1465,7 +1481,7 @@ extension Sessions {
     tap("record-person-" + name)
     wait(app.buttons["report-options"])
     checkpoint("hideOpenProfile")
-    tap("Refresh")
+    app.scrollViews.firstMatch.swipeDown()
     wait(app.staticTexts["This item is no longer available to you."])
     signOut()
   }
@@ -1478,7 +1494,6 @@ extension Sessions {
     selectTab("Browse")
     tap(list)
     tap("report-options")
-    tap("report-list")
     wait(app.buttons["send-report"])
     XCTAssertFalse(app.buttons["send-report"].isEnabled)
     tap("report-spam")
@@ -1497,7 +1512,6 @@ extension Sessions {
     tap("Wishes")
     tap(list + "-wish")
     tap("report-options")
-    tap("report-wish")
     tap("report-privacy")
     checkpoint("restrict")
     tap("send-report")
@@ -1864,11 +1878,9 @@ extension Sessions {
     follow("wish")
     wait(app.staticTexts["A second-hand book"])
     XCTAssertFalse(app.buttons["reserve-wish"].exists)
-    tap("Share wish")
-    tap("Copy link")
-    wait(app.staticTexts["Link copied"])
+    copyWishLink()
     checkpoint("copiedWish")
-    tap("Share…")
+    tap("Share wish")
     // Sharing actions may appear as cells or buttons. Never select one.
     let shareAction = app.descendants(matching: .any).matching(
       NSPredicate(format: "label IN %@", ["Copy", "Open in Safari", "127.0.0.1"])
@@ -1902,9 +1914,7 @@ extension Sessions {
     wait(app.staticTexts["Reserved by you"])
     follow("privateCopy")
     wait(app.staticTexts["Private wish"])
-    tap("Share wish")
-    tap("Copy link")
-    wait(app.staticTexts["Link copied"])
+    copyWishLink()
     checkpoint("copiedPrivate")
     signOut()
     follow("reopen")
@@ -1939,7 +1949,7 @@ extension Sessions {
     wait(app.staticTexts["Rehearsal · Test accounts only"])
     login("pilot" + String(URL(string: "CHECK_URL")!.lastPathComponent.prefix(6)))
     if daily {
-      wait(app.switches["Show lists shared with me"])
+      wait(app.switches["Include lists I’ve been given access to"])
       selectTab("Browse")
       wait(app.staticTexts["Test data"])
       selectTab("Favorites")
@@ -1984,7 +1994,7 @@ extension Sessions {
       XCTAssertFalse(app.buttons["Share wish"].exists)
     }
     checkpoint("web-edit")
-    tap("Refresh")
+    app.scrollViews.firstMatch.swipeDown()
     wait(app.staticTexts["Green desk lamp"])
     if daily {
       tap("reserve-wish")
@@ -2021,11 +2031,11 @@ extension Sessions {
     tap("save-wish")
     wait(app.staticTexts["Available"])
     checkpoint("web-reserve")
-    tap("Refresh")
+    app.scrollViews.firstMatch.swipeDown()
     wait(app.staticTexts["Reserved"])
     XCTAssertFalse(app.buttons["cancel-reservation"].exists)
     checkpoint("web-cancel")
-    tap("Refresh")
+    app.scrollViews.firstMatch.swipeDown()
     wait(app.staticTexts["Available"])
     selectTab("Reservations")
     let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Starter wish'")).firstMatch
