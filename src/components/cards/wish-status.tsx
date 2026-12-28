@@ -21,7 +21,7 @@ export function WishStatus({
     <div className={styles.states}>
       {(hidden || (showVisible && !fulfilled)) && (
         <span
-          className={hidden ? `${styles.state} ${styles.hidden}` : styles.state}
+          className={`${styles.state} ${hidden ? styles.hidden : styles.visible}`}
         >
           {hidden ? (
             <EyeOff size={16} aria-hidden="true" />
@@ -32,7 +32,7 @@ export function WishStatus({
         </span>
       )}
       {fulfilled && (
-        <span className={styles.state}>
+        <span className={`${styles.state} ${styles.fulfilled}`}>
           <CircleCheck size={16} aria-hidden="true" /> {t("Fulfilled")}
         </span>
       )}

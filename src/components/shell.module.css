@@ -1246,6 +1246,38 @@
   gap: 1rem;
 }
 
+.wish-title-row,
+.wish-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.wish-title-row {
+  gap: 0.5rem 1rem;
+}
+
+.wish-title-row h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wish-tools {
+  margin-inline-start: auto;
+}
+
+.wish-tools > :is(form, div) > button {
+  padding: 0;
+  border-color: var(--input);
+  border-radius: 50%;
+}
+
+.wish-tools > label {
+  flex-basis: 100%;
+}
+
 .wish-heading h1 {
   font-size: clamp(2rem, 4vw, 3rem);
 }

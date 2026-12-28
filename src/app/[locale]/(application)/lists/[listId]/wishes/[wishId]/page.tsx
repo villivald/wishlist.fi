@@ -73,6 +73,7 @@ export default async function WishPage({
 
   const { created, saved, moved, copied, copies, from } = await searchParams;
   const section = detailSection(from, wish.canManage);
+  const canUseWishActions = user?.emailVerified && wish.canInteract;
   const favoriteIds = await readFavoriteIds(
     user?.emailVerified ? user.id : null,
     "wish",
@@ -130,17 +131,11 @@ export default async function WishPage({
         </div>
         <div className={styles["wish-copy"]}>
           <div className={styles["wish-heading"]}>
-            <h1>{wish.title}</h1>
-            <div className={styles["wish-facts"]}>
-              <p className={styles.price}>
-                {formatWishPrice(wish.priceMinor, wish.currency, t)}
-              </p>
-              <WishPriority priority={wish.priority} />
-            </div>
-            {(user?.emailVerified || wish.canManage) && (
-              <div className={styles.actions}>
-                {user?.emailVerified && (
-                  <>
+            <div className={styles["wish-title-row"]}>
+              <h1>{wish.title}</h1>
+              {(user?.emailVerified || wish.canShare) && (
+                <div className={styles["wish-tools"]}>
+                  {user?.emailVerified && (
                     <ReportMenu
                       kind="wish"
                       targetId={wish.id}
@@ -148,17 +143,40 @@ export default async function WishPage({
                       imageId={wish.image?.id}
                       image={wish.image}
                     />
-                    {wish.canInteract && (
-                      <>
-                        <FavoriteButton
-                          kind="wish"
-                          targetId={wish.id}
-                          saved={favoriteIds.includes(wish.id)}
-                          title={wish.title}
-                        />
-                      </>
+                  )}
+                  {canUseWishActions && (
+                    <FavoriteButton
+                      kind="wish"
+                      targetId={wish.id}
+                      saved={favoriteIds.includes(wish.id)}
+                      title={wish.title}
+                    />
+                  )}
+                  {wish.canShare && (
+                    <ShareWish path={wishPath(listId, wishId)} />
+                  )}
+                </div>
+              )}
+            </div>
+            <div className={styles["wish-facts"]}>
+              <p className={styles.price}>
+                {formatWishPrice(wish.priceMinor, wish.currency, t)}
+              </p>
+              <WishPriority priority={wish.priority} />
+            </div>
+            {(canUseWishActions || wish.canManage) && (
+              <div className={styles.actions}>
+                {canUseWishActions && (
+                  <Link
+                    className={styles["secondary-button"]}
+                    href={navigationPath(
+                      `${wishPath(listId, wishId)}/copy`,
+                      section,
                     )}
-                  </>
+                  >
+                    <Copy size={18} aria-hidden="true" />{" "}
+                    {t("Copy wish to a list")}
+                  </Link>
                 )}
                 {wish.canManage && (
                   <Link
@@ -199,21 +217,6 @@ export default async function WishPage({
             </a>
           )}
 
-          {wish.canShare && <ShareWish path={wishPath(listId, wishId)} />}
-          {user?.emailVerified && wish.canInteract && (
-            <div className={styles.actions}>
-              {" "}
-              <Link
-                className={styles["secondary-button"]}
-                href={navigationPath(
-                  `${wishPath(listId, wishId)}/copy`,
-                  section,
-                )}
-              >
-                <Copy size={18} aria-hidden="true" /> {t("Copy wish to a list")}
-              </Link>
-            </div>
-          )}
           <ReservationControls wish={wish} user={user} />
         </div>
       </div>

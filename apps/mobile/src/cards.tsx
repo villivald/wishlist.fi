@@ -92,6 +92,7 @@ export function Card({
     id && !person && !list ? wishTones.indexOf(wishTone(id)) : tone;
   const wide = tile || width / fontScale < 290;
   const twoColumns = tile && width / fontScale >= 335;
+  const note = !!info && <Label kind="note">{info}</Label>;
   return (
     <Pressable
       testID={testID}
@@ -182,12 +183,20 @@ export function Card({
             </View>
           </View>
         ))}
-      <View style={wide ? { gap: 6 } : styles.copy}>
+      <View style={wide ? { gap: 6, flexGrow: 1 } : styles.copy}>
         <Label kind="title">{name}</Label>
-        {hidden && <StatusBadge label={t("Hidden")} kind="hidden" />}
-        {fulfilled && <StatusBadge label={t("Fulfilled")} kind="fulfilled" />}
-        {status && <StatusBadge label={status} kind="reserved" />}
-        {!!info && <Label kind="note">{info}</Label>}
+        {hidden || fulfilled || status ? (
+          <View style={{ marginTop: tile ? "auto" : 0, gap: 6 }}>
+            {note}
+            {hidden && <StatusBadge label={t("Hidden")} kind="hidden" />}
+            {fulfilled && (
+              <StatusBadge label={t("Fulfilled")} kind="fulfilled" />
+            )}
+            {status && <StatusBadge label={status} kind="reserved" />}
+          </View>
+        ) : (
+          note
+        )}
         {list && <ListCounts list={list} />}
         {premium && <PremiumBadge />}
       </View>
@@ -219,7 +228,8 @@ export function StatusBadge({
 }) {
   const { c } = useControls();
   const hidden = kind === "hidden";
-  const { color, backgroundColor } = hidden ? c.hidden : c.reserved;
+  const { color, backgroundColor } =
+    kind === "fulfilled" ? { color: c.paper, backgroundColor: c.ink } : c[kind];
   return (
     <View
       style={{

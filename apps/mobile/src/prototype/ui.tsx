@@ -64,8 +64,8 @@ export const palettes = {
     border: "#d0ccc1",
     tray: "#eeebe1",
     danger: "#a12b41",
-    hidden: { color: "#503b66", backgroundColor: "#e7e3ef" },
-    reserved: { color: "#22563f", backgroundColor: "#d6eddb" },
+    hidden: { color: "#ffffff", backgroundColor: "#604579" },
+    reserved: { color: "#ffffff", backgroundColor: "#266047" },
     tones: ["#f4edca", "#ede5f2", "#e5eddf"],
   },
   dark: {
@@ -77,8 +77,8 @@ export const palettes = {
     border: "#565c51",
     tray: "#30352f",
     danger: "#ffb1bc",
-    hidden: { color: "#f1e4ff", backgroundColor: "#493f58" },
-    reserved: { color: "#e3fbe8", backgroundColor: "#294f3b" },
+    hidden: { color: "#392650", backgroundColor: "#e1ccfa" },
+    reserved: { color: "#163d2b", backgroundColor: "#bce7cc" },
     tones: ["#373629", "#322e3c", "#2c382e"],
   },
 };

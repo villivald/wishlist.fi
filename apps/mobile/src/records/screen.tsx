@@ -370,11 +370,14 @@ export function RecordsScreen({
       return null;
     const { wish } = result;
     const booking = wish.reservation;
+    // Keep Edit as the single primary action for managers.
+    const kind = managing ? "outline" : "primary";
     if (booking.state === "group" && edit)
       return (
         <Button
+          icon="person.2"
           testID="manage-group"
-          kind="primary"
+          kind={kind}
           label={t("Manage group reservation")}
           onPress={() =>
             edit({ kind: "group", reservationId: booking.reservationId })
@@ -384,7 +387,8 @@ export function RecordsScreen({
     if (wish.reservation.state === "mine" || wish.reservation.state === "group")
       return (
         <Button
-          kind="primary"
+          kind={kind}
+          icon="gift"
           label={t("View my reservations")}
           onPress={() => nav.select("reservations", true)}
         />
@@ -392,7 +396,8 @@ export function RecordsScreen({
     if (wish.reservation.state !== "available") return null;
     return username ? (
       <Button
-        kind="primary"
+        kind={kind}
+        icon="bookmark"
         label={tr("Reserve wish", "Varaa toive")}
         disabled={disabled}
         testID="reserve-wish"
@@ -407,7 +412,8 @@ export function RecordsScreen({
       />
     ) : (
       <Button
-        kind="primary"
+        kind={kind}
+        icon="person.crop.circle"
         label={
           unverified
             ? tr("Verify email to reserve", "Vahvista sähköposti varataksesi")
@@ -962,6 +968,7 @@ export function RecordsScreen({
                 kind="danger"
                 label={t("Revoke reservation")}
                 disabled={disabled}
+                icon="bookmark.slash"
                 testID="revoke-reservation"
                 onPress={() =>
                   nav.open({
@@ -972,60 +979,6 @@ export function RecordsScreen({
                     wishId: wish.id,
                   })
                 }
-              />
-            )}
-            {managing && wish.management && (
-              <>
-                <Button
-                  testID="fulfill-wish"
-                  label={
-                    wish.management.fulfilled
-                      ? t("Reopen wish")
-                      : t("Mark as fulfilled")
-                  }
-                  onPress={() =>
-                    manage(wish.management?.fulfilled ? "reopen" : "fulfill")
-                  }
-                />
-                <Button
-                  testID="hide-wish"
-                  label={
-                    wish.management.hidden
-                      ? tr("Show wish", "Näytä toive")
-                      : tr("Hide wish", "Piilota toive")
-                  }
-                  onPress={() =>
-                    manage(wish.management?.hidden ? "unhide" : "hide")
-                  }
-                />
-              </>
-            )}
-            {copy && !data.wishOnly && (
-              <>
-                <ActionRow
-                  divider
-                  icon="text.badge.plus"
-                  testID="copy-wish"
-                  label={t("Copy wish to a list")}
-                  onPress={() => manage("copy")}
-                />
-                {managing && (
-                  <ActionRow
-                    divider
-                    testID="move-wish"
-                    icon="arrow.right"
-                    label={t("Move wish")}
-                    onPress={() => manage("move")}
-                  />
-                )}
-              </>
-            )}
-            {managing && (
-              <Button
-                kind="danger"
-                testID="delete-wish"
-                label={t("Delete wish")}
-                onPress={() => manage("delete")}
               />
             )}
             {!ownerMode && username && booking.state === "available" && (
@@ -1048,6 +1001,7 @@ export function RecordsScreen({
             {!ownerMode && booking.state === "mine" && (
               <>
                 <Button
+                  icon="person.2"
                   testID="convert-group"
                   label={t("Start group reservation")}
                   disabled={disabled}
@@ -1062,6 +1016,7 @@ export function RecordsScreen({
                   }
                 />
                 <Button
+                  icon="info.circle"
                   label={tr("Who sees what?", "Mitä muut näkevät?")}
                   onPress={() =>
                     nav.open({
@@ -1077,6 +1032,7 @@ export function RecordsScreen({
                   kind="danger"
                   label={t("Cancel reservation")}
                   disabled={disabled}
+                  icon="bookmark.slash"
                   testID="cancel-reservation"
                   onPress={() =>
                     nav.open({
@@ -1089,6 +1045,65 @@ export function RecordsScreen({
                   }
                 />
               </>
+            )}
+            {managing && wish.management && (
+              <>
+                <Button
+                  testID="fulfill-wish"
+                  icon={
+                    wish.management.fulfilled
+                      ? "arrow.counterclockwise"
+                      : "checkmark.circle"
+                  }
+                  label={
+                    wish.management.fulfilled
+                      ? t("Reopen wish")
+                      : t("Mark as fulfilled")
+                  }
+                  onPress={() =>
+                    manage(wish.management?.fulfilled ? "reopen" : "fulfill")
+                  }
+                />
+                <Button
+                  testID="hide-wish"
+                  icon={wish.management.hidden ? "eye" : "eye.slash"}
+                  label={
+                    wish.management.hidden
+                      ? tr("Show wish", "Näytä toive")
+                      : tr("Hide wish", "Piilota toive")
+                  }
+                  onPress={() =>
+                    manage(wish.management?.hidden ? "unhide" : "hide")
+                  }
+                />
+              </>
+            )}
+            {copy && !data.wishOnly && (
+              <>
+                <Button
+                  icon="doc.on.doc"
+                  testID="copy-wish"
+                  label={t("Copy wish to a list")}
+                  onPress={() => manage("copy")}
+                />
+                {managing && (
+                  <Button
+                    testID="move-wish"
+                    icon="arrow.right.arrow.left"
+                    label={t("Move wish")}
+                    onPress={() => manage("move")}
+                  />
+                )}
+              </>
+            )}
+            {managing && (
+              <Button
+                kind="danger"
+                icon="trash"
+                testID="delete-wish"
+                label={t("Delete wish")}
+                onPress={() => manage("delete")}
+              />
             )}
           </>
         );

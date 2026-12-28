@@ -210,11 +210,14 @@
 .states {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 0.4rem;
 }
 
 .state {
   display: inline-flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 0.4rem;
   padding: 0.3rem 0.55rem;
@@ -238,15 +241,27 @@
   background: var(--accent);
 }
 
+.visible {
+  color: var(--foreground);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+
+.fulfilled {
+  color: var(--background);
+  background: var(--foreground);
+  font-weight: 650;
+}
+
 .hidden {
-  color: light-dark(#503b66, #f1e4ff);
-  background: light-dark(#e7e3ef, #493f58);
+  color: light-dark(#fff, #392650);
+  background: light-dark(#604579, #e1ccfa);
   font-weight: 650;
 }
 
 .reserved {
-  color: light-dark(#22563f, #e3fbe8);
-  background: light-dark(#d6eddb, #294f3b);
+  color: light-dark(#fff, #163d2b);
+  background: light-dark(#266047, #bce7cc);
   font-weight: 650;
 }
 
@@ -371,7 +386,8 @@
   bottom: calc(100% + 0.5rem);
   padding: 0.6rem;
   width: max-content;
-  max-width: 12rem;
+  max-width: min(12rem, 70vw);
+  overflow-wrap: anywhere;
   background: var(--foreground);
   color: var(--background);
   border-radius: var(--radius);
@@ -540,6 +556,7 @@
 
   .wish-grid > .wish-card > .states {
     grid-row: 5;
+    align-self: end;
     margin-block-start: 0.75rem;
   }
 

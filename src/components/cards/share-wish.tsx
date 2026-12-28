@@ -1,9 +1,10 @@
 "use client";
-import { Link2, Share } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { Check, Link2, Share } from "lucide-react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import shell from "@/components/shell.module.css";
 import { localizedPath } from "@/i18n/config";
 import { useText } from "@/i18n/use-text";
+import styles from "./cards.module.css";
 
 const subscribe = () => () => {};
 
@@ -17,7 +18,16 @@ export function ShareWish({ path }: { path: string }) {
   const [manual, setManual] = useState("");
   const [copied, setCopied] = useState(false);
   const share = native && !manual;
-  const Icon = share ? Share : Link2;
+  const label = share ? t("Share wish") : t("Copy link");
+  const hintId = useId();
+  const hint = t("The link doesn’t change access.");
+  const Icon = copied ? Check : share ? Share : Link2;
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = window.setTimeout(() => setCopied(false), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
+
   async function send() {
     const url = new URL(localizedPath(path, t.locale), window.location.origin)
       .href;
@@ -36,22 +46,27 @@ export function ShareWish({ path }: { path: string }) {
     }
   }
   return (
-    <div className={shell.field}>
-      <div className={shell.actions}>
+    <>
+      <div className={styles["copy-control"]}>
         <button
           type="button"
-          className={shell["secondary-button"]}
+          className={styles["icon-action"]}
+          aria-label={label}
+          aria-describedby={hintId}
+          title={`${label} · ${hint}`}
           onClick={send}
         >
           <Icon size={18} aria-hidden="true" />
-          {share ? t("Share wish") : t("Copy link")}
         </button>
-        <span role="status" className={shell.muted}>
-          {copied ? t("Link copied") : t("The link doesn’t change access.")}
+        <span className={shell["visually-hidden"]} id={hintId}>
+          {hint}
+        </span>
+        <span role="status" className={styles["copy-status"]}>
+          {copied ? t("Link copied") : ""}
         </span>
       </div>
       {manual && (
-        <label>
+        <label className={shell.field}>
           {t("Select the link and copy it manually.")}
           <input
             readOnly
@@ -60,6 +75,6 @@ export function ShareWish({ path }: { path: string }) {
           />
         </label>
       )}
-    </div>
+    </>
   );
 }

@@ -236,6 +236,70 @@ test("wish cards offer the copy picker in Browse, Favorites and My reservations"
   }
 });
 
+test("wish actions stay grouped and link feedback leaves the layout in place", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: undefined });
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (url: string) => {
+          document.body.dataset.copied = url;
+        },
+      },
+    });
+  });
+  for (const [locale, colorScheme, link, copy, edit, feedback] of [
+    [
+      "fi",
+      "light",
+      "Kopioi linkki",
+      "Kopioi toive listalle",
+      "Muokkaa toivetta",
+      "Linkki kopioitu",
+    ],
+    [
+      "en",
+      "dark",
+      "Copy link",
+      "Copy wish to a list",
+      "Edit wish",
+      "Link copied",
+    ],
+  ] as const) {
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.goto(`/${locale}${sourcePath}?from=browse`);
+    const share = page.getByRole("button", { name: link, exact: true });
+    const copyWish = page.getByRole("link", { name: copy, exact: true });
+    const editWish = page.getByRole("link", { name: edit, exact: true });
+    await expect(share).toBeVisible();
+    await expect(copyWish).toBeVisible();
+    await expect(editWish).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const box = await copyWish.boundingBox();
+    expect(box?.y).toBe((await editWish.boundingBox())?.y);
+    await share.click();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-copied",
+      new URL(`/${locale}${sourcePath}`, page.url()).href,
+    );
+    const confirmation = page.getByText(feedback, { exact: true });
+    await expect(confirmation).toBeVisible();
+    expect(await copyWish.boundingBox()).toEqual(box);
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await share.click();
+    await expect(confirmation).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+  }
+});
+
 test("share uses only the localized wish URL and offers manual copying on failure", async ({
   page,
 }) => {
