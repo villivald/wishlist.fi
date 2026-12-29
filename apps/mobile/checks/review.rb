@@ -27,7 +27,12 @@ Dir.mktmpdir('wishlist-review') do |dir|
       source = File.read(File.join(__dir__, 'CrossDevice.swift'))
       File.open('ReviewTests.swift', 'a') { |file| file.puts(source.gsub('CHECK_URL', check)) }
     end
-    File.write('DemoHost.swift', "import UIKit\n@main class Host: UIResponder, UIApplicationDelegate {}\n")
+    sharing = ARGV[1] == 'owner-daily' && ENV['WISHLIST_CHECK_SHARING'] == '1'
+    if sharing
+      FileUtils.cp(File.join(__dir__, 'ShareHost.swift'), 'DemoHost.swift')
+    else
+      File.write('DemoHost.swift', "import UIKit\n@main class Host: UIResponder, UIApplicationDelegate {}\n")
+    end
     project = Xcodeproj::Project.new('Review.xcodeproj')
     host = project.new_target(:application, 'DemoHost', :ios, '17.0')
     tests = project.new_target(:ui_test_bundle, 'ReviewTests', :ios, '17.0')
@@ -39,8 +44,10 @@ Dir.mktmpdir('wishlist-review') do |dir|
           'SWIFT_VERSION' => '5.0',
           'TARGETED_DEVICE_FAMILY' => '1'
         )
+        config.build_settings['INFOPLIST_KEY_UIApplicationSceneManifest_Generation'] = 'YES' if target == host && sharing
         config.build_settings['TEST_TARGET_NAME'] = host.name if target == tests
         config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'OWNER_REHEARSAL' if target == tests && owner
+        config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'OWNER_REHEARSAL CHECK_SHARING' if target == tests && sharing
         if target == tests && ARGV[1] == 'wish-management' && ENV['WISHLIST_LARGE_PHOTO'] == '1'
           config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'LARGE_PHOTO'
         end
@@ -58,7 +65,7 @@ Dir.mktmpdir('wishlist-review') do |dir|
     passed = system('xcodebuild', '-project', project.path.to_s, '-scheme', 'Review',
                     '-destination', "platform=iOS Simulator,id=#{device}",
                     '-parallel-testing-enabled', 'NO', '-derivedDataPath', 'Build', *selection, 'test')
-    if passed && %w[home verification discovery categories search timing profile avatar preferences account identities password password-setup navigation writes wish-management deletion groups guests sharing favorites list-management list-settings].include?(ARGV[1]) && ENV['WISHLIST_NAVIGATION_SHOTS'] == '1'
+    if (passed || sharing) && %w[home verification discovery categories search timing profile avatar preferences account identities password password-setup navigation writes wish-management deletion groups guests sharing favorites list-management list-settings owner-daily].include?(ARGV[1]) && ENV['WISHLIST_NAVIGATION_SHOTS'] == '1'
       result = Dir['Build/Logs/Test/*.xcresult'].first
       stage = %w[home verification discovery categories search timing].include?(ARGV[1]) ? 'step-7-2' : 'step-7-1'
       stage = 'step-7-3' if %w[profile avatar preferences account identities password password-setup].include?(ARGV[1])
@@ -69,6 +76,7 @@ Dir.mktmpdir('wishlist-review') do |dir|
       stage = 'step-7-8' if ARGV[1] == 'sharing'
       stage = 'step-7-7' if ARGV[1] == 'favorites'
       stage = 'step-7-6' if ARGV[1] == 'wish-management'
+      stage = 'step-7-13' if ARGV[1] == 'owner-daily'
       folder = File.expand_path("../../../.local/mobile/#{stage}/#{Time.now.strftime('%Y%m%d-%H%M%S')}", __dir__)
       FileUtils.mkdir_p(folder)
       abort 'Could not export simulator screenshots.' unless result && system(

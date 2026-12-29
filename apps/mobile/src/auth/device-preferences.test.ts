@@ -27,6 +27,15 @@ it("uses the device language and system appearance until explicitly changed", ()
   });
 });
 
+it("remembers a manual shared-list selection per account and installation", () => {
+  const phone = installation();
+  phone.open().sharedLists("alice").save(true);
+  expect(phone.open().sharedLists("alice").load()).toBe(true);
+  expect(phone.open().sharedLists("bob").load()).toBe(false);
+  expect(installation().open().sharedLists("alice").load()).toBe(false);
+  phone.open().sharedLists("alice").save(false);
+  expect(phone.open().sharedLists("alice").load()).toBe(false);
+});
 it("ignores each invalid setting independently", () => {
   const phone = installation({
     "wishlist.appearance": false,

@@ -7,10 +7,12 @@ import styles from "./shell.module.css";
 
 export function QueryToggle({
   name,
+  preference,
   checked,
   label,
 }: {
   name: string;
+  preference?: string;
   checked: boolean;
   label: string;
 }) {
@@ -30,7 +32,16 @@ export function QueryToggle({
           if (pending) return;
           const nextChecked = event.target.checked;
           const query = new URLSearchParams(params);
-          if (nextChecked) query.set(name, "1");
+          // Incoming links can override this view without writing a preference.
+          if (preference) {
+            const secure =
+              window.location.protocol === "https:" ? "; Secure" : "";
+            document.cookie = `${preference}=1; Max-Age=${nextChecked ? 31536000 : 0}; Path=/; SameSite=Lax${secure}`;
+          }
+          // An explicit off value also changes the URL when the bare page
+          // inherited an enabled preference from its cookie.
+          if (preference) query.set(name, nextChecked ? "1" : "0");
+          else if (nextChecked) query.set(name, "1");
           else query.delete(name);
           query.delete("page");
           startTransition(() => {

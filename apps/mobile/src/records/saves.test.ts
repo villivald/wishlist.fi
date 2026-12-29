@@ -46,6 +46,23 @@ function setup() {
   controller.restore();
   return { client, store, start, controller, state: () => state };
 }
+it("removes only the matching share draft after recovering a confirmed wish", async () => {
+  const { controller, client, state, store, start } = setup();
+  const draftId = randomUUID();
+  const receipt = { kind: "wish", id: "wish", listId: "one", wishId: "wish" };
+  client.change.mockRejectedValue(new Error());
+  client.lookup.mockRejectedValueOnce(new Error()).mockResolvedValue(receipt);
+  await controller.submit(
+    { kind: "wish", listId: "one", input: { title: "Local photo" } },
+    draftId,
+  );
+  expect(state().status).toBe("unknown");
+  expect(store.load()?.draftId).toBe(draftId);
+  expect(JSON.stringify(store.load())).not.toContain("Local photo");
+  await start().restore();
+  expect(state()).toEqual({ status: "saved", receipt, draftId });
+  expect(client.change).toHaveBeenCalledTimes(1);
+});
 it("keeps an in-flight save and delivers its result to the current language listener", async () => {
   const { controller, client, store } = setup();
   const attempt = controller.submit(input);

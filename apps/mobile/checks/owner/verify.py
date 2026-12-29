@@ -58,7 +58,9 @@ if not simulator:
         require(permissions["com.apple.developer.team-identifier"] == team, "Wrong signing team")
         require(permissions.get("get-task-allow") is True, "Expected development signing")
     require(set(signed.get("keychain-access-groups", [])) <= {identifier}, "Unexpected shared Keychain")
-    for field in ("com.apple.developer.associated-domains", "com.apple.developer.applesignin", "com.apple.security.application-groups"):
+    groups = [f"group.{bundle}.share"] if mode == "device-daily" and os.environ.get("WISHLIST_SHARE_EXTENSION") == "1" else []
+    require(signed.get("com.apple.security.application-groups", []) == groups, "Unexpected app groups")
+    for field in ("com.apple.developer.associated-domains", "com.apple.developer.applesignin"):
         require(field not in signed, "Unexpected app capability")
     print("Development profile expires", profile["ExpirationDate"].date())
 print("Verified owner build:", mode)

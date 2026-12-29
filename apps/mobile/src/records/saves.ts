@@ -13,7 +13,7 @@ export type SaveState =
       retryAt: number;
       disconnected: boolean;
     }
-  | { status: "saved"; receipt: Receipt };
+  | { status: "saved"; receipt: Receipt; draftId?: string };
 
 export function saves(
   origin: string,
@@ -84,7 +84,11 @@ export function saves(
       if (active !== task) return;
       if (result.kind !== item.kind)
         throw new RequestError("operation_conflict");
-      reset({ status: "saved", receipt: result });
+      reset({
+        status: "saved",
+        receipt: result,
+        ...(item.draftId && { draftId: item.draftId }),
+      });
     } catch (cause) {
       if (active !== task) return;
       const error =
@@ -181,7 +185,7 @@ export function saves(
       if (pending) return attempt(false);
       render({ status: "ready" });
     },
-    submit(input: Change) {
+    submit(input: Change, draftId?: string) {
       if (blocked || active) return;
       blocked = true;
       try {
@@ -189,6 +193,7 @@ export function saves(
           origin,
           userId,
           kind: input.kind,
+          ...(input.kind === "wish" && draftId && { draftId }),
           key: newKey(),
           started: Date.now(),
         };

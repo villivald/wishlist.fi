@@ -25,6 +25,7 @@ import {
   Text,
   TextInput,
   useColorScheme,
+  useWindowDimensions,
   View,
   type TextInputProps,
 } from "react-native";
@@ -62,6 +63,7 @@ import { promptForLink } from "../records/share";
 import { Visitor, type Entry } from "../records/visitor";
 import type { Navigation } from "../records/navigation";
 import type { AccountSettings } from "./account-profile";
+import { unbindInbox } from "../records/shared-draft";
 import { Workspace } from "../records/workspace";
 import { createApi, type Action, type Failure, type OwnerMode } from "./api";
 import { ProviderActions } from "./provider-actions";
@@ -174,6 +176,12 @@ function ConnectedScreens({
         setArrival(undefined);
         setEntry({ mode: "sessions" });
       }
+      if (
+        next.status === "signedOut" ||
+        next.status === "signingOut" ||
+        (next.status === "signedIn" && !next.session?.user.emailVerified)
+      )
+        unbindInbox();
       if (next.status !== "checking") setWorkspaceUser(next.session?.user);
       setState(next);
     }),
@@ -328,27 +336,33 @@ function ProfilePanel({
   username: string;
   busy: boolean;
 }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stack = width / fontScale < 330;
   const name = profile?.name || profile?.username || username;
   const { t } = useControls();
   return (
     <Panel tone={1}>
-      {profile?.image && portrait ? (
-        <Image
-          source={portrait}
-          style={{ width: 68, height: 68, borderRadius: 34 }}
-          accessible
-          accessibilityLabel={profile.image.alt}
-          cachePolicy="none"
-        />
-      ) : (
-        <Avatar size={68} name={name} />
-      )}
-      <Label kind="title">
-        {profile?.name || `@${profile?.username ?? username}`}
-      </Label>
-      {!!profile?.name && <Label kind="note">@{profile.username}</Label>}
+      <View style={stack ? { gap: 10 } : styles.split}>
+        {profile?.image && portrait ? (
+          <Image
+            source={portrait}
+            style={{ width: 68, height: 68, borderRadius: 34 }}
+            accessible
+            accessibilityLabel={profile.image.alt}
+            cachePolicy="none"
+          />
+        ) : (
+          <Avatar size={68} name={name} />
+        )}
+        <View style={stack ? { gap: 4 } : styles.copy}>
+          <Label kind="title">
+            {profile?.name || `@${profile?.username ?? username}`}
+          </Label>
+          {!!profile?.name && <Label kind="note">@{profile.username}</Label>}
+          {profile && <Email address={profile.email} />}
+        </View>
+      </View>
       {!!profile?.description && <Label>{profile.description}</Label>}
-      {profile && <Email address={profile.email} />}
       {editProfile && (
         <Button
           icon="pencil"

@@ -41,3 +41,4 @@ xcodebuild -workspace apps/mobile/ios/WishlistOwner.xcworkspace \
 app="$out/Build/Products/Release-$sdk/WishlistDev.app"
 codesign --verify --deep --strict "$app"
 python3 apps/mobile/checks/owner/verify.py "$app" "$mode"
+python3 apps/mobile/share/verify.py "$app" "$mode"

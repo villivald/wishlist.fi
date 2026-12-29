@@ -18,7 +18,10 @@ export type Page =
 export type PublicTarget =
   Extract<Destination, { kind: "browse" | "person" }> | RecordTarget;
 type History = { selected: Tab; stacks: Record<Tab, Page[]> };
-export function start(first?: PublicTarget | "visitor"): History {
+export function start(
+  first?: PublicTarget | "visitor",
+  shared = false,
+): History {
   const guest = first === "visitor";
   const target = guest ? undefined : first;
   const browse = target?.kind === "browse" || target?.kind === "person";
@@ -27,7 +30,10 @@ export function start(first?: PublicTarget | "visitor"): History {
     stacks: {
       mine: guest
         ? [{ kind: "home" }]
-        : [{ kind: "lists", page: 1 }, ...(target && !browse ? [target] : [])],
+        : [
+            { kind: "lists", page: 1, ...(shared && { shared }) },
+            ...(target && !browse ? [target] : []),
+          ],
       browse:
         target?.kind === "person"
           ? [{ kind: "browse", page: 1, view: "people" }, target]
@@ -50,7 +56,7 @@ type Action =
   | { type: "back"; from: Page }
   | { type: "shared"; value: boolean }
   | { type: "afterWish"; wishId: string; target: RecordTarget }
-  | { type: "reset" };
+  | { type: "reset"; shared?: boolean };
 
 // Keep addresses, never responses, credentials or form fields.
 export function navigate(state: History, action: Action): History {
@@ -94,7 +100,7 @@ export function navigate(state: History, action: Action): History {
       return updated;
     }
     case "reset":
-      return start();
+      return start(undefined, action.shared);
     case "shared":
       return current.kind === "lists"
         ? replace([{ kind: "lists", shared: action.value, page: 1 }])

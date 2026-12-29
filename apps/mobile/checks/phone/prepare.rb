@@ -84,5 +84,9 @@ Dir.chdir(File.join(root, 'apps/mobile/ios')) do
   delegate_ref = project.files.find { |file| file.path == 'WishlistDev/AppDelegate.swift' }
   delegate_ref.path = 'Sessions/AppDelegate.swift'
   app.add_file_references([project.main_group.new_file('../checks/phone/LocalAPI.swift')])
+  if ENV['WISHLIST_SHARE_EXTENSION'] == '1'
+    require_relative '../../share/target'
+    add_share_target(project, app, 'Sessions')
+  end
   project.save
 end

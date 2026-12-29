@@ -28,6 +28,7 @@ export function ActionRow({
   spokenLabel,
   tail,
   divider = false,
+  chevron = true,
 }: {
   label: string;
   detail?: string;
@@ -39,10 +40,12 @@ export function ActionRow({
   spokenLabel?: string;
   tail?: string;
   divider?: boolean;
+  chevron?: boolean;
 }) {
   const { c } = useControls();
   const trigger = useTrigger(testID ?? label, onPress);
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width } = useWindowDimensions();
+  const stackTail = fontScale > 1.25 || width / fontScale < 340;
   return (
     <Pressable
       accessibilityRole="button"
@@ -67,10 +70,10 @@ export function ActionRow({
       <View style={styles.copy}>
         <Label kind="bold">{label}</Label>
         {!!detail && <Label kind="note">{detail}</Label>}
-        {tail && fontScale > 1.25 && <Label kind="note">{tail}</Label>}
+        {tail && stackTail && <Label kind="note">{tail}</Label>}
       </View>
-      {tail && fontScale <= 1.25 && <Label kind="bold">{tail}</Label>}
-      <Icon name="chevron.right" color={c.muted} size={14} />
+      {tail && !stackTail && <Label kind="bold">{tail}</Label>}
+      {chevron && <Icon name="chevron.right" color={c.muted} size={14} />}
     </Pressable>
   );
 }
@@ -79,14 +82,22 @@ export function ActionSheet({
   children,
   close,
   title,
+  leading,
+  subtitle,
 }: {
+  leading?: ReactNode;
+  subtitle?: string;
   children: ReactNode;
   close: () => void;
   title: string;
 }) {
-  const { c, t } = useControls();
+  const { c, t, reduceMotion } = useControls();
   return (
-    <Modal transparent animationType="slide" onRequestClose={close}>
+    <Modal
+      transparent
+      animationType={reduceMotion ? "none" : "slide"}
+      onRequestClose={close}
+    >
       <KeyboardAvoidingView
         behavior="padding"
         style={{
@@ -108,8 +119,16 @@ export function ActionSheet({
           }}
         >
           <View style={{ ...styles.split, paddingHorizontal: 18 }}>
+            {leading}
             <View style={styles.copy}>
-              <Label kind="title">{title}</Label>
+              <Label kind="title" lines={2} spokenLabel={title}>
+                {title}
+              </Label>
+              {!!subtitle && (
+                <Label kind="note" lines={1} spokenLabel={subtitle}>
+                  {subtitle}
+                </Label>
+              )}
             </View>
             <Button
               label={t("Close")}

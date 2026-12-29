@@ -83,6 +83,12 @@ test("shared toggle combines cards, preserves pagination state and redirects old
   await expect(
     card.getByRole("button", { name: "Leave list", exact: true }),
   ).toBeVisible();
+  await page.goto("/en/lists");
+  await expect(toggle).toBeChecked();
+  await page.goto("/en/lists?shared=0");
+  await expect(toggle).not.toBeChecked();
+  await page.goto("/en/lists");
+  await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await expect(
     page.getByRole("heading", { name: "Shared birthday wishes" }),
@@ -105,6 +111,8 @@ test("shared toggle combines cards, preserves pagination state and redirects old
     .click();
   await expect(page).toHaveURL(/\/lists\?shared=1/);
   await expect(toggle).toBeChecked();
+  await page.goto("/en/lists");
+  await expect(toggle).not.toBeChecked();
 });
 
 test("reserver sees their marked wish and reserved-only filtering updates immediately", async ({

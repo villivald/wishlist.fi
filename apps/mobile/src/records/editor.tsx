@@ -1,3 +1,5 @@
+import type { SharedDraft } from "./shared-draft";
+import { File } from "expo-file-system";
 import type { WishReviewData } from "@/mobile-api/v1/wish-actions";
 import type { WishDraft, EditCommand } from "./wish-edit";
 import { Picture } from "./artwork";
@@ -39,21 +41,65 @@ import type { Controller } from "./artwork";
 import type { Change } from "./changes";
 import { usePhotoPicker, PhotoField, type Selection } from "./photo";
 
-export type EditorTarget = { kind: "list" } | { kind: "wish"; listId: string };
+export type EditorTarget =
+  { kind: "list" } | { kind: "wish"; listId: string; draft?: SharedDraft };
 const priorities = ["1", "2", "3", "4", "5"] as const;
 // Mount separately so an old private list title cannot survive a return from
 // another app. The form itself holds only the user's own unsaved inputs.
 function ParentTitle({
   controller,
   listId,
+  draft,
+  confirm,
 }: {
+  draft?: SharedDraft;
+  confirm: (verified: boolean) => void;
   controller: Controller;
   listId: string;
 }) {
   const { t } = useControls();
   const [route] = useState(() => ({ kind: "list" as const, listId, page: 1 }));
   const { result } = useRecords(controller, route);
+  const list =
+    typeof result === "object" && result.kind === "list"
+      ? result.list
+      : undefined;
+  const verified = !!list?.canManage && list.access === draft?.access;
+  useLayoutEffect(() => {
+    if (!draft) return;
+    confirm(verified);
+    return () => confirm(false);
+  }, [draft, verified, confirm]);
   if (!result) return null;
+  if (draft && list?.canManage) {
+    const fi = t.locale === "fi";
+    return (
+      <>
+        <Label kind="bold">{list.title}</Label>
+        {!verified ? (
+          <Label kind="error">
+            {fi
+              ? "Listan näkyvyys muuttui. Valitse lista uudelleen."
+              : "List visibility changed. Choose the list again."}
+          </Label>
+        ) : (
+          <Label kind="note">
+            {list.access === "PUBLIC"
+              ? fi
+                ? "Kuka tahansa voi nähdä tämän toiveen."
+                : "Anyone can see this wish."
+              : list.access === "HIDDEN"
+                ? fi
+                  ? "Vain listan omistaja ja ylläpitäjät näkevät listan."
+                  : "Only the owner and list admins can see the list."
+                : fi
+                  ? "Kutsutut ja vieraslinkin saaneet voivat nähdä toiveen."
+                  : "Invited people and guests with a guest link can see this wish."}
+          </Label>
+        )}
+      </>
+    );
+  }
   if (
     typeof result === "object" &&
     result.kind === "list" &&
@@ -100,12 +146,17 @@ export function Editor({
   const { bind, report, scrollRef } = useFormFields();
   const original = existing?.base.fields;
   const start = existing?.initial?.fields ?? original;
-  const [title, setTitle] = useState(start?.title ?? "");
+  const draft = target.kind === "wish" ? target.draft : undefined;
+  const [verified, confirm] = useState(false);
+  const [suggestFor, suggest] = useState("");
+  const [title, setTitle] = useState(start?.title ?? draft?.title ?? "");
   const [description, setDescription] = useState(start?.description ?? "");
   const [access, setAccess] = useState<ListAccess>("PUBLIC");
   const [reservationsEnabled, enable] = useState(true);
   const [theme, setTheme] = useState<ListThemeId>("classic");
-  const [externalUrl, setUrl] = useState(start?.externalUrl ?? "");
+  const [externalUrl, setUrl] = useState(
+    start?.externalUrl ?? draft?.link ?? "",
+  );
   const [price, setPrice] = useState(start?.price ?? "");
   const [currency, setCurrency] = useState<WishCurrency>(
     start?.currency || "EUR",
@@ -116,7 +167,11 @@ export function Editor({
   const [hidden, hide] = useState(start?.hidden ?? false);
   const picker = usePhotoPicker();
   const [photo, select] = useState<Selection | undefined>(
-    existing?.initial?.photo,
+    () =>
+      existing?.initial?.photo ??
+      (draft?.uri
+        ? { uri: draft.uri, file: new File(draft.uri), alt: "" }
+        : undefined),
   );
   const [remove, setRemove] = useState(existing?.initial?.remove ?? false);
   const input = {
@@ -146,11 +201,12 @@ export function Editor({
           Object.entries(input).every(
             ([key, value]) => original[key as keyof typeof original] === value,
           )
-        : !title &&
+        : title === (draft?.title ?? "") &&
           !description &&
           !price &&
-          !photo &&
-          !externalUrl &&
+          photo?.uri === draft?.uri &&
+          !photo?.alt &&
+          externalUrl === (draft?.link ?? "") &&
           !hidden &&
           !priority &&
           currency === "EUR" &&
@@ -258,7 +314,7 @@ export function Editor({
             ? name
             : tr("Save wish", "Tallenna toive")
       }
-      disabled={picker.picking}
+      disabled={picker.picking || (!!draft && (!active || !verified))}
       onPress={save}
     />
   );
@@ -300,7 +356,12 @@ export function Editor({
                 <Label kind="note">{existing.base.listTitle}</Label>
               ) : (
                 active && (
-                  <ParentTitle controller={controller} listId={target.listId} />
+                  <ParentTitle
+                    controller={controller}
+                    listId={target.listId}
+                    draft={draft}
+                    confirm={confirm}
+                  />
                 )
               )}
               <Field
@@ -407,6 +468,17 @@ export function Editor({
                   />
                 </Panel>
               )}
+              {draft &&
+                !photo &&
+                !!externalUrl.trim() &&
+                suggestFor !== externalUrl.trim() && (
+                  <Button
+                    icon="photo"
+                    label={tr("Look for a product image", "Etsi tuotekuva")}
+                    disabled={!verified}
+                    onPress={() => suggest(externalUrl.trim())}
+                  />
+                )}
               <PhotoField
                 picker={picker}
                 controller={controller}
@@ -414,6 +486,7 @@ export function Editor({
                 url={
                   active &&
                   !privateOnly &&
+                  (!draft || (verified && externalUrl.trim() === suggestFor)) &&
                   (!existing?.base.image ||
                     externalUrl.trim() !== original?.externalUrl) &&
                   !remove

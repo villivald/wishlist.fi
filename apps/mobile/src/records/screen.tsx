@@ -1,3 +1,4 @@
+import { WishActions, type QuickTarget } from "./wish-actions";
 import { liveWebsite } from "./links";
 import type { WishTarget } from "./wish-edit";
 import { WishFilters } from "./wish-filters";
@@ -22,6 +23,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SwipePages } from "../use-horizontal";
 import type { Locale } from "@/i18n/config";
 import { ListPreview, Byline, PublicProfile } from "./discovery";
 import { Pagination } from "./pagination";
@@ -63,6 +65,7 @@ import { spokenWishInfo } from "../prototype/library";
 import { FavoriteButton, type SendFavorite } from "./favorite";
 import type { EditorTarget } from "./editor";
 type Props = {
+  reopenDraft?: () => void;
   tabRead?: TabRead;
   logo?: ImageRef | null;
   ownerMode?: OwnerMode;
@@ -161,6 +164,7 @@ export function LoadingRecords({ target }: { target?: Destination }) {
 }
 
 export function RecordsScreen({
+  reopenDraft,
   tabRead,
   logo,
   ownerMode,
@@ -423,10 +427,26 @@ export function RecordsScreen({
       />
     );
   }
+  const [quick, showQuick] = useState<QuickTarget>();
   const copy =
     !ownerMode && edit && !unverified
       ? (listId: string, wishId: string) =>
           edit({ kind: "manageWish", mode: "copy", listId, wishId })
+      : undefined;
+  const quickActions =
+    copy && username && !disabled
+      ? (listId: string, wishId: string) =>
+          showQuick({
+            kind: "wish",
+            listId,
+            wishId,
+            from:
+              target.kind === "browse"
+                ? "browse"
+                : target.kind === "list"
+                  ? target.from
+                  : undefined,
+          })
       : undefined;
   const managing =
     !ownerMode &&
@@ -523,7 +543,7 @@ export function RecordsScreen({
           (target.kind === "browse" || target.kind === "favorites") && (
             <Collection
               data={data.collection}
-              {...{ target, controller, nav, price, copy }}
+              {...{ target, controller, nav, price, quickActions }}
             />
           )
         );
@@ -531,6 +551,13 @@ export function RecordsScreen({
         const { items, page: current, hasNextPage } = data.collection;
         return (
           <>
+            {reopenDraft && (
+              <ActionRow
+                icon="square.and.arrow.down"
+                label={tr("Finish shared draft", "Viimeistele jaettu luonnos")}
+                onPress={reopenDraft}
+              />
+            )}
             {listCards(items)}
             {incoming && edit && current === 1 && (
               <IncomingInvitations load={incoming} open={edit} />
@@ -550,14 +577,21 @@ export function RecordsScreen({
           <>
             {data.collection.items.map(
               ({ id, wishlist, wish, groupEnabled }) => (
-                <Panel key={id}>
+                <Panel
+                  key={id}
+                  actionFooter={!ownerMode && (!groupEnabled || !!edit)}
+                >
                   {groupEnabled && (ownerMode || !edit) && (
                     <Label kind="bold">{t("Group reservation")}</Label>
                   )}
                   <Card
                     inline
                     id={id}
-                    copy={copy ? () => copy(wishlist.id, wish.id) : undefined}
+                    quickActions={
+                      quickActions
+                        ? () => quickActions(wishlist.id, wish.id)
+                        : undefined
+                    }
                     name={wish.title}
                     media={picture(wish.image)}
                     info={[wishlist.title, price(wish)]
@@ -624,12 +658,16 @@ export function RecordsScreen({
           !ownerMode &&
           (!list.canManage || (target.kind === "list" && !!target.from));
         const grid = (items: Wish[]) => (
-          <Grid>
+          <Grid tiles>
             {items.map((wish) => (
               <Card
                 tile
                 id={wish.id}
-                copy={copy ? () => copy(list.id, wish.id) : undefined}
+                quickActions={
+                  quickActions
+                    ? () => quickActions(list.id, wish.id)
+                    : undefined
+                }
                 key={wish.id}
                 name={wish.title}
                 hidden={wish.management?.hidden}
@@ -1179,6 +1217,13 @@ export function RecordsScreen({
           paddingBottom: username ? 0 : insets.bottom,
         }}
       >
+        {quick && quickActions && copy && (
+          <WishActions
+            target={quick}
+            {...{ nav, locale, controller, copy, favorite, recheck }}
+            close={() => showQuick(undefined)}
+          />
+        )}
         <StatusBar style={theme === "dark" ? "light" : "dark"} />
         <View style={styles.header}>
           {nav.back ? (
@@ -1213,6 +1258,7 @@ export function RecordsScreen({
             <Button
               navigation
               compact
+              kind="plain"
               label={username ? t("Account") : accessLabel}
               leading={accountAvatar}
               onPress={nav.account}
@@ -1308,7 +1354,7 @@ export function RecordsScreen({
                 <Toggle
                   label={t("Include shared lists")}
                   value={!!target.shared}
-                  onChange={nav.shared}
+                  onChange={nav.rememberShared}
                 />
               )}
             </>
@@ -1331,13 +1377,23 @@ export function RecordsScreen({
             />
           )}
           {target.kind === "browse" || target.kind === "favorites" ? (
-            <TabTransition
-              tab={target.view}
-              enabled={(target.q?.length ?? 0) <= 120}
-              loaded={result !== undefined}
+            <SwipePages
+              items={["lists", "wishes", "people"] as const}
+              selected={
+                typeof result === "object" && result.kind === "collection"
+                  ? result.collection.view
+                  : target.view
+              }
+              choose={nav.choose}
             >
-              {results}
-            </TabTransition>
+              <TabTransition
+                tab={target.view}
+                enabled={(target.q?.length ?? 0) <= 120}
+                loaded={result !== undefined}
+              >
+                {results}
+              </TabTransition>
+            </SwipePages>
           ) : (
             results
           )}

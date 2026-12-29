@@ -286,7 +286,7 @@ function GuestContent({
           {!result.items.length && (
             <Label>{tr("No available wishes.", "Ei vapaita toiveita.")}</Label>
           )}
-          <Grid>
+          <Grid tiles>
             {result.items.map((item) => (
               <Card
                 key={item.id}

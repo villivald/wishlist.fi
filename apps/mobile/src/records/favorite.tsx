@@ -3,6 +3,7 @@ import { AccessibilityInfo, Alert } from "react-native";
 import type { FavoriteChange } from "@/mobile-api/v1/records";
 import { RequestError } from "../auth/api";
 import { Button, useControls } from "../prototype/ui";
+import { ActionRow } from "./rows";
 
 export type SendFavorite = (
   input: FavoriteChange,
@@ -14,11 +15,13 @@ export function FavoriteButton({
   input,
   record,
   recheck,
+  menu,
 }: {
   send: SendFavorite;
   input: FavoriteChange;
   record: object;
   recheck: () => void;
+  menu?: (busy: boolean) => void;
 }) {
   const { t } = useControls();
   const tr = (en: string, fi: string) => (t.locale === "fi" ? fi : en);
@@ -37,6 +40,7 @@ export function FavoriteButton({
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
+    menu?.(true);
     const task = new AbortController();
     const timer = setTimeout(() => task.abort(), 15000);
     try {
@@ -73,10 +77,25 @@ export function FavoriteButton({
       pending.current = false;
       if (mounted.current) {
         setBusy(false);
+        menu?.(false);
         recheck();
       }
     }
   }
+  const label = saved
+    ? tr("Remove from favorites", "Poista suosikeista")
+    : tr("Add to favorites", "Lisää suosikkeihin");
+  if (menu)
+    return (
+      <ActionRow
+        disabled={busy}
+        chevron={false}
+        testID={`favorite-${input.kind}`}
+        icon={saved ? "heart.fill" : "heart"}
+        label={label}
+        onPress={() => void toggle()}
+      />
+    );
   return (
     <Button
       testID={`favorite-${input.kind}`}
@@ -86,11 +105,7 @@ export function FavoriteButton({
       selected={saved}
       kind={saved ? "primary" : "outline"}
       icon={saved ? "heart.fill" : "heart"}
-      label={
-        saved
-          ? tr("Remove from favorites", "Poista suosikeista")
-          : tr("Add to favorites", "Lisää suosikkeihin")
-      }
+      label={label}
       onPress={() => void toggle()}
     />
   );

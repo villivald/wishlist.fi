@@ -10,7 +10,15 @@ enum PhotoPreparation {
   // Read only the metadata, then ask Image I/O for an oriented thumbnail.
   // Never render the full camera frame into a second full-size bitmap.
   static func encode(_ url: URL, maxBytes: Int) throws -> (data: Data, ext: String) {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+    try encode(CGImageSourceCreateWithURL(url as CFURL, nil), maxBytes: maxBytes)
+  }
+
+  static func encode(_ data: Data, maxBytes: Int) throws -> (data: Data, ext: String) {
+    try encode(CGImageSourceCreateWithData(data as CFData, nil), maxBytes: maxBytes)
+  }
+
+  private static func encode(_ source: CGImageSource?, maxBytes: Int) throws -> (data: Data, ext: String) {
+    guard let source,
           CGImageSourceGetCount(source) == 1,
           let type = CGImageSourceGetType(source) as String?,
           [UTType.jpeg, .png, .webP, .heic, .heif].contains(where: { $0.identifier == type }),

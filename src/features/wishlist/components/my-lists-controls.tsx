@@ -6,8 +6,10 @@ import { newListPath } from "@/paths";
 
 export function MyListsControls({
   includeShared = false,
+  preference,
 }: {
   includeShared?: boolean;
+  preference?: string;
 }) {
   const t = useText();
   return (
@@ -23,6 +25,7 @@ export function MyListsControls({
       </div>
       <QueryToggle
         name="shared"
+        preference={preference}
         checked={includeShared}
         label={t("Include shared lists")}
       />

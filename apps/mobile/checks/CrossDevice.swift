@@ -1941,6 +1941,74 @@ extension Sessions {
   func testOwnerCreate() throws { try ownerRoundTrip(daily: false) }
   func testOwnerDaily() throws { try ownerRoundTrip(daily: true) }
 
+  #if CHECK_SHARING
+  private func shareIdea(photo: Bool) {
+    let host = XCUIApplication()
+    host.launchArguments = photo ? ["photo"] : []
+    host.launch()
+    let open = host.buttons["Share test item"]
+    wait(open)
+    open.tap()
+    let extensionItem = host.descendants(matching: .any).matching(NSPredicate(format: "label == 'Owner Rehearsal'")).firstMatch
+    let more = host.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
+    if !extensionItem.waitForExistence(timeout: 3) || !extensionItem.isHittable {
+      wait(more)
+      more.tap()
+    }
+    wait(extensionItem)
+    // The full-height system sheet can move its app row after the photo preview loads.
+    let cell = host.cells["Owner Rehearsal"].firstMatch
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.75))
+    (cell.exists ? cell : extensionItem).tap()
+    let save = host.buttons["Save draft"]
+    wait(save)
+    let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    preview.name = photo ? "Share photo" : "Share link"
+    preview.lifetime = .keepAlways
+    add(preview)
+    save.tap()
+    let done = host.buttons["Done"].firstMatch
+    wait(done)
+    done.tap()
+    app.activate()
+    wait(app.staticTexts["Finish your wish"])
+    capture("Choose a destination")
+    let destination = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading nook,'")).firstMatch
+    wait(destination)
+    destination.tap()
+    wait(app.staticTexts["Anyone can see this wish."])
+    if photo {
+      wait(app.staticTexts["Selected photo"])
+      capture("Review imported photo")
+    } else {
+      let link = app.textFields.matching(NSPredicate(format: "value == 'https://shop.invalid/blue-cup?size=m'")).firstMatch
+      wait(link)
+      capture("Review imported URL")
+    }
+    if !photo {
+      let title = app.textFields["edit-title"]
+      wait(title)
+      title.tap()
+      enter("Blue cup", into: title)
+      tap("save-wish")
+      wait(app.staticTexts["Blue cup"], 20)
+      selectTab("My lists")
+      wait(app.buttons["create-list"])
+      XCTAssertFalse(app.buttons["Finish shared draft"].exists)
+      host.terminate()
+      return
+    }
+    tap("Cancel")
+    tap("Finish shared draft")
+    tap("Discard draft")
+    let discard = app.alerts.buttons["Discard draft"]
+    wait(discard)
+    discard.tap()
+    XCTAssertTrue(app.staticTexts["Finish your wish"].waitForNonExistence(timeout: 5))
+    host.terminate()
+  }
+  #endif
+
   private func ownerRoundTrip(daily: Bool) throws {
     continueAfterFailure = false
     app.launch()
@@ -1949,10 +2017,21 @@ extension Sessions {
     wait(app.staticTexts["Rehearsal · Test accounts only"])
     login("pilot" + String(URL(string: "CHECK_URL")!.lastPathComponent.prefix(6)))
     if daily {
-      wait(app.switches["Include lists I’ve been given access to"])
+      let shared = app.switches["Include lists I’ve been given access to"]
+      wait(shared)
+      shared.tap()
       selectTab("Browse")
       wait(app.staticTexts["Test data"])
-      selectTab("Favorites")
+      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.49))
+      let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.49))
+      start.press(forDuration: 0.08, thenDragTo: end)
+      let selected = NSPredicate(format: "isSelected == true")
+      wait(for: [XCTNSPredicateExpectation(predicate: selected, object: app.buttons["Wishes"])], timeout: 8)
+      capture("Browse swipe")
+      let browse = app.descendants(matching: .any).matching(identifier: "Browse").firstMatch
+      let favorites = app.descendants(matching: .any).matching(identifier: "Favorites").firstMatch
+      browse.press(forDuration: 0.1, thenDragTo: favorites)
+      wait(app.staticTexts["Favorites"])
       wait(app.staticTexts["Test data"])
       selectTab("Reservations")
       wait(app.staticTexts["Test data"])
@@ -1994,7 +2073,8 @@ extension Sessions {
       XCTAssertFalse(app.buttons["Share wish"].exists)
     }
     checkpoint("web-edit")
-    app.scrollViews.firstMatch.swipeDown()
+    let pull = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+    pull.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
     wait(app.staticTexts["Green desk lamp"])
     if daily {
       tap("reserve-wish")
@@ -2010,7 +2090,32 @@ extension Sessions {
     wait(row)
     row.tap()
     wait(app.buttons["add-wish"])
-    wait(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Green desk lamp'")).firstMatch)
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Green desk lamp'")).firstMatch
+    wait(card)
+    if daily {
+      let neighbor = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Linen reading cushion'")).firstMatch
+      wait(neighbor)
+      XCTAssertEqual(card.frame.minY, neighbor.frame.minY, accuracy: 1)
+      XCTAssertEqual(card.frame.maxY, neighbor.frame.maxY, accuracy: 1)
+      app.swipeUp()
+      capture("Mixed card heights")
+      card.press(forDuration: 0.8)
+      wait(app.buttons["quick-copy"])
+      wait(app.buttons["quick-reserve"])
+      capture("Wish shortcuts")
+      tap("quick-reserve")
+      wait(app.buttons["confirm-reservation"])
+      tap("Cancel")
+      wait(card)
+      tap("Back")
+      let shared = app.switches["Include lists I’ve been given access to"]
+      wait(shared)
+      XCTAssertEqual(shared.value as? String, "1")
+      #if CHECK_SHARING
+      shareIdea(photo: false)
+      shareIdea(photo: true)
+      #endif
+    }
     signOut()
   }
   #endif

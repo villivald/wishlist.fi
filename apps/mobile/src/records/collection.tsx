@@ -64,8 +64,10 @@ export function CollectionHeader({
           compact
           testID="collection-filters"
           icon="line.3.horizontal.decrease"
-          selected={!!filters.length}
-          label={
+          kind="plain"
+          count={filters.length}
+          label={filterLabel}
+          spokenLabel={
             filters.length ? `${filterLabel} (${filters.length})` : filterLabel
           }
           disabled={!view || !!error}
@@ -76,6 +78,7 @@ export function CollectionHeader({
         />
       </Row>
       <Choices
+        swipe
         items={
           [
             ["lists", t("Lists")],
@@ -148,14 +151,14 @@ export function Collection({
   controller,
   nav,
   price,
-  copy,
+  quickActions,
 }: {
   data: Result;
   target: CollectionTarget;
   controller: Reader;
   nav: Navigation;
   price: (item: Wish) => string;
-  copy?: (listId: string, wishId: string) => void;
+  quickActions?: (listId: string, wishId: string) => void;
 }) {
   const { t } = useControls();
   const fi = t.locale === "fi";
@@ -220,20 +223,22 @@ export function Collection({
         </>
       )}
       {data.view === "wishes" && (
-        <Grid>
+        <Grid tiles>
           {data.items.map((wish) => (
             <Card
               tile
               key={wish.id}
               id={wish.id}
-              copy={copy ? () => copy(wish.listId, wish.id) : undefined}
+              quickActions={
+                quickActions
+                  ? () => quickActions(wish.listId, wish.id)
+                  : undefined
+              }
               name={wish.title}
-              info={[
-                wish.ownerUsername ? `@${wish.ownerUsername}` : "Wishlist",
-                price(wish),
-              ]
-                .filter(Boolean)
-                .join("\n")}
+              byline={
+                wish.ownerUsername ? `@${wish.ownerUsername}` : "Wishlist"
+              }
+              info={price(wish)}
               status={
                 wish.status === "mine"
                   ? t("Reserved by you")

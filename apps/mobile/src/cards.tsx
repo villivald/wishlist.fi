@@ -6,7 +6,14 @@ import {
 import { ListCounts } from "./records/list-counts";
 import { wishTotals, type Counts } from "./records/list-summary";
 import { Image } from "expo-image";
-import type { ReactNode } from "react";
+import {
+  Children,
+  createContext,
+  isValidElement,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import {
   art,
@@ -51,10 +58,11 @@ export function Card({
   id,
   media,
   info,
+  byline,
   status,
   source,
   onPress,
-  copy,
+  quickActions,
   tile = false,
   tone = 0,
   person = false,
@@ -68,10 +76,11 @@ export function Card({
   id?: string;
   media?: ReactNode;
   info: string;
+  byline?: string;
   status?: string;
   source?: number | { uri?: string };
   onPress: () => void;
-  copy?: () => void;
+  quickActions?: () => void;
   tile?: boolean;
   tone?: number;
   person?: boolean;
@@ -92,7 +101,9 @@ export function Card({
     id && !person && !list ? wishTones.indexOf(wishTone(id)) : tone;
   const wide = tile || width / fontScale < 290;
   const twoColumns = tile && width / fontScale >= 335;
-  const note = !!info && <Label kind="note">{info}</Label>;
+  const note = !!info && (
+    <Label kind="note">{info.replace(/★ ([1-5])\/5/g, "★\u00a0$1/5")}</Label>
+  );
   return (
     <Pressable
       testID={testID}
@@ -100,6 +111,7 @@ export function Card({
       accessibilityLanguage={t.locale}
       accessibilityLabel={[
         name,
+        byline,
         spokenWishInfo(info, tr),
         hidden && t("Hidden"),
         fulfilled && t("Fulfilled"),
@@ -110,14 +122,22 @@ export function Card({
         .filter(Boolean)
         .join(", ")}
       {...trigger}
-      onLongPress={copy}
+      onLongPress={quickActions}
+      accessibilityHint={
+        quickActions
+          ? tr(
+              "Hold for quick actions",
+              "Avaa pikatoiminnot painamalla pitkään",
+            )
+          : undefined
+      }
       accessibilityActions={
-        copy
-          ? [{ name: "copy", label: tr("Copy wish", "Kopioi toive") }]
+        quickActions
+          ? [{ name: "actions", label: tr("Quick actions", "Pikatoiminnot") }]
           : undefined
       }
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "copy") copy?.();
+        if (event.nativeEvent.actionName === "actions") quickActions?.();
       }}
       style={({ pressed }) => [
         styles.panel,
@@ -183,28 +203,117 @@ export function Card({
             </View>
           </View>
         ))}
-      <View style={wide ? { gap: 6, flexGrow: 1 } : styles.copy}>
-        <Label kind="title">{name}</Label>
-        {hidden || fulfilled || status ? (
-          <View style={{ marginTop: tile ? "auto" : 0, gap: 6 }}>
-            {note}
+      <View style={tile ? undefined : wide ? { gap: 6 } : styles.copy}>
+        <CardLine tile={tile} slot="name">
+          <Label kind="title">{name}</Label>
+        </CardLine>
+        <CardLine tile={tile} slot="owner">
+          {byline && <Label kind="note">{byline}</Label>}
+        </CardLine>
+        <CardLine tile={tile} slot="facts">
+          {tile && list ? <ListCounts list={list} /> : note}
+        </CardLine>
+        {!tile && list && <ListCounts list={list} />}
+        {(hidden || fulfilled || status) && (
+          <View style={{ gap: 6, marginTop: tile ? 8 : 0 }}>
             {hidden && <StatusBadge label={t("Hidden")} kind="hidden" />}
             {fulfilled && (
               <StatusBadge label={t("Fulfilled")} kind="fulfilled" />
             )}
             {status && <StatusBadge label={status} kind="reserved" />}
           </View>
-        ) : (
-          note
         )}
-        {list && <ListCounts list={list} />}
         {premium && <PremiumBadge />}
       </View>
       {!wide && <Icon name="chevron.right" color={c.muted} size={14} />}
     </Pressable>
   );
 }
-export function Grid({ children }: { children: ReactNode }) {
+type Slot = "name" | "owner" | "facts";
+type Heights = Partial<Record<Slot, number>>;
+const PairContext = createContext<{
+  other: Heights;
+  measure: (slot: Slot, height: number) => void;
+} | null>(null);
+
+// Measure natural text inside the aligned wrapper. Measuring the wrapper
+// itself would stop rows shrinking when text or orientation changes.
+function CardLine({
+  slot,
+  tile,
+  children,
+}: {
+  slot: Slot;
+  tile: boolean;
+  children: ReactNode;
+}) {
+  const pair = useContext(PairContext);
+  if (!tile) return children;
+  return (
+    <View style={{ minHeight: pair?.other[slot] }}>
+      <View
+        collapsable={false}
+        onLayout={
+          pair
+            ? (e) => pair.measure(slot, e.nativeEvent.layout.height)
+            : undefined
+        }
+        style={{ paddingTop: children && slot !== "name" ? 6 : 0 }}
+      >
+        {children}
+      </View>
+    </View>
+  );
+}
+
+function TilePair({ items }: { items: ReactNode[] }) {
+  const [sizes, setSizes] = useState<Heights[]>([{}, {}]);
+  if (items.length === 1) return items[0];
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      {items.map((item, index) => (
+        <PairContext.Provider
+          key={index}
+          value={{
+            other: sizes[1 - index],
+            measure: (slot, height) => {
+              setSizes((prev) =>
+                prev[index][slot] === height
+                  ? prev
+                  : prev.map((size, i) =>
+                      i === index ? { ...size, [slot]: height } : size,
+                    ),
+              );
+            },
+          }}
+        >
+          {item}
+        </PairContext.Provider>
+      ))}
+    </View>
+  );
+}
+
+export function Grid({
+  children,
+  tiles = false,
+}: {
+  children: ReactNode;
+  tiles?: boolean;
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  if (tiles && width / fontScale >= 335) {
+    const items = Children.toArray(children);
+    return (
+      <View style={{ gap: 12 }}>
+        {Array.from({ length: Math.ceil(items.length / 2) }, (_, i) => {
+          const pair = items.slice(i * 2, i * 2 + 2);
+          const key = pair.map((item) => (isValidElement(item) ? item.key : i));
+          return <TilePair key={JSON.stringify(key)} items={pair} />;
+        })}
+      </View>
+    );
+  }
   return (
     <View
       style={{

@@ -1,5 +1,7 @@
 import { List } from "lucide-react";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { createHash } from "node:crypto";
 import { SuccessMessage } from "@/components/form/success-message";
 import { Pagination } from "@/components/pagination";
 import styles from "@/components/shell.module.css";
@@ -36,10 +38,15 @@ export default async function ListsPage({
 
   const params = await searchParams;
   const { user } = await getAuthOrRedirect();
+  const preference = `wishlist-shared-${createHash("sha256").update(user.id).digest("hex").slice(0, 24)}`;
+  const includeShared =
+    params.shared === undefined
+      ? (await cookies()).get(preference)?.value === "1"
+      : params.shared === "1";
   const { lists, page, totalPages } = await readMyWishlists(
     user.id,
     Number(params.page ?? 1),
-    params.shared === "1",
+    includeShared,
   );
   const favoriteIds = await readFavoriteIds(
     user.id,
@@ -49,7 +56,7 @@ export default async function ListsPage({
 
   return (
     <section className={styles.page}>
-      <MyListsControls includeShared={params.shared === "1"} />
+      <MyListsControls includeShared={includeShared} preference={preference} />
       {params.joined === "1" && (
         <SuccessMessage queryKeys={["joined"]}>
           {t("Invitation accepted. You have joined the list.")}
@@ -99,7 +106,7 @@ export default async function ListsPage({
         page={page}
         total={totalPages}
         href={(target) =>
-          `${listsPath}?page=${target}${params.shared === "1" ? "&shared=1" : ""}`
+          `${listsPath}?page=${target}${includeShared ? "&shared=1" : params.shared === "0" ? "&shared=0" : ""}`
         }
       />
     </section>

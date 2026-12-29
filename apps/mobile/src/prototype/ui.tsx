@@ -36,6 +36,8 @@ import {
   View,
   type TextInputProps,
 } from "react-native";
+import { adjacent, barTarget } from "../gestures";
+import { useHorizontal } from "../use-horizontal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { wishlistWordmarkPath } from "@/assets/branding/wishlist-wordmark";
 import type { createTranslator } from "@/i18n/translator";
@@ -170,12 +172,14 @@ export function Label({
   children,
   spokenLabel,
   textRef,
+  lines,
   kind = "body",
   center = false,
 }: {
   children: ReactNode;
   spokenLabel?: string;
   textRef?: Ref<ComponentRef<typeof Text>>;
+  lines?: number;
   kind?: "body" | "heading" | "title" | "note" | "bold" | "error";
   center?: boolean;
 }) {
@@ -185,6 +189,7 @@ export function Label({
   return (
     <Text
       ref={textRef}
+      numberOfLines={lines}
       lineBreakStrategyIOS={kind === "bold" ? "push-out" : undefined}
       accessibilityLabel={spokenLabel}
       accessibilityLanguage={t.locale}
@@ -323,6 +328,7 @@ export function Button({
   compact = false,
   paired = false,
   navigation = false,
+  count,
 }: {
   label: string;
   testID?: string;
@@ -338,6 +344,7 @@ export function Button({
   compact?: boolean;
   paired?: boolean;
   navigation?: boolean;
+  count?: number;
 }) {
   const { c, t, contrast } = useControls();
   const trigger = useTrigger(spokenLabel, onPress);
@@ -433,6 +440,26 @@ export function Button({
           {label}
         </Text>
       )}
+      {!!count && (
+        <Text
+          style={[
+            styles.text,
+            styles.bold,
+            {
+              color: black,
+              backgroundColor: yellow,
+              fontSize: 14,
+              minWidth: 22,
+              textAlign: "center",
+              paddingHorizontal: 5,
+              borderRadius: 11,
+              overflow: "hidden",
+            },
+          ]}
+        >
+          {count}
+        </Text>
+      )}
       {row && <Icon name="chevron.right" color={c.muted} size={14} />}
     </Pressable>
   );
@@ -443,15 +470,18 @@ export function Row({ children }: { children: ReactNode }) {
 export function Panel({
   children,
   tone,
+  actionFooter = false,
 }: {
   children: ReactNode;
   tone?: number;
+  actionFooter?: boolean;
 }) {
   const { c } = useControls();
   return (
     <View
       style={[
         styles.panel,
+        actionFooter && { paddingBottom: 0 },
         {
           backgroundColor: tone === undefined ? c.surface : c.tones[tone],
           borderColor: c.border,
@@ -609,6 +639,7 @@ export function Choices<T extends string>({
   items,
   counts,
   twoColumns = false,
+  swipe = false,
   spokenLabel,
   selected,
   choose,
@@ -616,6 +647,7 @@ export function Choices<T extends string>({
 }: {
   disabled?: boolean;
   twoColumns?: boolean;
+  swipe?: boolean;
   spokenLabel?: (item: T, label: string) => string;
   // null reserves badge space while Favorites is loading.
   counts?: Partial<Record<T, number>> | null;
@@ -627,8 +659,22 @@ export function Choices<T extends string>({
   const { width, fontScale } = useWindowDimensions();
   const stack =
     width / fontScale < (twoColumns ? 280 : counts !== undefined ? 365 : 330);
+  const paging = useHorizontal({
+    enabled: swipe && !disabled && !!selected,
+    edge: true,
+    release: (start, end) => {
+      const next = adjacent(
+        items.map(([id]) => id),
+        selected,
+        start,
+        end,
+      );
+      if (next) choose(next);
+    },
+  });
   return (
     <View
+      {...(swipe ? paging : {})}
       style={[
         styles.segment,
         { backgroundColor: c.tray, flexDirection: stack ? "column" : "row" },
@@ -726,10 +772,12 @@ export function DestinationBar({
   disabled = false,
   destinations = tabs,
   onTabPressIn,
+  onSlideStart,
 }: Pick<Demo, "tab" | "active" | "opaque" | "reduceMotion" | "tabPosition"> & {
   selected: Tab;
   disabled?: boolean;
   destinations?: readonly Tab[];
+  onSlideStart?: () => void;
   onTabPressIn?: (tab: Tab) => void;
 }) {
   const { c, t, contrast } = useControls();
@@ -742,6 +790,30 @@ export function DestinationBar({
     isLiquidGlassAvailable();
   const index = destinations.indexOf(selected);
   const step = barWidth / destinations.length;
+  const bar = useRef<ComponentRef<typeof View>>(null);
+  const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });
+  const dragging = useRef(false);
+  const reset = () => {
+    dragging.current = false;
+    tabPosition.setValue(index);
+  };
+  const slide = useHorizontal({
+    enabled: !!onSlideStart && active && !disabled,
+    move: (point) => {
+      if (!dragging.current) onSlideStart?.();
+      dragging.current = true;
+      tabPosition.setValue(
+        barTarget(point, bounds.current, destinations.length) ?? index,
+      );
+    },
+    cancel: reset,
+    release: (_, end) => {
+      const next = barTarget(end, bounds.current, destinations.length);
+      dragging.current = false;
+      if (next === undefined || next === index) reset();
+      else tab(destinations[next]);
+    },
+  });
   const translateX = useMemo(
     () => Animated.multiply(tabPosition, step),
     [tabPosition, step],
@@ -774,7 +846,14 @@ export function DestinationBar({
   return (
     <View
       accessibilityRole="tabbar"
-      onLayout={(e) => measure(e.nativeEvent.layout.width)}
+      ref={bar}
+      {...slide}
+      onLayout={(e) => {
+        measure(e.nativeEvent.layout.width);
+        bar.current?.measureInWindow((x, y, width, height) => {
+          bounds.current = { x, y, width, height };
+        });
+      }}
       style={[styles.tabs, { borderColor: c.border }]}
     >
       <Animated.View

@@ -29,6 +29,7 @@ export const handle = z.strictObject({
   key: operationKey,
   kind: changeKind,
   started: z.int().nonnegative(),
+  draftId: z.uuid().optional(),
   userId: id,
   origin: z.string(),
 });

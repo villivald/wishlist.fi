@@ -1,5 +1,6 @@
 import { memo, useReducer, useState, type ReactNode } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { devicePreferences } from "../auth/device-preferences";
+import { Animated, Settings, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import type { Category } from "@/mobile-api/v1/records";
@@ -16,8 +17,18 @@ import {
   type AccountSection,
 } from "./history";
 
-export function useNavigation(first?: PublicTarget | "visitor") {
-  const [{ selected, stacks }, dispatch] = useReducer(navigate, first, start);
+export function useNavigation(
+  first?: PublicTarget | "visitor",
+  userId?: string,
+) {
+  const [preference] = useState(() =>
+    userId ? devicePreferences(Settings).sharedLists(userId) : undefined,
+  );
+  const [{ selected, stacks }, dispatch] = useReducer(
+    navigate,
+    first,
+    (target) => start(target, preference?.load()),
+  );
   const stack = stacks[selected];
   const current = stack[stack.length - 1];
   const [origins] = useState(() => new WeakMap<Page, string>());
@@ -31,11 +42,15 @@ export function useNavigation(first?: PublicTarget | "visitor") {
     offsets,
     origins,
     arrive: (target: RecordTarget) => dispatch({ type: "arrive", target }),
-    reset: () => dispatch({ type: "reset" }),
+    reset: () => dispatch({ type: "reset", shared: preference?.load() }),
     select: (tab: Tab, root = false) => dispatch({ type: "select", tab, root }),
     account: () => dispatch({ type: "open", target: { kind: "account" } }),
     settings: (section: AccountSection) =>
       dispatch({ type: "open", target: { kind: "account", section } }),
+    rememberShared: (value: boolean) => {
+      preference?.save(value);
+      dispatch({ type: "shared", value });
+    },
     shared: (value: boolean) => dispatch({ type: "shared", value }),
     home: () => dispatch({ type: "open", target: { kind: "home" } }),
     afterWish: (wishId: string, target: RecordTarget) =>
@@ -97,6 +112,7 @@ export function Tabs({
         active
         selected={nav.selected}
         onTabPressIn={prepare}
+        onSlideStart={read.cancel}
         tab={(tab) => {
           prepare(tab, true);
           nav.select(tab);

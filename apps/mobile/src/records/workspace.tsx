@@ -1,3 +1,4 @@
+import { SharedDraftPicker, useSharedDraft } from "./shared-draft";
 import { WishManager } from "./wish-manager";
 import type { WishTarget } from "./wish-edit";
 import { postingErrorMessage } from "@/features/moderation/posting-rules";
@@ -80,7 +81,7 @@ type Props = {
 };
 export function Workspace(props: Props) {
   // Keep the native stack and drafts mounted when display choices change.
-  const nav = useNavigation(props.first);
+  const nav = useNavigation(props.first, props.user.id);
   return <WorkspaceScreens nav={nav} {...props} />;
 }
 
@@ -120,6 +121,11 @@ function WorkspaceScreens({
     | { kind: "profile"; profile: Profile }
     | { kind: "password" }
   >();
+  const inbox = useSharedDraft(
+    JSON.stringify([origin, user.id]),
+    locale,
+    !ownerMode && visible && !checking,
+  );
   const [postingReady, setPostingReady] = useState(false);
   const [savingEditor, setSavingEditor] = useState(false);
   const [state, render] = useState<SaveState>(
@@ -131,9 +137,27 @@ function WorkspaceScreens({
   const [stackVersion, rebuildStack] = useState(0);
   const [retryAt, setRetryAt] = useState(0);
   const tr = (en: string, fi: string) => (locale === "fi" ? fi : en);
+  const editingDraft = editor?.kind === "wish" ? editor.draft : undefined;
+  useEffect(() => {
+    if (!editingDraft || !visible || checking || state.status !== "ready")
+      return;
+    const timer = setTimeout(
+      () => {
+        edit(undefined);
+        Alert.alert(
+          locale === "fi"
+            ? "Jaettu luonnos vanheni. Jaa kohde uudelleen."
+            : "This draft expired. Share the item again.",
+        );
+      },
+      Math.max(0, Number(editingDraft.expires) - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [editingDraft, visible, checking, state.status, locale]);
   function update(state: SaveState) {
     if (state.status === "saved") {
       const { listId, wishId, kind } = state.receipt;
+      if (state.draftId) inbox.discard(state.draftId);
       edit(undefined);
       nav.show(
         wishId
@@ -329,6 +353,29 @@ function WorkspaceScreens({
   }
   return (
     <ControlsContext.Provider value={{ c, t, ...preferences }}>
+      {!tabsDisabled &&
+        !arrival &&
+        !editor &&
+        !savingEditor &&
+        nav.current.kind !== "review" &&
+        nav.current.kind !== "account" &&
+        inbox.open &&
+        inbox.idea && (
+          <SharedDraftPicker
+            key={inbox.idea.id}
+            idea={inbox.idea}
+            controller={controller}
+            close={inbox.close}
+            discard={() => {
+              if (inbox.idea) inbox.discard(inbox.idea.id);
+            }}
+            choose={(listId, draft) => {
+              inbox.close();
+              edit({ kind: "wish", listId, draft });
+            }}
+            create={() => edit({ kind: "list" })}
+          />
+        )}
       <View
         style={{ flex: 1, opacity: blocked ? 0 : 1 }}
         pointerEvents={blocked || leaving ? "none" : "auto"}
@@ -525,7 +572,10 @@ function WorkspaceScreens({
                         );
                         return;
                       }
-                      void changes.submit(input);
+                      void changes.submit(
+                        input,
+                        editor.kind === "wish" ? editor.draft?.id : undefined,
+                      );
                     }}
                   />
                 )
@@ -580,6 +630,7 @@ function WorkspaceScreens({
               ) : (
                 <RecordsScreen
                   key={screenKey(nav.current)}
+                  reopenDraft={inbox.idea ? inbox.reopen : undefined}
                   tabRead={read}
                   logo={logo}
                   origin={origin}

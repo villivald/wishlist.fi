@@ -401,12 +401,49 @@ if (rehearsal === "owner-create" || rehearsal === "owner-daily") {
                 exact: true,
               }),
             ).toBeVisible();
+            if (daily) {
+              await db.wish.update({
+                where: { id: list.wishes[0].id },
+                data: { priceMinor: 4500, currency: "EUR", priority: 3 },
+              });
+              await db.wish.create({
+                data: {
+                  title: "Linen reading cushion with a removable cover",
+                  authorId: id,
+                  wishlistId: list.id,
+                  createdAt: new Date(
+                    list.wishes[0].createdAt.getTime() - 1000,
+                  ),
+                  hidden: true,
+                  priority: 5,
+                  priceMinor: 12999,
+                  currency: "EUR",
+                },
+              });
+            }
           },
         },
         rehearsal,
       );
+      const sharing = daily && process.env.WISHLIST_CHECK_SHARING === "1";
+      if (sharing) {
+        expect(
+          await db.wish.findMany({
+            where: { authorId: id, title: "Blue cup" },
+            select: {
+              externalUrl: true,
+              wishlist: { select: { title: true } },
+            },
+          }),
+        ).toEqual([
+          {
+            externalUrl: "https://shop.invalid/blue-cup?size=m",
+            wishlist: { title: "Reading nook" },
+          },
+        ]);
+      }
       expect(await db.mobileOperation.count({ where: { userId: id } })).toBe(
-        daily ? 4 : 2,
+        sharing ? 5 : daily ? 4 : 2,
       );
     } finally {
       await db.wishlist.deleteMany({ where: { ownerId: id } });

@@ -48,6 +48,7 @@ xcodebuild -workspace apps/mobile/ios/WishlistSessions.xcworkspace \
   -derivedDataPath "$dir/Build" "${provisioning[@]}" \
   DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic build
 codesign --verify --deep --strict "$app"
+python3 apps/mobile/share/verify.py "$app" sessions
 if [[ "${WISHLIST_TEST_CAPABILITIES:-0}" == 1 ]]; then
   python3 apps/mobile/checks/phone/verify-signing.py "$app" "$EXPO_PUBLIC_TEST_LINKS"
   grep -aFq "$EXPO_PUBLIC_TEST_LINKS" "$app/main.jsbundle"

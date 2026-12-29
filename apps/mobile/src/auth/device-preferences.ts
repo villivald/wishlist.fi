@@ -19,6 +19,13 @@ export function devicePreferences(settings: {
         appearance: resolveAppearance(appearance),
       };
     },
+    sharedLists(userId: string) {
+      const key = `wishlist.includeShared.${userId}`;
+      return {
+        load: () => settings.get(key) === "1",
+        save: (value: boolean) => settings.set({ [key]: value ? "1" : "0" }),
+      };
+    },
     language(locale: Locale) {
       settings.set({ [languageKey]: locale });
     },

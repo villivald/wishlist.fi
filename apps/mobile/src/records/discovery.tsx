@@ -151,7 +151,7 @@ export function ListGallery({
   source,
 }: Props & { items: List[]; source: "browse" | "favorites" | "person" }) {
   return (
-    <Grid>
+    <Grid tiles>
       {items.map((list, index) => {
         return (
           <Card
@@ -161,13 +161,12 @@ export function ListGallery({
             name={list.title}
             tone={index}
             list={list}
-            info={[
-              source !== "person" &&
-                list.ownerUsername &&
-                `@${list.ownerUsername}`,
-            ]
-              .filter(Boolean)
-              .join("\n")}
+            info=""
+            byline={
+              source !== "person" && list.ownerUsername
+                ? `@${list.ownerUsername}`
+                : undefined
+            }
             onPress={() =>
               nav.open({
                 kind: "list",

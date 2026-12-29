@@ -38,5 +38,9 @@ Dir.chdir(File.expand_path('../../ios', __dir__)) do
       'ENTRY_FILE' => "$(SRCROOT)/../checks/owner/#{mode}.ts"
     )
   end
+  if mode == 'simulator-daily' || (mode == 'device-daily' && ENV['WISHLIST_SHARE_EXTENSION'] == '1')
+    require_relative '../../share/target'
+    add_share_target(project, app, 'Owner')
+  end
   project.save
 end
