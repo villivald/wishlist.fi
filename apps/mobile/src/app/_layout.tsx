@@ -1,4 +1,5 @@
 import { useFonts } from "expo-font";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Slot } from "expo-router";
 
 export default function RootLayout() {
@@ -10,5 +11,9 @@ export default function RootLayout() {
   if (error) throw error;
   if (!loaded) return null;
 
-  return <Slot />;
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <Slot />
+    </GestureHandlerRootView>
+  );
 }

@@ -11,7 +11,6 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ComponentRef,
@@ -21,7 +20,6 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  Animated,
   AccessibilityInfo,
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -36,8 +34,18 @@ import {
   View,
   type TextInputProps,
 } from "react-native";
-import { adjacent, barTarget } from "../gestures";
-import { useHorizontal } from "../use-horizontal";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, {
+  measure as measureView,
+  useAnimatedRef,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { barPosition, barTarget } from "../gestures";
+import { SwipeSurface, usePages, settle } from "../use-horizontal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { wishlistWordmarkPath } from "@/assets/branding/wishlist-wordmark";
 import type { createTranslator } from "@/i18n/translator";
@@ -102,7 +110,7 @@ export const logos = {
 export type Demo = {
   s: Session;
   active: boolean;
-  tabPosition: Animated.Value;
+  tabPosition: SharedValue<number>;
   opaque: boolean;
   reduceMotion: boolean;
   appearance: "light" | "dark" | "system";
@@ -258,9 +266,15 @@ export const FocusContext = createContext<{
   remember: (id: string) => void;
 } | null>(null);
 
+// Give the category pan a chance to claim the touch before press feedback.
+// Pressable still dispatches taps on release and keeps its long-press deadline.
+const categoryPressDelay = 135;
+
 export function useTrigger(id: string, onPress: () => void) {
   const focus = useContext(FocusContext);
+  const pages = usePages();
   return {
+    unstable_pressDelay: pages?.approach ? categoryPressDelay : undefined,
     ref: focus?.origin === id ? focus.target : undefined,
     onPress: () => {
       focus?.remember(id);
@@ -659,22 +673,69 @@ export function Choices<T extends string>({
   const { width, fontScale } = useWindowDimensions();
   const stack =
     width / fontScale < (twoColumns ? 280 : counts !== undefined ? 365 : 330);
-  const paging = useHorizontal({
-    enabled: swipe && !disabled && !!selected,
-    edge: true,
-    release: (start, end) => {
-      const next = adjacent(
-        items.map(([id]) => id),
-        selected,
-        start,
-        end,
-      );
-      if (next) choose(next);
-    },
-  });
-  return (
+  const [rowWidth, setRowWidth] = useState(0);
+  const pages = usePages();
+  const animate =
+    swipe &&
+    pages &&
+    !stack &&
+    !pages.reduceMotion &&
+    selected !== undefined &&
+    rowWidth > 0;
+  const content = (id: T, text: string, highlighted: boolean) => (
+    <>
+      <Text
+        style={[
+          styles.bold,
+          styles.text,
+          {
+            color: highlighted ? c.paper : c.ink,
+            textAlign: "center",
+            fontSize: 15,
+          },
+        ]}
+      >
+        {text}
+      </Text>
+      {counts !== undefined && (
+        <View
+          accessibilityElementsHidden
+          style={{
+            opacity: counts === null ? 0 : 1,
+            backgroundColor: highlighted ? yellow : c.surface,
+            borderRadius: 12,
+            paddingHorizontal: 5,
+            minWidth: 20,
+            paddingVertical: 2,
+          }}
+        >
+          <Text
+            style={[
+              styles.bold,
+              {
+                color: highlighted ? black : c.ink,
+                textAlign: "center",
+                fontSize: 12,
+              },
+            ]}
+          >
+            {counts === null
+              ? null
+              : (counts[id] ?? 0) > 99
+                ? "99+"
+                : (counts[id] ?? 0)}
+          </Text>
+        </View>
+      )}
+    </>
+  );
+  const row = (
     <View
-      {...(swipe ? paging : {})}
+      onLayout={
+        swipe
+          ? (event) => setRowWidth(event.nativeEvent.layout.width)
+          : undefined
+      }
       style={[
         styles.segment,
         { backgroundColor: c.tray, flexDirection: stack ? "column" : "row" },
@@ -692,64 +753,97 @@ export function Choices<T extends string>({
           accessibilityRole="button"
           accessibilityState={{ selected: id === selected, disabled }}
           disabled={disabled}
+          unstable_pressDelay={
+            swipe && pages?.approach ? categoryPressDelay : undefined
+          }
           onPress={() => choose(id)}
           style={({ pressed }) => [
             styles.choice,
-            { flexDirection: "row", gap: 4, flexWrap: "wrap" },
             !stack &&
               (twoColumns ? { flexBasis: "48%", flexGrow: 1 } : { flex: 1 }),
             {
-              backgroundColor: id === selected ? c.ink : "transparent",
-              opacity: pressed ? 0.6 : 1,
+              backgroundColor:
+                !animate && id === selected ? c.ink : "transparent",
+              opacity: pressed && !(swipe && pages?.approach) ? 0.6 : 1,
             },
           ]}
         >
-          <Text
-            style={[
-              styles.bold,
-              styles.text,
-              {
-                color: id === selected ? c.paper : c.ink,
-                textAlign: "center",
-                fontSize: 15,
-              },
-            ]}
-          >
-            {text}
-          </Text>
-          {counts !== undefined && (
-            <View
-              accessibilityElementsHidden
-              style={{
-                opacity: counts === null ? 0 : 1,
-                backgroundColor: id === selected ? yellow : c.surface,
-                borderRadius: 12,
-                paddingHorizontal: 5,
-                minWidth: 20,
-                paddingVertical: 2,
-              }}
-            >
-              <Text
-                style={[
-                  styles.bold,
-                  {
-                    color: id === selected ? black : c.ink,
-                    textAlign: "center",
-                    fontSize: 12,
-                  },
-                ]}
-              >
-                {counts === null
-                  ? null
-                  : (counts[id] ?? 0) > 99
-                    ? "99+"
-                    : (counts[id] ?? 0)}
-              </Text>
-            </View>
-          )}
+          {content(id, text, !animate && id === selected)}
         </Pressable>
       ))}
+      {animate && (
+        <ChoiceHighlight
+          width={rowWidth}
+          count={items.length}
+          position={pages.position}
+          color={c.ink}
+        >
+          {items.map(([id, text]) => (
+            <View key={id} style={[styles.choice, { flex: 1 }]}>
+              {content(id, text, true)}
+            </View>
+          ))}
+        </ChoiceHighlight>
+      )}
     </View>
+  );
+  return swipe && pages && !disabled ? <SwipeSurface>{row}</SwipeSurface> : row;
+}
+
+// Move the clip and its contents in opposite directions. The labels stay
+// still and keep their contrast even when the thumb is between choices.
+function ChoiceHighlight({
+  width,
+  count,
+  position,
+  color,
+  children,
+}: {
+  width: number;
+  count: number;
+  position: SharedValue<number>;
+  color: string;
+  children: ReactNode;
+}) {
+  const inset = styles.segment.padding;
+  const gap = styles.segment.gap;
+  const inner = width - 2 * inset;
+  const step = (inner + gap) / count;
+  const mask = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: Math.max(0, Math.min(count - 1, position.get())) * step },
+    ],
+  }));
+  const labels = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: -Math.max(0, Math.min(count - 1, position.get())) * step },
+    ],
+  }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        {
+          position: "absolute",
+          left: inset,
+          top: inset,
+          bottom: inset,
+          width: step - gap,
+          borderRadius: styles.choice.borderRadius,
+          overflow: "hidden",
+          backgroundColor: color,
+        },
+        mask,
+      ]}
+    >
+      <Animated.View
+        style={[{ flex: 1, width: inner, flexDirection: "row", gap }, labels]}
+      >
+        {children}
+      </Animated.View>
+    </Animated.View>
   );
 }
 function TabBar() {
@@ -790,51 +884,72 @@ export function DestinationBar({
     isLiquidGlassAvailable();
   const index = destinations.indexOf(selected);
   const step = barWidth / destinations.length;
-  const bar = useRef<ComponentRef<typeof View>>(null);
-  const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });
-  const dragging = useRef(false);
-  const reset = () => {
-    dragging.current = false;
-    tabPosition.setValue(index);
+  const bar = useAnimatedRef<Animated.View>();
+  const [preview, showPreview] = useState<number>();
+  const count = destinations.length;
+  const hover = useSharedValue(-1);
+  const lift = useSharedValue(0);
+  const finish = (target?: number) => {
+    showPreview(undefined);
+    if (!disabled && active && target !== undefined && target !== index)
+      tab(destinations[target]);
   };
-  const slide = useHorizontal({
+  const slide = usePanGesture({
     enabled: !!onSlideStart && active && !disabled,
-    move: (point) => {
-      if (!dragging.current) onSlideStart?.();
-      dragging.current = true;
-      tabPosition.setValue(
-        barTarget(point, bounds.current, destinations.length) ?? index,
-      );
+    maxPointers: 1,
+    activeOffsetX: [-6, 6],
+    failOffsetY: [-14, 14],
+    onActivate: () => {
+      "worklet";
+      if (onSlideStart) scheduleOnRN(onSlideStart);
+      if (!reduceMotion) lift.set(withSpring(1, settle));
     },
-    cancel: reset,
-    release: (_, end) => {
-      const next = barTarget(end, bounds.current, destinations.length);
-      dragging.current = false;
-      if (next === undefined || next === index) reset();
-      else tab(destinations[next]);
+    onUpdate: (event) => {
+      "worklet";
+      const rect = measureView(bar);
+      if (!rect) return;
+      const x = event.absoluteX - rect.pageX;
+      const position = barPosition(x, rect.width, count);
+      const next = Math.round(position);
+      if (hover.get() !== next) {
+        hover.set(next);
+        scheduleOnRN(showPreview, next);
+      }
+      tabPosition.set(reduceMotion ? next : position);
+    },
+    onDeactivate: (event) => {
+      "worklet";
+      const rect = measureView(bar);
+      const next =
+        rect && !event.canceled
+          ? barTarget(
+              event.absoluteX - rect.pageX,
+              event.absoluteY - rect.pageY,
+              rect.width,
+              rect.height,
+              count,
+            )
+          : undefined;
+      hover.set(-1);
+      lift.set(withSpring(0, settle));
+      tabPosition.set(
+        reduceMotion ? (next ?? index) : withSpring(next ?? index, settle),
+      );
+      scheduleOnRN(finish, next);
     },
   });
-  const translateX = useMemo(
-    () => Animated.multiply(tabPosition, step),
-    [tabPosition, step],
-  );
-  // One shared position survives tab remounts. Inactive stack screens never drive it.
+  const highlight = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: tabPosition.get() * step },
+      { scaleX: 1 + lift.get() * 0.23 },
+      { scaleY: 1 + lift.get() * 0.12 },
+    ],
+  }));
+  // Inactive stack screens never drive the shared tab indicator.
   useLayoutEffect(() => {
-    if (!active) return;
-    if (reduceMotion) {
-      tabPosition.setValue(index);
-      return;
-    }
-    const animation = Animated.spring(tabPosition, {
-      toValue: index,
-      stiffness: 340,
-      damping: 31,
-      mass: 0.85,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [active, index, reduceMotion, tabPosition]);
+    if (active)
+      tabPosition.set(reduceMotion ? index : withSpring(index, settle));
+  }, [active, index, reduceMotion, tabPosition, disabled]);
   const dark = c.paper === palettes.dark.paper;
   const labels = [
     t("My lists"),
@@ -844,82 +959,83 @@ export function DestinationBar({
   ];
   const symbols: SFSymbol[] = ["list.bullet", "safari", "heart", "gift"];
   return (
-    <View
-      accessibilityRole="tabbar"
-      ref={bar}
-      {...slide}
-      onLayout={(e) => {
-        measure(e.nativeEvent.layout.width);
-        bar.current?.measureInWindow((x, y, width, height) => {
-          bounds.current = { x, y, width, height };
-        });
-      }}
-      style={[styles.tabs, { borderColor: c.border }]}
-    >
+    <GestureDetector gesture={slide}>
       <Animated.View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        style={{
-          position: "absolute",
-          top: 5,
-          left: 0,
-          width: `${100 / destinations.length}%`,
-          alignItems: "center",
-          transform: [{ translateX }],
-        }}
+        accessibilityRole="tabbar"
+        ref={bar}
+        onLayout={(e) => measure(e.nativeEvent.layout.width)}
+        style={[styles.tabs, { borderColor: c.border }]}
       >
-        {glass ? (
-          <GlassView
-            style={styles.indicator}
-            tintColor={dark ? "#776407" : "#ffdb36"}
-            colorScheme={dark ? "dark" : "light"}
-          />
-        ) : (
-          <View
-            style={[
-              styles.indicator,
-              { backgroundColor: dark ? "#665700" : yellow },
-            ]}
-          />
-        )}
-      </Animated.View>
-      {destinations.map((key) => {
-        const i = tabs.indexOf(key);
-        const active = selected === key;
-        return (
-          <Pressable
-            key={key}
-            accessibilityRole="button"
-            accessibilityLanguage={t.locale}
-            accessibilityShowsLargeContentViewer
-            accessibilityLargeContentTitle={labels[i]}
-            disabled={disabled}
-            accessibilityState={{ selected: active, disabled }}
-            accessibilityLabel={labels[i]}
-            onPressIn={() => onTabPressIn?.(key)}
-            onPress={() => tab(key)}
-            style={styles.tab}
-          >
-            <View style={styles.indicator}>
-              <Icon name={symbols[i]} color={active ? c.ink : c.muted} />
-            </View>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              maxFontSizeMultiplier={1.35}
-              style={{
-                fontSize: 11,
-                fontWeight: active ? "700" : "500",
-                color: active ? c.ink : c.muted,
-                textAlign: "center",
-              }}
+        <Animated.View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          style={[
+            {
+              position: "absolute",
+              top: 5,
+              left: 0,
+              width: `${100 / destinations.length}%`,
+              alignItems: "center",
+            },
+            highlight,
+          ]}
+        >
+          {glass ? (
+            <GlassView
+              style={styles.indicator}
+              tintColor={dark ? "#776407" : "#ffdb36"}
+              colorScheme={dark ? "dark" : "light"}
+            />
+          ) : (
+            <View
+              style={[
+                styles.indicator,
+                { backgroundColor: dark ? "#665700" : yellow },
+              ]}
+            />
+          )}
+        </Animated.View>
+        {destinations.map((key) => {
+          const i = tabs.indexOf(key);
+          const active =
+            preview === undefined
+              ? selected === key
+              : destinations[preview] === key;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityLanguage={t.locale}
+              accessibilityShowsLargeContentViewer
+              accessibilityLargeContentTitle={labels[i]}
+              disabled={disabled}
+              accessibilityState={{ selected: key === selected, disabled }}
+              accessibilityLabel={labels[i]}
+              onPressIn={() => onTabPressIn?.(key)}
+              onPress={() => tab(key)}
+              style={styles.tab}
             >
-              {labels[i]}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
+              <View style={styles.indicator}>
+                <Icon name={symbols[i]} color={active ? c.ink : c.muted} />
+              </View>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                maxFontSizeMultiplier={1.35}
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? "700" : "500",
+                  color: active ? c.ink : c.muted,
+                  textAlign: "center",
+                }}
+              >
+                {labels[i]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </Animated.View>
+    </GestureDetector>
   );
 }
 export function RootHeader() {
@@ -1164,6 +1280,9 @@ export const styles = StyleSheet.create({
   },
   segment: { borderRadius: 15, gap: 3, padding: 4 },
   choice: {
+    flexDirection: "row",
+    gap: 4,
+    flexWrap: "wrap",
     minWidth: 44,
     minHeight: 44,
     justifyContent: "center",
@@ -1183,8 +1302,8 @@ export const styles = StyleSheet.create({
     gap: 14,
   },
   action: { borderTopWidth: 1, padding: 12, paddingHorizontal: 16, gap: 8 },
-  tabs: { borderTopWidth: 1, flexDirection: "row", paddingTop: 5 },
-  tab: { alignItems: "center", gap: 4, flex: 1, minHeight: 52 },
+  tabs: { borderTopWidth: 1, flexDirection: "row" },
+  tab: { alignItems: "center", gap: 4, flex: 1, minHeight: 57, paddingTop: 5 },
   indicator: {
     borderRadius: 20,
     width: 54,

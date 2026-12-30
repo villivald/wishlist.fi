@@ -1,7 +1,13 @@
+import { requireNativeView, requireOptionalNativeModule } from "expo";
+import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { memo, useReducer, useState, type ReactNode } from "react";
 import { devicePreferences } from "../auth/device-preferences";
-import { Animated, Settings, StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSharedValue } from "react-native-reanimated";
+import { Settings, StyleSheet, View, type ViewProps } from "react-native";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import type { Category } from "@/mobile-api/v1/records";
 import { tabs, type Tab } from "../prototype/model";
@@ -64,16 +70,37 @@ export function useNavigation(
     paginate: (page: number, view?: Category) =>
       dispatch({ type: "page", page, view }),
     search: (target: CollectionTarget) => dispatch({ type: "search", target }),
+    turn: (from: CollectionTarget, target: CollectionTarget) =>
+      dispatch({ type: "turn", from, target }),
     choose: (view: Category) => dispatch({ type: "view", view }),
   };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
+
+type NativeBarProps = ViewProps & {
+  destinations: { key: Tab; title: string; symbol: string }[];
+  selection: Tab;
+  disabled: boolean;
+  dark: boolean;
+  onApproach: (event: { nativeEvent: { key: Tab | "" } }) => void;
+  onSelect: (event: { nativeEvent: { key: Tab } }) => void;
+};
+const NativeBar =
+  isLiquidGlassAvailable() && requireOptionalNativeModule("WishlistTabs")
+    ? requireNativeView<NativeBarProps>("WishlistTabs")
+    : null;
+
+export function useTabBarHeight() {
+  const { bottom } = useSafeAreaInsets();
+  return NativeBar ? 64 + Math.max(12, bottom) : 0;
+}
 
 export function Tabs({
   nav,
   read,
   disabled,
   owner,
+  floating,
   opaque,
   reduceMotion,
 }: {
@@ -81,11 +108,13 @@ export function Tabs({
   disabled: boolean;
   read: TabRead;
   owner: boolean;
+  floating: boolean;
   opaque: boolean;
   reduceMotion: boolean;
 }) {
-  const { c } = useControls();
-  function prepare(tab: Tab, confirm = false) {
+  const { c, t } = useControls();
+  const height = useTabBarHeight();
+  function prepare(tab: Tab, phase: "start" | "release" = "start") {
     const page = nav.destination(tab);
     if (
       !page ||
@@ -96,13 +125,63 @@ export function Tabs({
       page.kind === "review"
     ) {
       read.cancel();
-    } else if (confirm) read.confirm(page);
+      return;
+    }
+    if (phase === "release") read.select(page);
     else read.begin(page);
   }
   const destinations: readonly Tab[] = owner ? ["mine", "reservations"] : tabs;
-  const [tabPosition] = useState(
-    () => new Animated.Value(destinations.indexOf(nav.selected)),
-  );
+  const tabPosition = useSharedValue(destinations.indexOf(nav.selected));
+  if (NativeBar) {
+    const labels = {
+      mine: t("My lists"),
+      browse: t("Browse"),
+      favorites: t("Favorites"),
+      reservations: t("Reservations"),
+    };
+    const symbols = {
+      mine: "list.bullet",
+      browse: "safari",
+      favorites: "heart",
+      reservations: "gift",
+    };
+    return (
+      <NativeBar
+        style={[
+          { height },
+          floating
+            ? { position: "absolute", bottom: 0, left: 0, right: 0 }
+            : { backgroundColor: c.paper },
+        ]}
+        destinations={destinations.map((key) => ({
+          key,
+          title: labels[key],
+          symbol: symbols[key],
+        }))}
+        selection={nav.selected}
+        disabled={disabled}
+        dark={c.paper === palettes.dark.paper}
+        onApproach={({ nativeEvent: { key } }) => {
+          if (disabled || owner || !floating) return;
+          if (!key || !destinations.includes(key)) return read.cancel();
+          const page = nav.destination(key);
+          if (
+            page?.kind === "lists" ||
+            page?.kind === "browse" ||
+            page?.kind === "favorites" ||
+            page?.kind === "reservations"
+          )
+            prepare(key);
+          else read.cancel();
+        }}
+        onSelect={({ nativeEvent: { key } }) => {
+          if (disabled || !destinations.includes(key)) return;
+          prepare(key, "release");
+          nav.select(key);
+        }}
+      />
+    );
+  }
   return (
     <SafeAreaView
       edges={["left", "right", "bottom"]}
@@ -114,7 +193,7 @@ export function Tabs({
         onTabPressIn={prepare}
         onSlideStart={read.cancel}
         tab={(tab) => {
-          prepare(tab, true);
+          prepare(tab, "release");
           nav.select(tab);
         }}
         destinations={destinations}

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { Label, styles, useControls, useTrigger } from "./prototype/ui";
+import { usePages } from "./use-horizontal";
 
 type PickItem = {
   id: string;
@@ -22,6 +23,7 @@ function PickButton({
 }) {
   const { c } = useControls();
   const trigger = useTrigger(`pick-${pick.id}`, pick.open);
+  const swipeable = !!usePages()?.approach;
   return (
     <Pressable
       accessibilityRole="button"
@@ -38,8 +40,9 @@ function PickButton({
           borderRadius: 13,
           minHeight: 44,
           backgroundColor: c.tones[index % 3],
-          opacity: pressed ? 0.65 : 1,
+          opacity: pressed && !swipeable ? 0.65 : 1,
         },
+        pressed && swipeable && { outlineColor: c.edge, outlineWidth: 1 },
         row && { flex: 1, flexDirection: "column", alignItems: "center" },
       ]}
     >

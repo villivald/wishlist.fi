@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ActionSheet, MemberRow } from "./rows";
+import { ActionSheet } from "./action-sheet";
+import { MemberRow } from "./rows";
 import { View } from "react-native";
 import { emailSchema } from "@/features/auth/service/schemas";
 import type {

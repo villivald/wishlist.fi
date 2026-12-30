@@ -2,14 +2,9 @@ import { useAccessibilityPreferences } from "../preferences";
 import { CopyWish } from "./copy-wish";
 import { useLocales } from "expo-localization";
 import { StatusBar } from "expo-status-bar";
+import { useSharedValue } from "react-native-reanimated";
 import { useState } from "react";
-import {
-  Animated,
-  Modal,
-  ScrollView,
-  useColorScheme,
-  View,
-} from "react-native";
+import { Modal, ScrollView, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { resolveLocale, type Locale } from "@/i18n/config";
 import english from "@/i18n/messages/en.json";
@@ -220,7 +215,7 @@ export function Prototype({
   const [s, set] = useState(() =>
     start(scenarios.find(([id]) => id === demo)?.[0] ?? "start"),
   );
-  const [tabPosition] = useState(() => new Animated.Value(tabs.indexOf(s.tab)));
+  const tabPosition = useSharedValue(tabs.indexOf(s.tab));
   const [origins] = useState(() => new Map<string, string>());
   const [scroll] = useState(() => new Map<string, number>());
   const [revision, resetView] = useState(0);

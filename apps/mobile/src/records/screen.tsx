@@ -24,13 +24,15 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SwipePages } from "../use-horizontal";
+import Animated, { FadeIn } from "react-native-reanimated";
 import type { Locale } from "@/i18n/config";
 import { ListPreview, Byline, PublicProfile } from "./discovery";
 import { Pagination } from "./pagination";
 import { Collection, CollectionHeader } from "./collection";
 import { formatWishPrice } from "@/features/wish/utils/money";
-import type { TabRead } from "./tab-read";
-import { TabTransition, useTabContent } from "../tab-transition";
+import { PageTransition, useTabContent } from "../tab-transition";
+import { categories, emptyFavorite, type TabRead } from "./tab-read";
+import { useCategorySwipe } from "./use-category-swipe";
 import { useRecords } from "./use-records";
 import { ThemeBanner } from "../theme-choices";
 import { ActionRow } from "./rows";
@@ -67,6 +69,8 @@ import type { EditorTarget } from "./editor";
 type Props = {
   reopenDraft?: () => void;
   tabRead?: TabRead;
+  prepareCategories?: boolean;
+  bottomBar?: number;
   logo?: ImageRef | null;
   ownerMode?: OwnerMode;
   origin: string;
@@ -99,19 +103,35 @@ type List = Extract<Content, { kind: "list" }>["list"];
 
 // Keep short reads silent. Slow reads occupy the same space as the incoming
 // cards, without exposing old results or moving the controls above them.
-export function LoadingRecords({ target }: { target?: Destination }) {
+// For an unprepared page, reserve the grid immediately, but let quick
+// responses arrive before presenting a full-contrast loading state.
+const revealSlowGrid = FadeIn.duration(220);
+
+export function LoadingRecords({
+  target,
+  immediate = false,
+  preview = false,
+  category = false,
+}: {
+  target?: Destination;
+  immediate?: boolean;
+  preview?: boolean;
+  category?: boolean;
+}) {
+  // Keep the shapes mounted if a slow read outlasts the handoff.
+  const [entering] = useState(immediate || category);
   const [slow, show] = useState(false);
-  const { c, t } = useControls();
+  const { c, t, reduceMotion } = useControls();
   const { width, fontScale } = useWindowDimensions();
   const label = t.locale === "fi" ? "Ladataan…" : "Loading…";
   useEffect(() => {
     const timer = setTimeout(() => {
       show(true);
-      AccessibilityInfo.announceForAccessibility(label);
+      if (!preview) AccessibilityInfo.announceForAccessibility(label);
     }, 450);
     return () => clearTimeout(timer);
-  }, [label]);
-  if (!slow) return null;
+  }, [label, preview]);
+  if (!slow && !entering) return null;
   const collection = target?.kind === "browse" || target?.kind === "favorites";
   const tile = collection && target.view !== "people";
   const wide = tile || width / fontScale < 290;
@@ -142,10 +162,10 @@ export function LoadingRecords({ target }: { target?: Destination }) {
       </View>
     </View>
   );
-  return (
+  const shapes = (
     <View
-      accessible
-      accessibilityLabel={label}
+      accessible={slow}
+      accessibilityLabel={slow ? label : undefined}
       accessibilityState={{ busy: true }}
     >
       <View accessibilityElementsHidden style={{ gap: 14 }}>
@@ -157,15 +177,22 @@ export function LoadingRecords({ target }: { target?: Destination }) {
         ) : (
           row
         )}
-        <Label kind="note">{label}</Label>
+        {slow && <Label kind="note">{label}</Label>}
       </View>
     </View>
+  );
+  return category && !reduceMotion ? (
+    <Animated.View entering={revealSlowGrid}>{shapes}</Animated.View>
+  ) : (
+    shapes
   );
 }
 
 export function RecordsScreen({
+  bottomBar = 0,
   reopenDraft,
   tabRead,
+  prepareCategories,
   logo,
   ownerMode,
   origin,
@@ -194,11 +221,32 @@ export function RecordsScreen({
     );
     return () => subscription.remove();
   }, []);
-  const { result, refresh, recheck, pull, pulling, counts, pendingOwnRows } =
-    useRecords(controller, target, locale, tabRead);
-  useTabContent(result !== undefined);
+  const {
+    result,
+    refresh,
+    recheck,
+    pull,
+    pulling,
+    counts,
+    pendingOwnRows,
+    switchingCategory,
+  } = useRecords(controller, target, locale, tabRead);
+  const enteringTab = useTabContent(result !== undefined);
+  const swipe = useCategorySwipe(
+    target,
+    tabRead,
+    nav,
+    prepareCategories &&
+      !enteringTab &&
+      !pulling &&
+      !disabled &&
+      typeof result === "object" &&
+      result.kind === "collection"
+      ? result
+      : undefined,
+  );
   const [linkFailed, setLinkFailed] = useState(false);
-  const { c, t } = useControls();
+  const { c, t, reduceMotion } = useControls();
   const theme = c.paper === palettes.dark.paper ? "dark" : "light";
   // Use the existing window insets on the first layout. A newly mounted
   // native safe area can otherwise clamp a restored offset before applying
@@ -523,7 +571,7 @@ export function RecordsScreen({
       );
     });
   }
-  function content(data: Content) {
+  function content(data: Content, destination: Destination) {
     switch (data.kind) {
       case "person":
         return (
@@ -540,10 +588,12 @@ export function RecordsScreen({
         );
       case "collection":
         return (
-          (target.kind === "browse" || target.kind === "favorites") && (
+          (destination.kind === "browse" ||
+            destination.kind === "favorites") && (
             <Collection
               data={data.collection}
-              {...{ target, controller, nav, price, quickActions }}
+              target={destination}
+              {...{ controller, nav, price, quickActions }}
             />
           )
         );
@@ -1148,57 +1198,82 @@ export function RecordsScreen({
       }
     }
   }
-  const results = (
-    <>
-      {(target.kind === "browse" || target.kind === "favorites") &&
-      (target.q?.length ?? 0) > 120 ? null : pendingOwnRows ? (
-        <>
-          {listCards(pendingOwnRows)}
-          <LoadingRecords target={target} />
-        </>
-      ) : !result ? (
-        <LoadingRecords target={target} />
-      ) : typeof result === "string" ? (
-        <>
-          <Text
-            accessibilityRole="alert"
-            style={[styles.text, styles.body, { color: c.ink }]}
-          >
-            {result === "missing"
-              ? tr(
-                  "This item is no longer available to you.",
-                  "Tämä kohde ei ole enää saatavillasi.",
-                )
-              : tr(
-                  "Couldn’t load your data. Check your connection.",
-                  "Tietojen lataus ei onnistunut. Tarkista verkkoyhteys.",
-                )}
-          </Text>
-          {action(t("Try again"), refresh)}
-          {!username &&
-            result === "missing" &&
-            action(accessLabel, nav.account)}
-        </>
-      ) : (
-        content(result)
-      )}
-      {inline && reservation}
-      {(ownerMode || origin !== liveWebsite) &&
-        (result || !!pendingOwnRows?.length) &&
-        (!nav.back || ownerMode) && (
-          <Row>
-            {!nav.back && username && note(`@${username}`)}
-            {note(
-              ownerMode === "create"
-                ? tr("Private lists only", "Vain yksityiset listat")
-                : ownerMode
-                  ? tr("Read only", "Vain luku")
-                  : tr("Test data", "Testitiedot"),
-            )}
-          </Row>
+  // A preview becomes the active grid in place. Keep the element tree
+  // identical on release, including the test footer and photo views.
+  function results(
+    destination: Destination,
+    response: typeof result,
+    preview = false,
+  ) {
+    const collection =
+      destination.kind === "browse" || destination.kind === "favorites";
+    if (collection && (destination.q?.length ?? 0) > 120) return null;
+    const value =
+      response ??
+      (collection && (preview || switchingCategory)
+        ? emptyFavorite(destination, counts)
+        : undefined);
+    const body = (
+      <>
+        {pendingOwnRows ? (
+          <>
+            {listCards(pendingOwnRows)}
+            <LoadingRecords target={target} />
+          </>
+        ) : !value ? (
+          <LoadingRecords
+            target={destination}
+            preview={preview}
+            category={preview || switchingCategory}
+            immediate={enteringTab}
+          />
+        ) : typeof value === "string" ? (
+          <>
+            <Text
+              accessibilityRole="alert"
+              style={[styles.text, styles.body, { color: c.ink }]}
+            >
+              {value === "missing"
+                ? tr(
+                    "This item is no longer available to you.",
+                    "Tämä kohde ei ole enää saatavillasi.",
+                  )
+                : tr(
+                    "Couldn’t load your data. Check your connection.",
+                    "Tietojen lataus ei onnistunut. Tarkista verkkoyhteys.",
+                  )}
+            </Text>
+            {action(t("Try again"), refresh)}
+            {!username &&
+              value === "missing" &&
+              action(accessLabel, nav.account)}
+          </>
+        ) : (
+          content(value, destination)
         )}
-    </>
-  );
+        {inline && reservation}
+        {(ownerMode || origin !== liveWebsite) &&
+          (value || !!pendingOwnRows?.length) &&
+          (!nav.back || ownerMode) && (
+            <Row>
+              {!nav.back && username && note(`@${username}`)}
+              {note(
+                ownerMode === "create"
+                  ? tr("Private lists only", "Vain yksityiset listat")
+                  : ownerMode
+                    ? tr("Read only", "Vain luku")
+                    : tr("Test data", "Testitiedot"),
+              )}
+            </Row>
+          )}
+      </>
+    );
+    return collection ? (
+      <View style={{ gap: styles.content.gap }}>{body}</View>
+    ) : (
+      body
+    );
+  }
   return (
     <FocusContext.Provider
       value={{
@@ -1287,6 +1362,8 @@ export function RecordsScreen({
           </Row>
         </View>
         <ScrollView
+          directionalLockEnabled
+          scrollIndicatorInsets={{ bottom: bottomBar }}
           refreshControl={
             <RefreshControl
               refreshing={pulling}
@@ -1333,7 +1410,15 @@ export function RecordsScreen({
               }
             }
           }}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            target.kind === "browse" || target.kind === "favorites"
+              ? {
+                  flexGrow: 1,
+                  paddingBottom: bottomBar,
+                }
+              : bottomBar > 0 && { paddingBottom: bottomBar + 24 },
+          ]}
         >
           {target.kind === "lists" && (
             <>
@@ -1363,39 +1448,50 @@ export function RecordsScreen({
           {target.kind === "reservations" && groupInbox && edit && (
             <GroupInvitations load={groupInbox} open={edit} />
           )}
-          {(target.kind === "browse" || target.kind === "favorites") && (
-            <CollectionHeader
-              counts={counts}
-              controller={controller}
-              target={target}
-              nav={nav}
-              data={
-                typeof result === "object" && result.kind === "collection"
-                  ? result.collection
-                  : undefined
-              }
-            />
-          )}
           {target.kind === "browse" || target.kind === "favorites" ? (
             <SwipePages
-              items={["lists", "wishes", "people"] as const}
+              reduceMotion={reduceMotion}
+              header={
+                <CollectionHeader
+                  choose={swipe.choose}
+                  counts={counts}
+                  controller={controller}
+                  target={target}
+                  nav={nav}
+                  data={
+                    typeof result === "object" && result.kind === "collection"
+                      ? result.collection
+                      : undefined
+                  }
+                />
+              }
+              items={categories}
+              approach={swipe.approach}
+              adjacent={
+                swipe.preview
+                  ? categories.indexOf(swipe.preview.target.view!)
+                  : undefined
+              }
               selected={
                 typeof result === "object" && result.kind === "collection"
                   ? result.collection.view
-                  : target.view
+                  : (target.view ??
+                    (target.kind === "browse" ? "lists" : undefined))
               }
-              choose={nav.choose}
+              choose={swipe.choose}
             >
-              <TabTransition
-                tab={target.view}
+              <PageTransition
+                preview={
+                  swipe.preview &&
+                  results(swipe.preview.target, swipe.preview.data, true)
+                }
                 enabled={(target.q?.length ?? 0) <= 120}
-                loaded={result !== undefined}
               >
-                {results}
-              </TabTransition>
+                {results(target, result)}
+              </PageTransition>
             </SwipePages>
           ) : (
-            results
+            results(target, result)
           )}
         </ScrollView>
         {!inline && reservation && (

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ActionSheet, ActionRow, MemberRow } from "./rows";
+import { ActionSheet } from "./action-sheet";
+import { ActionRow, MemberRow } from "./rows";
 import { Alert, View } from "react-native";
 import { blockCopy } from "@/features/moderation/block-copy";
 import { BlockConfirmation, type SendBlock } from "../auth/blocked-accounts";
@@ -18,6 +19,7 @@ import {
   useControls,
 } from "../prototype/ui";
 import { Pagination } from "./pagination";
+import { PageTransition } from "../tab-transition";
 import { SwipePages } from "../use-horizontal";
 
 export type InviteDraft = {
@@ -286,6 +288,7 @@ export function People(props: Props) {
     props;
   const { t, tr, confirm } = useSharingControls(submit);
   const [inviting, setInviting] = useState(false);
+  const { reduceMotion } = useControls();
   const hidden = data.access === "HIDDEN";
   const cancel = tr("Cancel invitation", "Peru kutsu");
   const remove = tr("Remove access", "Poista käyttöoikeus");
@@ -296,6 +299,165 @@ export function People(props: Props) {
     queued: tr("Queued", "Jonossa"),
     expired: tr("Expired", "Vanhentunut"),
   };
+  const peoplePage = (which: Tab) =>
+    which === "pending" ? (
+      <>
+        <Label kind="title">{t("Pending invitations")}</Label>
+        {!data.inviteCount && (
+          <Label kind="note">
+            {tr("No pending invitations.", "Ei avoimia kutsuja.")}
+          </Label>
+        )}
+        {data.invitations.map((i) => (
+          <Panel key={i.id}>
+            <Label kind="bold">{i.recipient}</Label>
+            <Label>
+              {i.role === "ADMIN" ? t("Admin") : t("Member")} ·{" "}
+              {statuses[i.status]}
+            </Label>
+            <Label kind="note">
+              {tr("Expires", "Vanhenee")} ·{" "}
+              {new Date(i.expiresAt).toLocaleDateString(t.locale)}
+            </Label>
+            <Button
+              kind="danger"
+              label={cancel}
+              testID={`revoke-${i.id}`}
+              onPress={() =>
+                confirm(cancel, i.recipient, {
+                  action: "revoke",
+                  invitationId: i.id,
+                  confirmed: true,
+                })
+              }
+            />
+          </Panel>
+        ))}
+        <Pagination
+          key="pending"
+          page={data.invitationsPage}
+          totalPages={data.invitationPages}
+          go={invitePage}
+        />
+      </>
+    ) : (
+      <>
+        <Label kind="title">{t("People with access")}</Label>
+        {data.members.map((m) => {
+          const reviewed = {
+            membershipId: m.id,
+            username: m.username,
+            role: m.role,
+            confirmed: true,
+          } as const;
+          const name = `@${m.username}`;
+          const demote = tr(
+            "Editing rights and invitations they sent that are still pending will be revoked.",
+            "Muokkausoikeus poistuu ja käyttäjän lähettämät avoimet kutsut perutaan.",
+          );
+          return (
+            <MemberRow
+              key={m.id}
+              username={m.username}
+              self={m.self}
+              role={
+                m.owner
+                  ? tr("Owner", "Omistaja")
+                  : m.role === "ADMIN"
+                    ? t("Admin")
+                    : hidden
+                      ? tr("Member · List hidden", "Jäsen · Lista piilotettu")
+                      : t("Member")
+              }
+            >
+              {(!m.self || !m.owner) && (
+                <>
+                  {!m.owner && (
+                    <>
+                      {m.role === "MEMBER" && !data.premium ? (
+                        <Label>{t("Member")}</Label>
+                      ) : (
+                        <Choices
+                          items={[
+                            ["MEMBER", t("Member")],
+                            ["ADMIN", t("Admin")],
+                          ]}
+                          selected={m.role}
+                          choose={(next) => {
+                            if (next !== m.role)
+                              confirm(
+                                t("Save changes"),
+                                `${name}
+${next === "ADMIN" ? tr("Allow editing and managing access, even while hidden?", "Sallitaanko muokkaus ja pääsyn hallinta myös listan ollessa piilotettu?") : m.self ? tr("You will lose management access and your pending invitations will be revoked.", "Menetät ylläpito-oikeudet ja avoimet kutsusi perutaan.") : demote}`,
+                                { action: "role", ...reviewed },
+                              );
+                          }}
+                        />
+                      )}
+                      {hidden && m.role === "MEMBER" && (
+                        <Label kind="note">
+                          {tr(
+                            "Hidden from this member.",
+                            "Piilotettu tältä jäseneltä.",
+                          )}
+                        </Label>
+                      )}
+                      {m.canTransfer && (
+                        <Button
+                          label={transfer}
+                          onPress={() =>
+                            confirm(
+                              transfer,
+                              `${name}
+${tr("This admin becomes the owner. You stay an admin. Premium features will depend on the new owner’s plan.", "Tästä ylläpitäjästä tulee omistaja. Pysyt ylläpitäjänä. Premium-ominaisuudet riippuvat uuden omistajan tilauksesta.")}`,
+                              {
+                                action: "transfer",
+                                ...reviewed,
+                                role: "ADMIN",
+                              },
+                            )
+                          }
+                        />
+                      )}
+                      {!m.self && (
+                        <Button
+                          kind="danger"
+                          label={remove}
+                          onPress={() =>
+                            confirm(
+                              remove,
+                              `${name}
+${tr("Pending invitations they sent and reservations that depend on this membership will end. Public access and guest links are separate.", "Käyttäjän lähettämät avoimet kutsut ja jäsenyydestä riippuvat varaukset perutaan. Julkinen pääsy ja vieraslinkit säilyvät erikseen.")}`,
+                              {
+                                action: "remove",
+                                ...reviewed,
+                                expectedAccess: data.access,
+                              },
+                            )
+                          }
+                        />
+                      )}
+                    </>
+                  )}
+                  <BlockMember
+                    key={m.username}
+                    member={m}
+                    send={props.block}
+                    refresh={props.refresh}
+                  />
+                </>
+              )}
+            </MemberRow>
+          );
+        })}
+        <Pagination
+          key="members"
+          page={data.membersPage}
+          totalPages={data.memberPages}
+          go={memberPage}
+        />
+      </>
+    );
   return (
     <>
       <View>
@@ -365,181 +527,32 @@ export function People(props: Props) {
           )}
         </>
       )}
-      <Choices
-        swipe
-        items={[
-          ["members", `${tr("People", "Henkilöt")} (${data.memberCount})`],
-          ["pending", `${tr("Invitations", "Kutsut")} (${data.inviteCount})`],
-        ]}
-        selected={tab}
-        choose={select}
-      />
       <SwipePages
+        adjacent={tab === "pending" ? 0 : 1}
+        reduceMotion={reduceMotion}
+        header={
+          <Choices
+            swipe
+            items={[
+              ["members", `${tr("People", "Henkilöt")} (${data.memberCount})`],
+              [
+                "pending",
+                `${tr("Invitations", "Kutsut")} (${data.inviteCount})`,
+              ],
+            ]}
+            selected={tab}
+            choose={select}
+          />
+        }
         items={["members", "pending"] as const}
         selected={tab}
         choose={select}
       >
-        {tab === "pending" ? (
-          <>
-            <Label kind="title">{t("Pending invitations")}</Label>
-            {!data.inviteCount && (
-              <Label kind="note">
-                {tr("No pending invitations.", "Ei avoimia kutsuja.")}
-              </Label>
-            )}
-            {data.invitations.map((i) => (
-              <Panel key={i.id}>
-                <Label kind="bold">{i.recipient}</Label>
-                <Label>
-                  {i.role === "ADMIN" ? t("Admin") : t("Member")} ·{" "}
-                  {statuses[i.status]}
-                </Label>
-                <Label kind="note">
-                  {tr("Expires", "Vanhenee")} ·{" "}
-                  {new Date(i.expiresAt).toLocaleDateString(t.locale)}
-                </Label>
-                <Button
-                  kind="danger"
-                  label={cancel}
-                  testID={`revoke-${i.id}`}
-                  onPress={() =>
-                    confirm(cancel, i.recipient, {
-                      action: "revoke",
-                      invitationId: i.id,
-                      confirmed: true,
-                    })
-                  }
-                />
-              </Panel>
-            ))}
-            <Pagination
-              key="pending"
-              page={data.invitationsPage}
-              totalPages={data.invitationPages}
-              go={invitePage}
-            />
-          </>
-        ) : (
-          <>
-            <Label kind="title">{t("People with access")}</Label>
-            {data.members.map((m) => {
-              const reviewed = {
-                membershipId: m.id,
-                username: m.username,
-                role: m.role,
-                confirmed: true,
-              } as const;
-              const name = `@${m.username}`;
-              const demote = tr(
-                "Editing rights and invitations they sent that are still pending will be revoked.",
-                "Muokkausoikeus poistuu ja käyttäjän lähettämät avoimet kutsut perutaan.",
-              );
-              return (
-                <MemberRow
-                  key={m.id}
-                  username={m.username}
-                  self={m.self}
-                  role={
-                    m.owner
-                      ? tr("Owner", "Omistaja")
-                      : m.role === "ADMIN"
-                        ? t("Admin")
-                        : hidden
-                          ? tr(
-                              "Member · List hidden",
-                              "Jäsen · Lista piilotettu",
-                            )
-                          : t("Member")
-                  }
-                >
-                  {(!m.self || !m.owner) && (
-                    <>
-                      {!m.owner && (
-                        <>
-                          {m.role === "MEMBER" && !data.premium ? (
-                            <Label>{t("Member")}</Label>
-                          ) : (
-                            <Choices
-                              items={[
-                                ["MEMBER", t("Member")],
-                                ["ADMIN", t("Admin")],
-                              ]}
-                              selected={m.role}
-                              choose={(next) => {
-                                if (next !== m.role)
-                                  confirm(
-                                    t("Save changes"),
-                                    `${name}
-${next === "ADMIN" ? tr("Allow editing and managing access, even while hidden?", "Sallitaanko muokkaus ja pääsyn hallinta myös listan ollessa piilotettu?") : m.self ? tr("You will lose management access and your pending invitations will be revoked.", "Menetät ylläpito-oikeudet ja avoimet kutsusi perutaan.") : demote}`,
-                                    { action: "role", ...reviewed },
-                                  );
-                              }}
-                            />
-                          )}
-                          {hidden && m.role === "MEMBER" && (
-                            <Label kind="note">
-                              {tr(
-                                "Hidden from this member.",
-                                "Piilotettu tältä jäseneltä.",
-                              )}
-                            </Label>
-                          )}
-                          {m.canTransfer && (
-                            <Button
-                              label={transfer}
-                              onPress={() =>
-                                confirm(
-                                  transfer,
-                                  `${name}
-${tr("This admin becomes the owner. You stay an admin. Premium features will depend on the new owner’s plan.", "Tästä ylläpitäjästä tulee omistaja. Pysyt ylläpitäjänä. Premium-ominaisuudet riippuvat uuden omistajan tilauksesta.")}`,
-                                  {
-                                    action: "transfer",
-                                    ...reviewed,
-                                    role: "ADMIN",
-                                  },
-                                )
-                              }
-                            />
-                          )}
-                          {!m.self && (
-                            <Button
-                              kind="danger"
-                              label={remove}
-                              onPress={() =>
-                                confirm(
-                                  remove,
-                                  `${name}
-${tr("Pending invitations they sent and reservations that depend on this membership will end. Public access and guest links are separate.", "Käyttäjän lähettämät avoimet kutsut ja jäsenyydestä riippuvat varaukset perutaan. Julkinen pääsy ja vieraslinkit säilyvät erikseen.")}`,
-                                  {
-                                    action: "remove",
-                                    ...reviewed,
-                                    expectedAccess: data.access,
-                                  },
-                                )
-                              }
-                            />
-                          )}
-                        </>
-                      )}
-                      <BlockMember
-                        key={m.username}
-                        member={m}
-                        send={props.block}
-                        refresh={props.refresh}
-                      />
-                    </>
-                  )}
-                </MemberRow>
-              );
-            })}
-            <Pagination
-              key="members"
-              page={data.membersPage}
-              totalPages={data.memberPages}
-              go={memberPage}
-            />
-          </>
-        )}
+        <PageTransition
+          preview={peoplePage(tab === "pending" ? "members" : "pending")}
+        >
+          {peoplePage(tab)}
+        </PageTransition>
       </SwipePages>
     </>
   );

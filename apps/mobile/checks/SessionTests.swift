@@ -64,7 +64,8 @@ final class Sessions: XCTestCase {
   }
 
   func selectTab(_ label: String) {
-    let tab = app.descendants(matching: .any).matching(identifier: label).firstMatch
+    let native = app.tabBars.buttons[label]
+    let tab = native.exists ? native : app.descendants(matching: .any).matching(identifier: label).firstMatch
     wait(tab)
     tab.tap()
   }
@@ -307,6 +308,108 @@ final class Sessions: XCTestCase {
     tap("Back")
   }
 
+  func testTabMotion() {
+    prepare()
+    login("owner")
+    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+      app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
+    func selected(_ item: XCUIElement) {
+      let predicate = NSPredicate(format: "isSelected == true")
+      wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: item)], timeout: 6)
+    }
+    let bar = app.tabBars.firstMatch
+    let weekend = app.buttons["record-e2e-mobile-weekend"]
+    let books = app.buttons["record-e2e-mobile-books"]
+    selectTab("Browse")
+    wait(weekend)
+    let search = app.textFields["collection-search"]
+    let y = search.frame.minY
+    let wishes = app.buttons["Wishes"]
+    let lists = app.buttons["Lists"]
+    // Both a slow drag and a quick release should reach the same result.
+    point(0.82, 0.54).press(forDuration: 0.06, thenDragTo: point(0.2, 0.54),
+                            withVelocity: .slow, thenHoldForDuration: 0.15)
+    selected(wishes)
+    wait(books)
+    let chip = wishes.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+    chip.press(forDuration: 0.05, thenDragTo: chip.withOffset(CGVector(dx: 122, dy: 0)))
+    selected(lists)
+    wait(weekend)
+    point(0.81, 0.61).press(forDuration: 0.05, thenDragTo: point(0.2, 0.61),
+                            withVelocity: .fast, thenHoldForDuration: 0)
+    selected(wishes)
+    wait(books)
+    let people = app.buttons["People"]
+    point(0.82, 0.57).press(forDuration: 0.06, thenDragTo: point(0.2, 0.57))
+    selected(people)
+    point(0.2, 0.57).press(forDuration: 0.06, thenDragTo: point(0.82, 0.57))
+    selected(wishes)
+    wait(books)
+    XCTAssertEqual(search.frame.minY, y, accuracy: 1)
+    if bar.exists {
+      let browse = bar.buttons["Browse"]
+      let favorites = bar.buttons["Favorites"]
+      let mine = bar.buttons["My lists"]
+      let reservations = bar.buttons["Reservations"]
+      selected(browse)
+      // Releasing off the bar must leave the page and the lens together.
+      browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        .press(forDuration: 0.1, thenDragTo: point(0.71, 0.64))
+      selected(browse)
+      XCTAssertTrue(wishes.isSelected)
+      browse.press(forDuration: 0.1, thenDragTo: favorites)
+      wait(app.staticTexts["Favorites"])
+      selected(favorites)
+      XCUIDevice.shared.press(.home)
+      app.activate()
+      wait(app.staticTexts["Favorites"])
+      selected(favorites)
+      capture("Favorites after resume")
+      #if targetEnvironment(simulator)
+      let appearance = XCUIDevice.shared.appearance
+      XCUIDevice.shared.appearance = appearance == .light ? .dark : .light
+      capture("Favorites after appearance change")
+      selected(favorites)
+      XCUIDevice.shared.appearance = appearance
+      capture("Favorites with original appearance")
+      #endif
+      // Short and empty categories still have a full-width swipe surface.
+      tap("Lists")
+      selected(lists)
+      point(0.82, 0.57).press(forDuration: 0.06, thenDragTo: point(0.2, 0.57))
+      selected(wishes)
+      point(0.82, 0.57).press(forDuration: 0.06, thenDragTo: point(0.2, 0.57))
+      selected(people)
+      point(0.2, 0.57).press(forDuration: 0.06, thenDragTo: point(0.82, 0.57))
+      selected(wishes)
+      point(0.2, 0.57).press(forDuration: 0.06, thenDragTo: point(0.82, 0.57))
+      selected(lists)
+      selected(favorites)
+      favorites.press(forDuration: 0.1, thenDragTo: mine)
+      wait(app.staticTexts["My lists"])
+      selected(mine)
+      mine.press(forDuration: 0.1, thenDragTo: reservations)
+      wait(app.staticTexts["My reservations"])
+      selected(reservations)
+      reservations.press(forDuration: 0.1, thenDragTo: browse)
+      selected(browse)
+      selected(wishes)
+      wait(books)
+    }
+    // Swipes starting on cards must still allow hold and tap as separate gestures.
+    books.press(forDuration: 0.8)
+    let quickCopy = app.buttons["quick-copy"]
+    wait(quickCopy)
+    point(0.4, 0.22).tap()
+    XCTAssertTrue(quickCopy.waitForNonExistence(timeout: 4))
+    wait(books)
+    books.tap()
+    tap("Back")
+    wait(books)
+    signOut()
+  }
+
   func testTabPhotos() {
     prepare()
     login("owner")
@@ -432,10 +535,15 @@ final class Sessions: XCTestCase {
     wait(app.buttons["report-image"])
     XCTAssertEqual(app.buttons["report-image"].label, "Report wish photo")
     capture("Report options")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: 0.22)).tap()
+    XCTAssertTrue(app.buttons["report-image"].waitForNonExistence(timeout: 4))
+    tap("report-options")
+    wait(app.buttons["report-image"])
     tap("report-image")
     wait(app.buttons["send-report"])
     XCTAssertFalse(app.buttons["send-report"].isEnabled)
     tap("Cancel")
+    XCTAssertTrue(app.buttons["send-report"].waitForNonExistence(timeout: 4))
     wait(app.buttons["reserve-wish"])
     tap("reserve-wish")
     wait(app.buttons["confirm-reservation"])

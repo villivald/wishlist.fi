@@ -346,7 +346,11 @@ export function SharingEditor(props: Props) {
           key={screen}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
-          contentContainerStyle={styles.content}
+          directionalLockEnabled
+          contentContainerStyle={[
+            styles.content,
+            screen === "people" && { flexGrow: 1, paddingBottom: 0 },
+          ]}
         >
           <Label kind="heading">{title}</Label>
           {!!error && <Label kind="error">{error}</Label>}

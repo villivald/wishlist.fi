@@ -1,34 +1,70 @@
-export type Point = { pageX: number; pageY: number };
-export function horizontalIntent(start: Point, end: Point) {
-  const x = Math.abs(end.pageX - start.pageX),
-    y = Math.abs(end.pageY - start.pageY);
-  if (x < 12 && y < 10) return "pending";
-  return x >= 12 && x > 1.6 * y ? "horizontal" : "cancel";
-}
-export function adjacent<T>(
-  items: readonly T[],
-  selected: T | undefined,
-  start: Point,
-  end: Point,
-) {
+// Distances are in points, velocities in points per second.
+export function pageStep(distance: number, velocity: number, width: number) {
+  "worklet";
+  // A deliberate reversal before lifting cancels the turn.
+  if (distance * velocity < 0 && Math.abs(velocity) > 320) return 0;
+  if (Math.abs(distance) < 18) return 0;
   if (
-    selected === undefined ||
-    start.pageX < 28 ||
-    horizontalIntent(start, end) !== "horizontal"
+    Math.abs(distance) < Math.min(60, width * 0.15) &&
+    Math.abs(velocity) < 430
   )
-    return;
-  const distance = start.pageX - end.pageX;
-  const current = items.indexOf(selected);
-  if (current < 0 || Math.abs(distance) < 44) return;
-  return items[current + Math.sign(distance)];
+    return 0;
+  return -Math.sign(distance);
 }
-export function barTarget(
-  point: Point,
-  bounds: { x: number; y: number; width: number; height: number },
+
+export function pageDrag(
+  distance: number,
+  width: number,
+  index: number,
   count: number,
 ) {
-  const x = point.pageX - bounds.x,
-    y = point.pageY - bounds.y;
-  if (x < 0 || x >= bounds.width || y < 0 || y >= bounds.height) return;
-  return Math.floor((x * count) / bounds.width);
+  "worklet";
+  const direction = -Math.sign(distance);
+  const atEdge = index + direction < 0 || index + direction >= count;
+  // Inside the strip, one point of finger travel moves the whole strip
+  // one point, regardless of how quickly the next response arrives.
+  if (!atEdge) return Math.max(-width, Math.min(width, distance));
+  const limit = width * 0.065;
+  return -direction * limit * (1 - Math.exp(-Math.abs(distance) / limit));
+}
+
+// A tap can skip a category. The two visible pages still meet at one seam.
+export function pageOffset(
+  page: number,
+  position: number,
+  span: number,
+  width: number,
+) {
+  "worklet";
+  return ((page - position) / span) * width;
+}
+
+export function barPosition(x: number, width: number, count: number) {
+  "worklet";
+  return Math.max(0, Math.min(count - 1, (x * count) / width - 0.5));
+}
+
+export function barTarget(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  count: number,
+) {
+  "worklet";
+  if (x < 0 || x >= width || y < 0 || y >= height) return;
+  return Math.floor((x * count) / width);
+}
+
+export function shouldDismiss(
+  distance: number,
+  velocity: number,
+  height: number,
+) {
+  "worklet";
+  return (
+    velocity > -250 &&
+    (distance >= Math.min(104, height * 0.3) ||
+      (distance >= 18 && velocity > 540))
+  );
 }

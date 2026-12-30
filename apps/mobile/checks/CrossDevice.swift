@@ -1498,6 +1498,10 @@ extension Sessions {
     XCTAssertFalse(app.buttons["send-report"].isEnabled)
     tap("report-spam")
     capture("Report list")
+    tap("Cancel")
+    wait(app.alerts.buttons["Keep editing"])
+    app.alerts.buttons["Keep editing"].tap()
+    XCTAssertTrue(app.buttons["send-report"].isEnabled)
     tap("send-report")
     wait(app.staticTexts["Report received. Wishlist support will review it."])
     tap("Close")
@@ -2028,12 +2032,36 @@ extension Sessions {
       let selected = NSPredicate(format: "isSelected == true")
       wait(for: [XCTNSPredicateExpectation(predicate: selected, object: app.buttons["Wishes"])], timeout: 8)
       capture("Browse swipe")
-      let browse = app.descendants(matching: .any).matching(identifier: "Browse").firstMatch
-      let favorites = app.descendants(matching: .any).matching(identifier: "Favorites").firstMatch
+      let segment = app.buttons["Wishes"].coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+      segment.press(forDuration: 0.08, thenDragTo: segment.withOffset(CGVector(dx: -120, dy: 1)))
+      wait(for: [XCTNSPredicateExpectation(predicate: selected, object: app.buttons["People"])], timeout: 8)
+      let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.81))
+      lower.press(forDuration: 0.08, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.81)))
+      wait(for: [XCTNSPredicateExpectation(predicate: selected, object: app.buttons["Wishes"])], timeout: 8)
+      let native = app.tabBars.firstMatch
+      func destination(_ label: String) -> XCUIElement {
+        native.exists ? native.buttons[label] : app.descendants(matching: .any).matching(identifier: label).firstMatch
+      }
+      let browse = destination("Browse")
+      let favorites = destination("Favorites")
+      let origin = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      origin.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.66)))
+      XCTAssertTrue(app.buttons["Wishes"].isSelected)
+      if native.exists {
+        wait(for: [XCTNSPredicateExpectation(predicate: selected, object: browse)], timeout: 4)
+      }
       browse.press(forDuration: 0.1, thenDragTo: favorites)
       wait(app.staticTexts["Favorites"])
       wait(app.staticTexts["Test data"])
-      selectTab("Reservations")
+      if native.exists {
+        wait(for: [XCTNSPredicateExpectation(predicate: selected, object: favorites)], timeout: 4)
+        favorites.press(forDuration: 0.1, thenDragTo: destination("My lists"))
+        wait(app.staticTexts["My lists"])
+        destination("My lists").press(forDuration: 0.1, thenDragTo: destination("Reservations"))
+        wait(app.staticTexts["My reservations"])
+      } else {
+        selectTab("Reservations")
+      }
       wait(app.staticTexts["Test data"])
       selectTab("My lists")
     } else {
@@ -2103,6 +2131,17 @@ extension Sessions {
       wait(app.buttons["quick-copy"])
       wait(app.buttons["quick-reserve"])
       capture("Wish shortcuts")
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.22)).tap()
+      XCTAssertTrue(app.buttons["quick-copy"].waitForNonExistence(timeout: 4))
+      wait(card)
+      card.press(forDuration: 0.8)
+      wait(app.buttons["quick-reserve"])
+      let handle = app.otherElements["sheet-header"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.22))
+      handle.press(forDuration: 0.08, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 140)))
+      XCTAssertTrue(app.buttons["quick-reserve"].waitForNonExistence(timeout: 4))
+      wait(card)
+      card.press(forDuration: 0.8)
+      wait(app.buttons["quick-reserve"])
       tap("quick-reserve")
       wait(app.buttons["confirm-reservation"])
       tap("Cancel")

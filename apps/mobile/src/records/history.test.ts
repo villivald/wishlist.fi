@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { navigate, start } from "./history";
+import { categoryTarget, navigate, start } from "./history";
 import { loadRecords, ownRowsDuringSwitch, screenKey } from "./load";
 
 const list = { kind: "list", listId: "weekend", page: 3 } as const;
@@ -7,6 +7,35 @@ const wish = { kind: "wish", listId: list.listId, wishId: "tulips" } as const;
 function journey(...actions: Parameters<typeof navigate>[1][]) {
   return actions.reduce(navigate, start());
 }
+
+it("commits only a swipe from the still-visible query and uses the same filters as a tap", () => {
+  const from = {
+    kind: "browse",
+    view: "lists",
+    page: 3,
+    owner: "tea",
+    q: "red",
+    reservable: "on",
+  } as const;
+  const before = start(from);
+  for (const view of ["wishes", "people"] as const) {
+    const target = categoryTarget(from, view);
+    const action = { type: "turn", from, target } as const;
+    const after = navigate(before, action);
+    expect(after.stacks.browse[0]).toBe(target);
+    expect(after).toEqual(navigate(before, { type: "view", view }));
+    expect(target.page).toBe(1);
+    expect(target.q).toBe("red");
+    expect(target.owner).toBe(view === "people" ? undefined : "tea");
+    const searched = navigate(before, {
+      type: "search",
+      target: { ...from, q: "blue" },
+    });
+    expect(navigate(searched, action)).toBe(searched);
+    const moved = navigate(before, { type: "select", tab: "favorites" });
+    expect(navigate(moved, action)).toBe(moved);
+  }
+});
 
 it("keeps the language of a public link on its preview until Back", () => {
   const home = start("visitor");

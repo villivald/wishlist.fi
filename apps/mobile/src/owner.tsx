@@ -1,4 +1,5 @@
 import { registerRootComponent } from "expo";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useFonts } from "expo-font";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ConnectedApp } from "./auth/connected-app";
@@ -38,7 +39,9 @@ export function registerOwner({
     if (!loaded) return null;
     return (
       <SafeAreaProvider testID={testID}>
-        <ConnectedApp origin={origin} ownerMode={mode} />
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <ConnectedApp origin={origin} ownerMode={mode} />
+        </GestureHandlerRootView>
       </SafeAreaProvider>
     );
   }

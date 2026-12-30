@@ -1,12 +1,5 @@
 import { useState, type ReactNode, type ComponentProps } from "react";
-import {
-  Pressable,
-  View,
-  ScrollView,
-  Modal,
-  KeyboardAvoidingView,
-  useWindowDimensions,
-} from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
 import {
   Avatar,
   Button,
@@ -75,80 +68,6 @@ export function ActionRow({
       {tail && !stackTail && <Label kind="bold">{tail}</Label>}
       {chevron && <Icon name="chevron.right" color={c.muted} size={14} />}
     </Pressable>
-  );
-}
-
-export function ActionSheet({
-  children,
-  close,
-  title,
-  leading,
-  subtitle,
-}: {
-  leading?: ReactNode;
-  subtitle?: string;
-  children: ReactNode;
-  close: () => void;
-  title: string;
-}) {
-  const { c, t, reduceMotion } = useControls();
-  return (
-    <Modal
-      transparent
-      animationType={reduceMotion ? "none" : "slide"}
-      onRequestClose={close}
-    >
-      <KeyboardAvoidingView
-        behavior="padding"
-        style={{
-          flex: 1,
-          justifyContent: "flex-end",
-          backgroundColor: "#19182966",
-        }}
-      >
-        <View
-          accessibilityViewIsModal
-          onAccessibilityEscape={close}
-          style={{
-            backgroundColor: c.paper,
-            maxHeight: "92%",
-            borderTopLeftRadius: 26,
-            borderTopRightRadius: 26,
-            paddingTop: 10,
-            paddingBottom: 30,
-          }}
-        >
-          <View style={{ ...styles.split, paddingHorizontal: 18 }}>
-            {leading}
-            <View style={styles.copy}>
-              <Label kind="title" lines={2} spokenLabel={title}>
-                {title}
-              </Label>
-              {!!subtitle && (
-                <Label kind="note" lines={1} spokenLabel={subtitle}>
-                  {subtitle}
-                </Label>
-              )}
-            </View>
-            <Button
-              label={t("Close")}
-              iconOnly
-              compact
-              icon="xmark"
-              kind="plain"
-              onPress={close}
-            />
-          </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            contentContainerStyle={{ padding: 18, gap: 12 }}
-          >
-            {children}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
   );
 }
 

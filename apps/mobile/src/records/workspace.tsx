@@ -48,6 +48,7 @@ import {
   NavigationStack,
   Tabs,
   useNavigation,
+  useTabBarHeight,
   type Navigation,
 } from "./navigation";
 import { saves, type SaveState } from "./saves";
@@ -275,6 +276,15 @@ function WorkspaceScreens({
       !blocked &&
       nav.current.kind !== "account",
   );
+  // Root feeds can scroll behind the native bar. Keep editors and detail
+  // actions in their own safe area, clear of the glass.
+  const tabHeight = useTabBarHeight();
+  const rootFeed =
+    nav.stack.length === 1 &&
+    (nav.current.kind === "lists" ||
+      nav.current.kind === "browse" ||
+      nav.current.kind === "favorites" ||
+      nav.current.kind === "reservations");
   const read = useMemo(() => tabRead(controller, locale), [controller, locale]);
   const { leave, leaving } = useLeaveList(controller, locale, () => {
     nav.select("mine", true);
@@ -384,16 +394,7 @@ function WorkspaceScreens({
         {/* A change of tab is never an iOS push or pop, even at different depths. */}
         <TabTransition
           tab={nav.selected}
-          enabled={
-            !tabsDisabled &&
-            !ownerMode &&
-            !editor &&
-            nav.stack.length === 1 &&
-            (nav.current.kind === "lists" ||
-              nav.current.kind === "browse" ||
-              nav.current.kind === "favorites" ||
-              nav.current.kind === "reservations")
-          }
+          enabled={!tabsDisabled && !ownerMode && !editor && rootFeed}
         >
           <NavigationStack
             key={stackVersion}
@@ -631,7 +632,9 @@ function WorkspaceScreens({
                 <RecordsScreen
                   key={screenKey(nav.current)}
                   reopenDraft={inbox.idea ? inbox.reopen : undefined}
+                  bottomBar={rootFeed ? tabHeight : 0}
                   tabRead={read}
+                  prepareCategories={!tabsDisabled}
                   logo={logo}
                   origin={origin}
                   username={user.username}
@@ -658,6 +661,7 @@ function WorkspaceScreens({
               nav={nav}
               read={read}
               disabled={tabsDisabled}
+              floating={rootFeed}
               owner={!!ownerMode}
               {...preferences}
             />

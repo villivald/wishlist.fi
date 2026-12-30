@@ -46,7 +46,25 @@ export function start(
   };
 }
 
+// A tap and an interactive turn must request the same page and filters.
+export function categoryTarget(
+  current: CollectionTarget,
+  view: Category,
+): CollectionTarget {
+  return {
+    kind: current.kind,
+    view,
+    page: 1,
+    ...(current.q && { q: current.q }),
+    ...(view !== "people" && {
+      owner: current.owner,
+      reservable: current.reservable,
+    }),
+  };
+}
+
 type Action =
+  | { type: "turn"; from: CollectionTarget; target: CollectionTarget }
   | { type: "select"; tab: Tab; root?: boolean }
   | { type: "open"; target: Page }
   | { type: "arrive" | "saved"; target: RecordTarget }
@@ -132,25 +150,17 @@ export function navigate(state: History, action: Action): History {
       return current.kind === action.target.kind
         ? replace([...parent, { ...action.target, page: 1 }])
         : state;
+    case "turn":
+      return current === action.from
+        ? replace([...parent, action.target])
+        : state;
     case "view":
       if (current.kind !== "browse" && current.kind !== "favorites")
         return state;
       if (current.view === action.view && current.page === 1) return state;
       if (current.view === action.view)
         return replace([...parent, { ...current, page: 1 }]);
-      return replace([
-        ...parent,
-        {
-          kind: current.kind,
-          view: action.view,
-          page: 1,
-          ...(current.q && { q: current.q }),
-          ...(action.view !== "people" && {
-            owner: current.owner,
-            reservable: current.reservable,
-          }),
-        },
-      ]);
+      return replace([...parent, categoryTarget(current, action.view)]);
     case "open":
     case "arrive":
     case "saved": {

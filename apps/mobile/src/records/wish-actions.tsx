@@ -5,7 +5,8 @@ import { Picture, type Reader } from "./artwork";
 import { FavoriteButton, type SendFavorite } from "./favorite";
 import type { Destination } from "./load";
 import type { Navigation } from "./navigation";
-import { ActionRow, ActionSheet } from "./rows";
+import { ActionSheet } from "./action-sheet";
+import { ActionRow } from "./rows";
 import { useRecords } from "./use-records";
 
 export type QuickTarget = Extract<Destination, { kind: "wish" }>;
@@ -45,9 +46,9 @@ export function WishActions({
       }
       subtitle={wish?.wishlist.title}
       title={wish?.title ?? (fi ? "Pikatoiminnot" : "Quick actions")}
-      close={() => {
-        if (!busy) close();
-      }}
+      gestures
+      busy={busy}
+      close={close}
     >
       {!result ? (
         <Label kind="note">{fi ? "Ladataan…" : "Loading…"}</Label>

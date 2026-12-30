@@ -23,12 +23,14 @@ type Wish = Extract<Result, { view: "wishes" }>["items"][number];
 export function CollectionHeader({
   target,
   nav,
+  choose,
   data,
   controller,
   counts,
 }: {
   target: CollectionTarget;
   nav: Navigation;
+  choose: Navigation["choose"];
   data?: Result;
   controller: Reader;
   counts?: Result["counts"];
@@ -87,7 +89,7 @@ export function CollectionHeader({
           ] as const
         }
         selected={view}
-        choose={nav.choose}
+        choose={choose}
         counts={favorites ? (counts ?? null) : undefined}
       />
       <View style={{ gap: 6 }}>

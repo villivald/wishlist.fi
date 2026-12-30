@@ -6,7 +6,8 @@ import type { Locale } from "@/i18n/config";
 import type { ListAccess } from "@/features/wishlist/list-access";
 import type { Reader } from "./artwork";
 import { Button, Label, useControls } from "../prototype/ui";
-import { ActionSheet, ActionRow } from "./rows";
+import { ActionSheet } from "./action-sheet";
+import { ActionRow } from "./rows";
 import { Pagination } from "./pagination";
 import { useRecords } from "./use-records";
 

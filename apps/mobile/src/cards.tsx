@@ -25,6 +25,7 @@ import {
   useTrigger,
 } from "./prototype/ui";
 import { useCardDisplay } from "./tab-transition";
+import { usePages } from "./use-horizontal";
 import { spokenWishInfo } from "./prototype/library";
 
 export function PremiumBadge() {
@@ -95,6 +96,7 @@ export function Card({
   const { width, fontScale } = useWindowDimensions();
   const testID = id ? `record-${id}` : undefined;
   const trigger = useTrigger(testID ?? name, onPress);
+  const swipeable = !!usePages()?.approach;
   const fallback = !media && !source && !person;
   const displayed = useCardDisplay(media == null && (!!source || fallback));
   const cardTone =
@@ -144,9 +146,10 @@ export function Card({
         !wide && styles.split,
         {
           padding: 11,
-          opacity: pressed ? 0.65 : 1,
+          // A hold can turn into a swipe. Keep the photo and text opaque.
+          opacity: pressed && !swipeable ? 0.65 : 1,
           backgroundColor: tile ? c.tones[cardTone % 3] : c.surface,
-          borderColor: c.border,
+          borderColor: pressed && swipeable ? c.edge : c.border,
         },
         inline && {
           borderWidth: 0,

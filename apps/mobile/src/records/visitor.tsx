@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { createText } from "@/i18n/text";
 import type { Locale } from "@/i18n/config";
@@ -11,6 +11,7 @@ import type { PublicTarget } from "./history";
 import { NavigationStack, useNavigation, type Navigation } from "./navigation";
 import { screenKey } from "./load";
 import { RecordsScreen } from "./screen";
+import { tabRead } from "./tab-read";
 import { Home } from "./home";
 
 export type Entry = {
@@ -68,6 +69,11 @@ export function Visitor({
     artwork: (source, size, signal) =>
       api.artwork(source, size, undefined, signal),
   }));
+  const read = useMemo(() => tabRead(reader, locale), [reader, locale]);
+  useEffect(() => {
+    if (!visible || busy) read.cancel();
+    return read.cancel;
+  }, [read, visible, busy]);
   useEffect(() => {
     if (
       !arrival ||
@@ -134,7 +140,9 @@ export function Visitor({
               <RecordsScreen
                 key={screenKey(target)}
                 origin={origin}
-                controller={reader}
+                controller={read.reader}
+                tabRead={read}
+                prepareCategories={visible && !busy}
                 target={target}
                 locale={locale}
                 nav={route}

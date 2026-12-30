@@ -34,7 +34,7 @@ export function useRecords(
       typeof response.value === "object" &&
       response.value.kind === "list")
       ? response.value
-      : undefined;
+      : tabRead?.initial(target);
   const previous = useRef(target);
   const [pendingPull, startPull] = useState<ReadTarget>();
   const [revision, setRevision] = useState(0);
@@ -50,7 +50,11 @@ export function useRecords(
       last.q !== target.q;
     const setResult = (value: Content | "missing" | "offline") => {
       startPull(undefined);
-      receive({ target, value });
+      receive((current) =>
+        current.target === target && current.value === value
+          ? current
+          : { target, value },
+      );
     };
     const first = tabRead?.take(target);
     const task = first?.task ?? new AbortController();
@@ -90,7 +94,13 @@ export function useRecords(
           );
       }
     }
-    if (typing || target.kind === "preview") timer = setTimeout(load, 300);
+    if (first?.ready) {
+      // Adopt the exact object that is already on screen before another
+      // render can observe an empty handoff after take().
+      setResult(first.ready);
+      timer = setTimeout(load, 30000);
+    } else if (typing || target.kind === "preview")
+      timer = setTimeout(load, 300);
     else void load(first?.response, !first && last !== target);
     return () => {
       clearTimeout(timer);
@@ -99,6 +109,10 @@ export function useRecords(
   }, [controller, target, revision, locale, tabRead]);
   return {
     result,
+    switchingCategory:
+      (target.kind === "browse" || target.kind === "favorites") &&
+      lastList.kind === target.kind &&
+      lastList.view !== target.view,
     pendingOwnRows:
       typeof response.value === "object" && response.value.kind === "lists"
         ? ownRowsDuringSwitch(
