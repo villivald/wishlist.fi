@@ -1976,9 +1976,25 @@ extension Sessions {
     done.tap()
     app.activate()
     wait(app.staticTexts["Finish your wish"])
-    capture("Choose a destination")
+    wait(app.staticTexts["Choose a list"])
     let destination = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading nook,'")).firstMatch
     wait(destination)
+    let create = app.buttons["Create a new list"]
+    let discardAction = app.buttons["Discard draft"]
+    wait(create)
+    wait(discardAction)
+    XCTAssertTrue(destination.isHittable)
+    XCTAssertGreaterThanOrEqual(destination.frame.height, 44)
+    XCTAssertLessThanOrEqual(destination.frame.maxY, create.frame.minY)
+    XCTAssertTrue(destination.label.contains("Public"))
+    XCTAssertTrue(create.isHittable && discardAction.isHittable)
+    XCTAssertGreaterThanOrEqual(create.frame.height, 44)
+    XCTAssertGreaterThanOrEqual(discardAction.frame.height, 44)
+    if app.frame.width >= 390 {
+      XCTAssertEqual(create.frame.midY, discardAction.frame.midY, accuracy: 1)
+      XCTAssertLessThan(create.frame.maxX, discardAction.frame.minX)
+    }
+    capture("Choose a destination")
     destination.tap()
     wait(app.staticTexts["Anyone can see this wish."])
     if photo {
@@ -2004,6 +2020,7 @@ extension Sessions {
     }
     tap("Cancel")
     tap("Finish shared draft")
+    wait(app.staticTexts["Finish your wish"])
     tap("Discard draft")
     let discard = app.alerts.buttons["Discard draft"]
     wait(discard)

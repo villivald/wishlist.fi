@@ -16,6 +16,7 @@ import {
 import { Picture, type Reader } from "./artwork";
 import type { Content, CollectionTarget } from "./load";
 import type { Navigation } from "./navigation";
+import type { HoldPhase } from "./wish-hold";
 
 type Result = Extract<Content, { kind: "collection" }>["collection"];
 type Wish = Extract<Result, { view: "wishes" }>["items"][number];
@@ -160,7 +161,7 @@ export function Collection({
   controller: Reader;
   nav: Navigation;
   price: (item: Wish) => string;
-  quickActions?: (listId: string, wishId: string) => void;
+  quickActions?: (listId: string, wishId: string, phase: HoldPhase) => void;
 }) {
   const { t } = useControls();
   const fi = t.locale === "fi";
@@ -233,7 +234,7 @@ export function Collection({
               id={wish.id}
               quickActions={
                 quickActions
-                  ? () => quickActions(wish.listId, wish.id)
+                  ? (phase) => quickActions(wish.listId, wish.id, phase)
                   : undefined
               }
               name={wish.title}

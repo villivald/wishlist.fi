@@ -8,7 +8,7 @@ export type CardPhoto = {
   uri?: string | null;
 };
 
-// Begin a few visible photos while the finger is still on the tab. Match
+// Begin visible photos while the finger is still on a tab or wish. Match
 // the exact object from this response, never an ID from a previous visit.
 export function cardPhotos(reader: Reader) {
   const photos = new WeakMap<Artwork, CardPhoto>();
@@ -34,7 +34,9 @@ export function cardPhotos(reader: Reader) {
       photos.set(source, photo);
       remaining--;
     }
-    if (data.kind === "reservations") {
+    if (data.kind === "wish") {
+      start(data.wish.image, 200);
+    } else if (data.kind === "reservations") {
       for (const { wish } of data.collection.items) start(wish.image, 200);
     } else if (data.kind === "lists") {
       for (const item of data.collection.items)

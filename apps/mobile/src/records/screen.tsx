@@ -1,4 +1,5 @@
-import { WishActions, type QuickTarget } from "./wish-actions";
+import { WishActions } from "./wish-actions";
+import type { HoldHandler, HoldPhase } from "./wish-hold";
 import { liveWebsite } from "./links";
 import type { WishTarget } from "./wish-edit";
 import { WishFilters } from "./wish-filters";
@@ -475,7 +476,7 @@ export function RecordsScreen({
       />
     );
   }
-  const [quick, showQuick] = useState<QuickTarget>();
+  const quick = useRef<HoldHandler>(null);
   const copy =
     !ownerMode && edit && !unverified
       ? (listId: string, wishId: string) =>
@@ -483,8 +484,8 @@ export function RecordsScreen({
       : undefined;
   const quickActions =
     copy && username && !disabled
-      ? (listId: string, wishId: string) =>
-          showQuick({
+      ? (listId: string, wishId: string, phase: HoldPhase) =>
+          quick.current?.(phase, {
             kind: "wish",
             listId,
             wishId,
@@ -639,7 +640,7 @@ export function RecordsScreen({
                     id={id}
                     quickActions={
                       quickActions
-                        ? () => quickActions(wishlist.id, wish.id)
+                        ? (phase) => quickActions(wishlist.id, wish.id, phase)
                         : undefined
                     }
                     name={wish.title}
@@ -715,7 +716,7 @@ export function RecordsScreen({
                 id={wish.id}
                 quickActions={
                   quickActions
-                    ? () => quickActions(list.id, wish.id)
+                    ? (phase) => quickActions(list.id, wish.id, phase)
                     : undefined
                 }
                 key={wish.id}
@@ -1292,11 +1293,10 @@ export function RecordsScreen({
           paddingBottom: username ? 0 : insets.bottom,
         }}
       >
-        {quick && quickActions && copy && (
+        {quickActions && copy && (
           <WishActions
-            target={quick}
+            ref={quick}
             {...{ nav, locale, controller, copy, favorite, recheck }}
-            close={() => showQuick(undefined)}
           />
         )}
         <StatusBar style={theme === "dark" ? "light" : "dark"} />

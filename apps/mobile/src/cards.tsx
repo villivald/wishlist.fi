@@ -4,6 +4,7 @@ import {
   wishTones,
 } from "@/components/cards/wish-tones";
 import { ListCounts } from "./records/list-counts";
+import type { HoldPhase } from "./records/wish-hold";
 import { wishTotals, type Counts } from "./records/list-summary";
 import { Image } from "expo-image";
 import {
@@ -81,7 +82,7 @@ export function Card({
   status?: string;
   source?: number | { uri?: string };
   onPress: () => void;
-  quickActions?: () => void;
+  quickActions?: (phase: HoldPhase) => void;
   tile?: boolean;
   tone?: number;
   person?: boolean;
@@ -124,7 +125,9 @@ export function Card({
         .filter(Boolean)
         .join(", ")}
       {...trigger}
-      onLongPress={quickActions}
+      onPressIn={quickActions && (() => quickActions("start"))}
+      onPressOut={quickActions && (() => quickActions("release"))}
+      onLongPress={quickActions && (() => quickActions("open"))}
       accessibilityHint={
         quickActions
           ? tr(
@@ -139,7 +142,7 @@ export function Card({
           : undefined
       }
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "actions") quickActions?.();
+        if (event.nativeEvent.actionName === "actions") quickActions?.("open");
       }}
       style={({ pressed }) => [
         styles.panel,
@@ -147,14 +150,15 @@ export function Card({
         {
           padding: 11,
           // A hold can turn into a swipe. Keep the photo and text opaque.
-          opacity: pressed && !swipeable ? 0.65 : 1,
+          opacity: pressed && !swipeable && !quickActions ? 0.65 : 1,
           backgroundColor: tile ? c.tones[cardTone % 3] : c.surface,
-          borderColor: pressed && swipeable ? c.edge : c.border,
+          borderColor:
+            pressed && (swipeable || quickActions) ? c.edge : c.border,
         },
         inline && {
           borderWidth: 0,
           padding: 0,
-          backgroundColor: "transparent",
+          backgroundColor: pressed && quickActions ? c.tray : "transparent",
         },
         person && { width: "100%" },
         tile && { width: twoColumns ? "48%" : "100%" },

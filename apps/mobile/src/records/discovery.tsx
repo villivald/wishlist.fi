@@ -26,6 +26,39 @@ type Profile = Extract<Content, { kind: "person" }>["profile"];
 type Owner = Pick<Profile, "username" | "name" | "image">;
 type List = Profile["items"][number];
 type Props = { controller: Reader; nav: Navigation };
+type Cover = {
+  title: string;
+  theme?: List["theme"];
+  image: Artwork | null;
+  previewImages?: Artwork[];
+};
+
+// Keep compact list choices recognisable without downloading a whole collage.
+export function ListThumbnail({
+  list,
+  controller,
+  size = "pick",
+}: {
+  list: Cover;
+  controller: Reader;
+  size?: keyof typeof pickFrames;
+}) {
+  const source = list.image ?? list.previewImages?.[0];
+  return source ? (
+    <Picture
+      key={source.id}
+      source={source}
+      size={size}
+      controller={controller}
+    />
+  ) : (
+    <Image
+      source={listPrint(list)}
+      style={pickFrames[size]}
+      accessible={false}
+    />
+  );
+}
 
 export function DiscoveryPicks({
   items,
@@ -34,14 +67,10 @@ export function DiscoveryPicks({
   nav,
 }: Props & {
   compact?: boolean;
-  items: {
+  items: (Cover & {
     id: string;
-    title: string;
     description?: string | null;
-    theme?: List["theme"];
-    image: Artwork | null;
-    previewImages?: Artwork[];
-  }[];
+  })[];
 }) {
   const { width, fontScale } = useWindowDimensions();
   const size =
@@ -51,30 +80,16 @@ export function DiscoveryPicks({
   return (
     <PickRows
       compact={compact}
-      picks={items.map((item) => {
-        const source = item.image ?? item.previewImages?.[0];
-        return {
-          id: item.id,
-          name: item.title,
-          intro: item.description,
-          media: source ? (
-            <Picture
-              key={source.id}
-              source={source}
-              size={size}
-              controller={controller}
-            />
-          ) : (
-            <Image
-              source={listPrint(item)}
-              style={pickFrames[size]}
-              accessible={false}
-            />
-          ),
-          open: () =>
-            nav.open({ kind: "list", listId: item.id, page: 1, from: "pick" }),
-        };
-      })}
+      picks={items.map((item) => ({
+        id: item.id,
+        name: item.title,
+        intro: item.description,
+        media: (
+          <ListThumbnail list={item} size={size} controller={controller} />
+        ),
+        open: () =>
+          nav.open({ kind: "list", listId: item.id, page: 1, from: "pick" }),
+      }))}
     />
   );
 }

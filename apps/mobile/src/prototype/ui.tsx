@@ -92,8 +92,8 @@ export const palettes = {
     tones: ["#373629", "#322e3c", "#2c382e"],
   },
 };
-const yellow = "#ffd803",
-  black = "#292731";
+export const yellow = "#ffd803";
+const black = "#292731";
 // Render the web header artwork once per theme, without the email image’s paper background.
 function headerLogo(ink: string) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="130" viewBox="0 0 720 130">
@@ -351,7 +351,7 @@ export function Button({
   iconOnly?: boolean;
   icon?: SFSymbol;
   onPress: () => void;
-  kind?: "primary" | "plain" | "outline" | "danger" | "row";
+  kind?: "primary" | "plain" | "outline" | "danger" | "plainDanger" | "row";
   busy?: boolean;
   selected?: boolean;
   disabled?: boolean;
@@ -363,10 +363,11 @@ export function Button({
   const { c, t, contrast } = useControls();
   const trigger = useTrigger(spokenLabel, onPress);
   const primary = kind === "primary",
+    plain = kind === "plain" || kind === "plainDanger",
     row = kind === "row";
   const color = primary
     ? black
-    : kind === "danger"
+    : kind === "danger" || kind === "plainDanger"
       ? c.danger
       : selected
         ? c.paper
@@ -387,7 +388,7 @@ export function Button({
         {
           opacity: pressed || disabled ? 0.58 : 1,
           borderColor:
-            (primary && !contrast) || kind === "plain"
+            (primary && !contrast) || plain
               ? "transparent"
               : row
                 ? c.border
@@ -398,7 +399,7 @@ export function Button({
             ? yellow
             : selected
               ? c.ink
-              : kind === "plain"
+              : plain
                 ? "transparent"
                 : c.surface,
         },
@@ -420,7 +421,7 @@ export function Button({
             paddingVertical: 0,
             borderRadius: 22,
           },
-        kind === "plain" && { paddingHorizontal: 3 },
+        plain && { paddingHorizontal: 3 },
         row && { minHeight: 58 },
       ]}
     >

@@ -16,8 +16,9 @@ import {
 import Animated, {
   Easing,
   LinearTransition,
-  useSharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
+  useSharedValue,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
@@ -56,10 +57,23 @@ export function ActionSheet({
   const offset = useSharedValue(reduceMotion ? 0 : height);
   const start = useSharedValue(0);
   const size = useSharedValue(0);
+  const presented = useSharedValue(false);
   const [leaving, leave] = useState(false);
   const motion = useAnimatedStyle(() => ({
     transform: [{ translateY: offset.get() }],
   }));
+  // Layout can precede the native modal appearing. Start once, on the UI
+  // thread, with the measured travel distance and the modal on screen.
+  useAnimatedReaction(
+    () => presented.get() && size.get() > 0,
+    (ready, previous) => {
+      if (!ready || previous || leaving || reduceMotion) return;
+      offset.set(size.get() + 20);
+      offset.set(
+        withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) }),
+      );
+    },
+  );
   const exit = () => {
     if (busy || leaving) return;
     if (reduceMotion) return close();
@@ -108,7 +122,12 @@ export function ActionSheet({
     },
   });
   return (
-    <Modal transparent animationType="none" onRequestClose={dismiss}>
+    <Modal
+      transparent
+      animationType="none"
+      onShow={() => presented.set(true)}
+      onRequestClose={dismiss}
+    >
       <GestureHandlerRootView style={{ flex: 1 }}>
         <KeyboardAvoidingView
           behavior="padding"
@@ -131,17 +150,8 @@ export function ActionSheet({
             onAccessibilityEscape={dismiss}
             pointerEvents={leaving ? "none" : "auto"}
             onLayout={(e) => {
-              const first = !size.get();
-              size.set(e.nativeEvent.layout.height);
-              if (first && !reduceMotion) {
-                offset.set(size.get() + 20);
-                offset.set(
-                  withTiming(0, {
-                    duration: 260,
-                    easing: Easing.out(Easing.cubic),
-                  }),
-                );
-              }
+              const measured = e.nativeEvent.layout.height;
+              if (measured > 0) size.set(measured);
             }}
             style={[
               {

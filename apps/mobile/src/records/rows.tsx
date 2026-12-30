@@ -21,6 +21,8 @@ export function ActionRow({
   spokenLabel,
   tail,
   divider = false,
+  inset = 0,
+  trailing,
   chevron = true,
 }: {
   label: string;
@@ -33,15 +35,18 @@ export function ActionRow({
   spokenLabel?: string;
   tail?: string;
   divider?: boolean;
+  inset?: number;
+  trailing?: ReactNode;
   chevron?: boolean;
 }) {
-  const { c } = useControls();
+  const { c, t } = useControls();
   const trigger = useTrigger(testID ?? label, onPress);
   const { fontScale, width } = useWindowDimensions();
   const stackTail = fontScale > 1.25 || width / fontScale < 340;
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLanguage={t.locale}
       testID={testID}
       disabled={disabled}
       accessibilityLabel={
@@ -54,6 +59,7 @@ export function ActionRow({
         {
           minHeight: 50,
           paddingVertical: 9,
+          paddingHorizontal: inset,
           opacity: pressed || disabled ? 0.6 : 1,
         },
         divider && { borderTopWidth: 1, borderColor: c.border },
@@ -66,7 +72,8 @@ export function ActionRow({
         {tail && stackTail && <Label kind="note">{tail}</Label>}
       </View>
       {tail && !stackTail && <Label kind="bold">{tail}</Label>}
-      {chevron && <Icon name="chevron.right" color={c.muted} size={14} />}
+      {trailing ??
+        (chevron && <Icon name="chevron.right" color={c.muted} size={14} />)}
     </Pressable>
   );
 }

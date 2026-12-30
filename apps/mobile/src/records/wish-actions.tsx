@@ -1,18 +1,58 @@
-import { useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useState,
+  type Ref,
+} from "react";
+import { View } from "react-native";
 import type { Locale } from "@/i18n/config";
 import { Button, Label, useControls } from "../prototype/ui";
 import { Picture, type Reader } from "./artwork";
 import { FavoriteButton, type SendFavorite } from "./favorite";
-import type { Destination } from "./load";
+import {
+  wishHold,
+  wishMenuReader,
+  type HoldHandler,
+  type WishHold,
+} from "./wish-hold";
 import type { Navigation } from "./navigation";
 import { ActionSheet } from "./action-sheet";
 import { ActionRow } from "./rows";
 import { useRecords } from "./use-records";
 
-export type QuickTarget = Extract<Destination, { kind: "wish" }>;
+type Props = {
+  nav: Navigation;
+  locale: Locale;
+  controller: Reader;
+  copy: (listId: string, wishId: string) => void;
+  favorite?: SendFavorite;
+  recheck: () => void;
+};
 
+// Keep press updates local to the sheet. The grid and its photos can stay
+// mounted without rendering again as the long press is recognized.
 export function WishActions({
+  ref,
+  ...props
+}: Props & { ref: Ref<HoldHandler> }) {
+  const [hold, change] = useState<WishHold>();
+  const gesture = useMemo(() => wishHold(change), []);
+  useImperativeHandle(ref, () => gesture.press, [gesture]);
+  useEffect(() => gesture.reset, [gesture]);
+  return hold ? (
+    <WishMenu
+      key={hold.target.wishId}
+      {...props}
+      {...hold}
+      close={() => change(undefined)}
+    />
+  ) : null;
+}
+
+function WishMenu({
   target,
+  open,
   nav,
   locale,
   controller,
@@ -20,20 +60,19 @@ export function WishActions({
   favorite,
   recheck,
   close,
-}: {
-  target: QuickTarget;
-  nav: Navigation;
-  locale: Locale;
-  controller: Reader;
-  copy: (listId: string, wishId: string) => void;
-  favorite?: SendFavorite;
-  recheck: () => void;
-  close: () => void;
-}) {
+}: Props & WishHold & { close: () => void }) {
   const { t } = useControls();
   const fi = locale === "fi";
   const [busy, setBusy] = useState(false);
-  const { result, refresh } = useRecords(controller, target, locale);
+  const reader = useMemo(() => wishMenuReader(controller), [controller]);
+  const { result, refresh } = useRecords(reader, target, locale);
+  const [slow, showLoading] = useState(false);
+  useEffect(() => {
+    if (!open || result) return;
+    const timer = setTimeout(() => showLoading(true), 120);
+    return () => clearTimeout(timer);
+  }, [open, result]);
+  if (!open || (!result && !slow)) return null;
   const detail =
     typeof result === "object" && result.kind === "wish" ? result : undefined;
   const wish = detail?.wish;
@@ -41,7 +80,7 @@ export function WishActions({
     <ActionSheet
       leading={
         wish?.image && (
-          <Picture size="report" source={wish.image} controller={controller} />
+          <Picture size="report" source={wish.image} controller={reader} />
         )
       }
       subtitle={wish?.wishlist.title}
@@ -51,13 +90,23 @@ export function WishActions({
       close={close}
     >
       {!result ? (
-        <Label kind="note">{fi ? "Ladataan…" : "Loading…"}</Label>
+        <View style={{ minHeight: 174, justifyContent: "center" }}>
+          <Label kind="note" center>
+            {fi ? "Ladataan…" : "Loading…"}
+          </Label>
+        </View>
       ) : !wish ? (
         <>
           <Label kind="note">
             {fi ? "Toivetta ei voitu avata." : "Couldn’t open this wish."}
           </Label>
-          <Button label={t("Try again")} onPress={refresh} />
+          <Button
+            label={t("Try again")}
+            onPress={() => {
+              showLoading(true);
+              refresh();
+            }}
+          />
         </>
       ) : (
         <>

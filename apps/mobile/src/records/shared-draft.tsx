@@ -1,12 +1,22 @@
 import { requireOptionalNativeModule } from "expo";
 import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, View, useWindowDimensions } from "react-native";
 import type { Locale } from "@/i18n/config";
 import type { ListAccess } from "@/features/wishlist/list-access";
 import type { Reader } from "./artwork";
-import { Button, Label, useControls } from "../prototype/ui";
+import {
+  Button,
+  Icon,
+  Label,
+  palettes,
+  styles,
+  useControls,
+  yellow,
+} from "../prototype/ui";
 import { ActionSheet } from "./action-sheet";
+import { ListThumbnail } from "./discovery";
+import type { ListRow } from "./load";
 import { ActionRow } from "./rows";
 import { Pagination } from "./pagination";
 import { useRecords } from "./use-records";
@@ -90,6 +100,117 @@ export function useSharedDraft(
     },
   };
 }
+
+function DraftSource({ idea }: { idea: Idea }) {
+  const { t } = useControls();
+  const fi = t.locale === "fi";
+  const name = idea.title || idea.host || (fi ? "Jaettu kuva" : "Shared photo");
+  return (
+    <View style={styles.split}>
+      {idea.uri ? (
+        <Image
+          source={{ uri: idea.uri }}
+          contentFit="contain"
+          cachePolicy="none"
+          style={{ width: 64, height: 64, borderRadius: 10 }}
+          accessible={false}
+        />
+      ) : (
+        <Icon name="link" />
+      )}
+      <View style={styles.copy}>
+        <Label kind="bold" lines={2} spokenLabel={name}>
+          {name}
+        </Label>
+        {!!idea.host && idea.host !== name && (
+          <Label kind="note">{idea.host}</Label>
+        )}
+      </View>
+    </View>
+  );
+}
+
+type Destination = Exclude<ListRow, { hidden: true }>;
+
+function ListChoices({
+  destinations,
+  onlyChoice,
+  controller,
+  onChoose,
+}: {
+  destinations: Destination[];
+  onlyChoice: boolean;
+  controller: Reader;
+  onChoose: (list: Destination) => void;
+}) {
+  const { t, c, contrast } = useControls();
+  const { width, fontScale } = useWindowDimensions();
+  const showCovers = width / fontScale >= 350;
+  return (
+    <>
+      <View style={{ marginTop: 6 }}>
+        <Label kind="bold">
+          {t.locale === "fi" ? "Valitse lista" : "Choose a list"}
+        </Label>
+      </View>
+      <View
+        style={[
+          styles.panel,
+          {
+            backgroundColor: c.surface,
+            borderColor: contrast ? c.ink : c.border,
+            padding: 0,
+            gap: 0,
+          },
+        ]}
+      >
+        {destinations.map((list, index) => (
+          <ActionRow
+            key={list.id}
+            divider={index > 0}
+            inset={12}
+            testID={`draft-list-${list.id}`}
+            label={list.title}
+            leading={
+              showCovers && (
+                <ListThumbnail list={list} controller={controller} />
+              )
+            }
+            trailing={
+              onlyChoice ? (
+                <View
+                  style={{
+                    backgroundColor: yellow,
+                    padding: 8,
+                    borderRadius: 18,
+                  }}
+                >
+                  <Icon
+                    name="arrow.right"
+                    size={20}
+                    color={palettes.light.ink}
+                  />
+                </View>
+              ) : undefined
+            }
+            detail={[
+              list.ownerUsername && `@${list.ownerUsername}`,
+              list.access === "PUBLIC"
+                ? t("Public")
+                : list.access === "HIDDEN"
+                  ? t("Hidden")
+                  : t("Invited people"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            onPress={() => onChoose(list)}
+          />
+        ))}
+      </View>
+    </>
+  );
+}
+
 export function SharedDraftPicker({
   idea,
   controller,
@@ -105,7 +226,7 @@ export function SharedDraftPicker({
   discard: () => void;
   create: () => void;
 }) {
-  const { t } = useControls();
+  const { c, t } = useControls();
   const fi = t.locale === "fi";
   const [target, setTarget] = useState({
     kind: "lists" as const,
@@ -118,71 +239,59 @@ export function SharedDraftPicker({
       ? result.collection
       : undefined;
   const remove = fi ? "Hylkää luonnos" : "Discard draft";
+  const destinations =
+    lists?.items.filter(
+      (list): list is Destination => !("hidden" in list) && list.canManage,
+    ) ?? [];
+  const firstList = !destinations.length && lists?.totalPages === 1;
+  const onlyChoice = destinations.length === 1 && lists?.totalPages === 1;
+  const createLabel = fi ? "Luo uusi lista" : "Create a new list";
   return (
     <ActionSheet
       title={fi ? "Viimeistele toive" : "Finish your wish"}
       close={close}
     >
-      {idea.uri && (
-        <Image
-          source={{ uri: idea.uri }}
-          contentFit="contain"
-          cachePolicy="none"
-          style={{ height: 132 }}
-          accessible
-          accessibilityLabel={fi ? "Jaettu kuva" : "Shared photo"}
-        />
-      )}
-      {!!idea.title && <Label kind="bold">{idea.title}</Label>}
-      {idea.host && <Label kind="note">{idea.host}</Label>}
+      <DraftSource idea={idea} />
       <Label kind="note">
         {fi
-          ? "Luonnos säilyy vain tällä iPhonella 24 tuntia. Voit muokata toivetta ennen tallennusta."
-          : "This draft stays on your iPhone for 24 hours. Review and edit it before saving."}
+          ? "Voit muokata toivetta ennen tallennusta."
+          : "You can edit your wish before saving it."}
       </Label>
-      <Label kind="title">{fi ? "Valitse lista" : "Choose a list"}</Label>
       {!result ? (
-        <Label kind="note">{fi ? "Ladataan…" : "Loading…"}</Label>
+        <View style={{ minHeight: 124, justifyContent: "center" }}>
+          <Label kind="note" center>
+            {fi ? "Ladataan listoja…" : "Loading lists…"}
+          </Label>
+        </View>
       ) : !lists ? (
-        <Button label={t("Try again")} onPress={refresh} />
+        <>
+          <Label kind="note">
+            {fi
+              ? "Listojen lataaminen epäonnistui."
+              : "Couldn’t load your lists."}
+          </Label>
+          <Button label={t("Try again")} onPress={refresh} />
+        </>
       ) : (
         <>
-          {lists.items.map((list) =>
-            "hidden" in list || !list.canManage ? null : (
-              <ActionRow
-                key={list.id}
-                divider
-                label={list.title}
-                icon={
-                  list.access === "PUBLIC"
-                    ? "globe"
-                    : list.access === "HIDDEN"
-                      ? "eye.slash"
-                      : "person.2"
-                }
-                detail={[
-                  list.ownerUsername && `@${list.ownerUsername}`,
-                  list.access === "PUBLIC"
-                    ? t("Public")
-                    : list.access === "HIDDEN"
-                      ? t("Hidden")
-                      : t("Invited people"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                onPress={() =>
-                  choose(list.id, { ...idea, access: list.access })
-                }
-              />
-            ),
-          )}
-          {!lists.items.some(
-            (item) => !("hidden" in item) && item.canManage,
-          ) && (
+          {destinations.length > 0 ? (
+            <ListChoices
+              destinations={destinations}
+              onlyChoice={onlyChoice}
+              controller={controller}
+              onChoose={(list) =>
+                choose(list.id, { ...idea, access: list.access })
+              }
+            />
+          ) : (
             <Label kind="note">
-              {fi
-                ? "Tällä sivulla ei ole muokattavia listoja."
-                : "No editable lists on this page."}
+              {firstList
+                ? fi
+                  ? "Luo ensin lista toivettasi varten."
+                  : "Create a list for your wish to get started."
+                : fi
+                  ? "Tällä sivulla ei ole muokattavia listoja."
+                  : "No editable lists on this page."}
             </Label>
           )}
           <Pagination
@@ -190,19 +299,56 @@ export function SharedDraftPicker({
             totalPages={lists.totalPages}
             go={(page) => setTarget({ ...target, page })}
           />
-          <Button label={t("Create list")} icon="plus" onPress={create} />
+          {firstList && (
+            <Button
+              kind="primary"
+              label={createLabel}
+              icon="plus"
+              onPress={create}
+            />
+          )}
         </>
       )}
-      <Button
-        kind="danger"
-        label={remove}
-        onPress={() =>
-          Alert.alert(`${remove}?`, undefined, [
-            { text: t("Cancel"), style: "cancel" },
-            { text: remove, style: "destructive", onPress: discard },
-          ])
-        }
-      />
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          columnGap: "3%",
+        }}
+      >
+        {lists && !firstList && (
+          <Button
+            kind="plain"
+            compact
+            paired
+            label={createLabel}
+            icon="plus"
+            onPress={create}
+          />
+        )}
+        <Button
+          kind="plainDanger"
+          compact
+          paired
+          icon="trash"
+          label={remove}
+          onPress={() =>
+            Alert.alert(`${remove}?`, undefined, [
+              { text: t("Cancel"), style: "cancel" },
+              { text: remove, style: "destructive", onPress: discard },
+            ])
+          }
+        />
+      </View>
+      <View
+        style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}
+      >
+        <Label kind="note" center>
+          {fi
+            ? "Luonnos säilyy vain tällä iPhonella 24\u00a0tuntia."
+            : "This draft stays on this iPhone for 24\u00a0hours."}
+        </Label>
+      </View>
     </ActionSheet>
   );
 }
