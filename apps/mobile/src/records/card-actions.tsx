@@ -86,8 +86,10 @@ function CardMenu({
   const canReserve = wish?.reservation.state === "available";
   const canCopy = wish && !detail?.wishOnly;
   const canFavorite = !!favorite && !!menu?.favorite;
+  const hasActions = !!(canFavorite || menu?.share || canReserve || canCopy);
   return (
     <ActionSheet
+      actionList={hasActions}
       leading={
         menu?.image && (
           <Picture
@@ -127,7 +129,7 @@ function CardMenu({
         </>
       ) : (
         <>
-          {!canFavorite && !menu.share && !canReserve && !canCopy && (
+          {!hasActions && (
             <Label kind="note">
               {fi
                 ? "Ei pikatoimintoja saatavilla."

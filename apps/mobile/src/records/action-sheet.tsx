@@ -38,6 +38,7 @@ export function ActionSheet({
   subtitle,
   busy = false,
   gestures = false,
+  actionList = false,
   confirmDismiss,
   scroll,
 }: {
@@ -48,6 +49,7 @@ export function ActionSheet({
   title?: string;
   busy?: boolean;
   gestures?: boolean;
+  actionList?: boolean;
   confirmDismiss?: (proceed: () => void) => void;
   scroll?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
@@ -224,8 +226,10 @@ export function ActionSheet({
               contentContainerStyle={{
                 paddingHorizontal: 18,
                 paddingTop: 10,
-                paddingBottom: 16,
-                gap: 12,
+                // Action rows have their own vertical padding and dividers.
+                // The sheet already clears the home indicator.
+                paddingBottom: actionList ? 0 : 16,
+                gap: actionList ? 0 : 12,
               }}
             >
               {typeof children === "function" ? children(dismiss) : children}

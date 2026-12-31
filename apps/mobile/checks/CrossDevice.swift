@@ -2051,15 +2051,34 @@ extension Sessions {
   }
   #endif
 
+  private func checkShortcutRows(_ identifiers: [String]) {
+    let rows = identifiers.map { app.buttons[$0].firstMatch }
+    for row in rows {
+      wait(row)
+      XCTAssertTrue(row.isHittable)
+      XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+      XCTAssertGreaterThanOrEqual(row.frame.width, 44)
+    }
+    for (above, below) in zip(rows, rows.dropFirst()) {
+      XCTAssertEqual(above.frame.minX, below.frame.minX, accuracy: 1)
+      XCTAssertEqual(above.frame.maxX, below.frame.maxX, accuracy: 1)
+      XCTAssertEqual(above.frame.maxY, below.frame.minY, accuracy: 1)
+    }
+    // Only the home indicator clearance should follow the final tap target.
+    if let last = rows.last {
+      XCTAssertLessThanOrEqual(app.frame.maxY - last.frame.maxY, 44)
+    }
+  }
+
   private func checkCardShortcuts(_ kind: String, saved: Bool) {
     let favorite = app.buttons["favorite-" + kind].firstMatch
     let share = app.buttons["quick-share-" + kind].firstMatch
-    for action in [favorite, share, app.buttons["sheet-close"].firstMatch] {
-      wait(action)
-      XCTAssertTrue(action.isHittable)
-      XCTAssertGreaterThanOrEqual(action.frame.height, 44)
-      XCTAssertGreaterThanOrEqual(action.frame.width, 44)
-    }
+    checkShortcutRows(["favorite-" + kind, "quick-share-" + kind])
+    let close = app.buttons["sheet-close"].firstMatch
+    wait(close)
+    XCTAssertTrue(close.isHittable)
+    XCTAssertGreaterThanOrEqual(close.frame.height, 44)
+    XCTAssertGreaterThanOrEqual(close.frame.width, 44)
     XCTAssertEqual(favorite.label, saved ? "Remove from favorites" : "Add to favorites")
     XCTAssertTrue(share.label.hasPrefix(kind == "person" ? "Share public lists" : "Share list"))
     if !saved {
@@ -2197,8 +2216,7 @@ extension Sessions {
       app.swipeUp()
       capture("Mixed card heights")
       card.press(forDuration: 0.8)
-      wait(app.buttons["quick-copy"])
-      wait(app.buttons["quick-reserve"])
+      checkShortcutRows(["favorite-wish", "quick-reserve", "quick-copy"])
       capture("Wish shortcuts")
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.22)).tap()
       XCTAssertTrue(app.buttons["quick-copy"].waitForNonExistence(timeout: 4))
