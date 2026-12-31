@@ -1,3 +1,4 @@
+import { displayHost } from "../display-host";
 import { requireOptionalNativeModule } from "expo";
 import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
@@ -104,7 +105,8 @@ export function useSharedDraft(
 function DraftSource({ idea }: { idea: Idea }) {
   const { t } = useControls();
   const fi = t.locale === "fi";
-  const name = idea.title || idea.host || (fi ? "Jaettu kuva" : "Shared photo");
+  const host = idea.host && displayHost(idea.host);
+  const name = idea.title || host || (fi ? "Jaettu kuva" : "Shared photo");
   return (
     <View style={styles.split}>
       {idea.uri ? (
@@ -122,9 +124,7 @@ function DraftSource({ idea }: { idea: Idea }) {
         <Label kind="bold" lines={2} spokenLabel={name}>
           {name}
         </Label>
-        {!!idea.host && idea.host !== name && (
-          <Label kind="note">{idea.host}</Label>
-        )}
+        {!!host && host !== name && <Label kind="note">{host}</Label>}
       </View>
     </View>
   );

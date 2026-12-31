@@ -1,3 +1,5 @@
+import { holdProps } from "./cards";
+import type { HoldPhase } from "./records/card-hold";
 import type { ReactNode } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { Label, styles, useControls, useTrigger } from "./prototype/ui";
@@ -8,7 +10,8 @@ type PickItem = {
   name: string;
   intro?: string | null;
   media: ReactNode;
-  open: () => void;
+  onPress: () => void;
+  quickActions?: (phase: HoldPhase) => void;
 };
 function PickButton({
   pick,
@@ -21,8 +24,8 @@ function PickButton({
   row: boolean;
   compact: boolean;
 }) {
-  const { c } = useControls();
-  const trigger = useTrigger(`pick-${pick.id}`, pick.open);
+  const { c, t } = useControls();
+  const trigger = useTrigger(`pick-${pick.id}`, pick.onPress);
   const swipeable = !!usePages()?.approach;
   return (
     <Pressable
@@ -32,6 +35,7 @@ function PickButton({
       }
       testID={`pick-${pick.id}`}
       {...trigger}
+      {...holdProps(pick.quickActions, t.locale === "fi")}
       style={({ pressed }) => [
         styles.split,
         {

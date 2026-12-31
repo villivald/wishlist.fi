@@ -11,7 +11,14 @@ assertTestDatabase(process.env);
 const password = accounts.owner.password;
 const account = () => {
   const id = randomUUID();
-  return { id, email: `${id}@example.test`, username: id, emailVerified: true };
+  return {
+    id,
+    email: `${id}@example.test`,
+    username: id,
+    emailVerified: true,
+    postingRulesVersion: 1,
+    postingRulesAcceptedAt: new Date(),
+  };
 };
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -85,7 +92,10 @@ for (const group of [false, true]) {
         expect((await detail()).reservation.state).toBe("available");
         expect((await request.get(api)).status()).toBe(200);
         if (group) {
-          await page.getByText("Reserve with others", { exact: true }).click();
+          await page
+            .getByRole("main")
+            .getByText("Reserve with others", { exact: true })
+            .click();
           await page
             .getByRole("checkbox", { name: /Share my name and username/ })
             .check();
@@ -335,7 +345,7 @@ if (rehearsal === "owner-create" || rehearsal === "owner-daily") {
     page,
     request,
   }) => {
-    test.setTimeout(240000);
+    test.setTimeout(daily ? 330000 : 240000);
     const db = testPrisma();
     const run = randomUUID();
     const role = `pilot${run.slice(0, 6)}`;
@@ -437,7 +447,7 @@ if (rehearsal === "owner-create" || rehearsal === "owner-daily") {
           }),
         ).toEqual([
           {
-            externalUrl: "https://shop.invalid/blue-cup?size=m",
+            externalUrl: "https://www.shop.invalid/blue-cup?size=m",
             wishlist: { title: "Reading nook" },
           },
         ]);

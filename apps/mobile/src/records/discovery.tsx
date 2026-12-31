@@ -1,3 +1,7 @@
+import { previewSize } from "./card-photos";
+import { cardPress, type HoldHandler } from "./card-hold";
+import { ShareLinkRow } from "./share";
+import { publicListsLink } from "./links";
 import { FavoriteButton, type SendFavorite } from "./favorite";
 import type { SendBlock } from "../auth/blocked-accounts";
 import { ReportMenu, type SendReport } from "./report-menu";
@@ -25,7 +29,11 @@ import type { Navigation } from "./navigation";
 type Profile = Extract<Content, { kind: "person" }>["profile"];
 type Owner = Pick<Profile, "username" | "name" | "image">;
 type List = Profile["items"][number];
-type Props = { controller: Reader; nav: Navigation };
+type Props = {
+  controller: Reader;
+  nav: Navigation;
+  quickActions?: HoldHandler;
+};
 type Cover = {
   title: string;
   theme?: List["theme"];
@@ -63,6 +71,7 @@ export function ListThumbnail({
 export function DiscoveryPicks({
   items,
   compact = false,
+  quickActions,
   controller,
   nav,
 }: Props & {
@@ -87,8 +96,12 @@ export function DiscoveryPicks({
         media: (
           <ListThumbnail list={item} size={size} controller={controller} />
         ),
-        open: () =>
-          nav.open({ kind: "list", listId: item.id, page: 1, from: "pick" }),
+        ...cardPress(nav, quickActions, {
+          kind: "list",
+          listId: item.id,
+          page: 1,
+          from: "pick",
+        }),
       }))}
     />
   );
@@ -130,12 +143,12 @@ export function ListPreview({
         accessible={false}
       />
     );
-  const photo = (image: Artwork) => (
+  const photo = (image: Artwork, index: number) => (
     <View key={image.id} style={{ flex: 1 }}>
       <Picture
         source={image}
         controller={controller}
-        size={small ? "smallPreview" : "preview"}
+        size={previewSize(small, images.length, index)}
       />
     </View>
   );
@@ -149,10 +162,10 @@ export function ListPreview({
         gap: 2,
       }}
     >
-      {photo(images[0])}
+      {photo(images[0], 0)}
       {images.length > 1 && (
         <View style={{ flex: images.length === 3 ? 0.65 : 1, gap: 2 }}>
-          {images.slice(1).map(photo)}
+          {images.slice(1).map((image, i) => photo(image, i + 1))}
         </View>
       )}
     </View>
@@ -163,6 +176,7 @@ export function ListGallery({
   items,
   nav,
   controller,
+  quickActions,
   source,
 }: Props & { items: List[]; source: "browse" | "favorites" | "person" }) {
   return (
@@ -182,14 +196,12 @@ export function ListGallery({
                 ? `@${list.ownerUsername}`
                 : undefined
             }
-            onPress={() =>
-              nav.open({
-                kind: "list",
-                listId: list.id,
-                page: 1,
-                from: source === "favorites" ? undefined : "browse",
-              })
-            }
+            {...cardPress(nav, quickActions, {
+              kind: "list",
+              listId: list.id,
+              page: 1,
+              from: source === "favorites" ? undefined : "browse",
+            })}
             media={<ListPreview list={list} controller={controller} />}
           />
         );
@@ -267,6 +279,8 @@ export function Byline({
 }
 
 export function PublicProfile({
+  quickActions,
+  origin,
   profile,
   favorite,
   recheck,
@@ -276,6 +290,7 @@ export function PublicProfile({
   controller,
   nav,
 }: Props & {
+  origin: string;
   profile: Profile;
   favorite?: SendFavorite;
   recheck: () => void;
@@ -285,6 +300,7 @@ export function PublicProfile({
 }) {
   const { t } = useControls();
   const fi = t.locale === "fi";
+  const locale = fi ? "fi" : "en";
   return (
     <>
       <View style={styles.split}>
@@ -332,11 +348,19 @@ export function PublicProfile({
       </Row>
       {!!profile.name && <Label kind="note">@{profile.username}</Label>}
       {!!profile.description && <Label>{profile.description}</Label>}
+      {quickActions && profile.items.length > 0 && (
+        <ShareLinkRow
+          kind="person"
+          locale={locale}
+          url={publicListsLink(origin, locale, profile.username)}
+        />
+      )}
       <Label kind="title">{t("Lists")}</Label>
       <ListGallery
         items={profile.items}
         controller={controller}
         nav={nav}
+        quickActions={quickActions}
         source="person"
       />
       {!profile.items.length && <Label>{t("No results found")}</Label>}

@@ -1,5 +1,6 @@
-import { WishActions } from "./wish-actions";
-import type { HoldHandler, HoldPhase } from "./wish-hold";
+import { displayHost } from "../display-host";
+import { CardActions } from "./card-actions";
+import { cardPress, type HoldHandler } from "./card-hold";
 import { liveWebsite } from "./links";
 import type { WishTarget } from "./wish-edit";
 import { WishFilters } from "./wish-filters";
@@ -344,10 +345,7 @@ export function RecordsScreen({
     ) : null;
   }
   function page(
-    data: Exclude<
-      Content,
-      { kind: "wish" | "collection" | "person" | "picks" | "owners" | "count" }
-    >,
+    data: Extract<Content, { kind: "list" | "lists" | "reservations" }>,
   ) {
     const { page, totalPages, items } = data.collection;
     if (!items.length && page > 1)
@@ -482,20 +480,9 @@ export function RecordsScreen({
       ? (listId: string, wishId: string) =>
           edit({ kind: "manageWish", mode: "copy", listId, wishId })
       : undefined;
-  const quickActions =
+  const quickActions: HoldHandler | undefined =
     copy && username && !disabled
-      ? (listId: string, wishId: string, phase: HoldPhase) =>
-          quick.current?.(phase, {
-            kind: "wish",
-            listId,
-            wishId,
-            from:
-              target.kind === "browse"
-                ? "browse"
-                : target.kind === "list"
-                  ? target.from
-                  : undefined,
-          })
+      ? (phase, card) => quick.current?.(phase, card)
       : undefined;
   const managing =
     !ownerMode &&
@@ -567,7 +554,11 @@ export function RecordsScreen({
             .join("\n")}
           list={list}
           media={<ListPreview small list={list} controller={controller} />}
-          onPress={() => nav.open({ kind: "list", listId: list.id, page: 1 })}
+          {...cardPress(nav, quickActions, {
+            kind: "list",
+            listId: list.id,
+            page: 1,
+          })}
         />
       );
     });
@@ -577,6 +568,8 @@ export function RecordsScreen({
       case "person":
         return (
           <PublicProfile
+            quickActions={quickActions}
+            origin={origin}
             profile={data.profile}
             favorite={favorite}
             recheck={recheck}
@@ -638,23 +631,16 @@ export function RecordsScreen({
                   <Card
                     inline
                     id={id}
-                    quickActions={
-                      quickActions
-                        ? (phase) => quickActions(wishlist.id, wish.id, phase)
-                        : undefined
-                    }
                     name={wish.title}
                     media={picture(wish.image)}
                     info={[wishlist.title, price(wish)]
                       .filter(Boolean)
                       .join("\n")}
-                    onPress={() =>
-                      nav.open({
-                        kind: "wish",
-                        listId: wishlist.id,
-                        wishId: wish.id,
-                      })
-                    }
+                    {...cardPress(nav, quickActions, {
+                      kind: "wish",
+                      listId: wishlist.id,
+                      wishId: wish.id,
+                    })}
                   />
                   {!ownerMode && groupEnabled && edit && (
                     <ActionRow
@@ -714,11 +700,6 @@ export function RecordsScreen({
               <Card
                 tile
                 id={wish.id}
-                quickActions={
-                  quickActions
-                    ? (phase) => quickActions(list.id, wish.id, phase)
-                    : undefined
-                }
                 key={wish.id}
                 name={wish.title}
                 hidden={wish.management?.hidden}
@@ -731,17 +712,15 @@ export function RecordsScreen({
                     ? undefined
                     : status(wish.reservation.state)
                 }
-                onPress={() =>
-                  nav.open({
-                    kind: "wish",
-                    listId: list.id,
-                    wishId: wish.id,
-                    from:
-                      !wish.management && target.kind === "list"
-                        ? target.from
-                        : undefined,
-                  })
-                }
+                {...cardPress(nav, quickActions, {
+                  kind: "wish",
+                  listId: list.id,
+                  wishId: wish.id,
+                  from:
+                    !wish.management && target.kind === "list"
+                      ? target.from
+                      : undefined,
+                })}
               />
             ))}
           </Grid>
@@ -1023,7 +1002,7 @@ export function RecordsScreen({
             {productUrl && (
               <Button
                 icon="link"
-                label={`${tr("View product", "Katso tuote")} · ${new URL(productUrl).host}`}
+                label={`${tr("View product", "Katso tuote")} · ${displayHost(new URL(productUrl).host)}`}
                 onPress={() => {
                   setLinkFailed(false);
                   void Linking.openURL(productUrl).catch(() =>
@@ -1294,9 +1273,9 @@ export function RecordsScreen({
         }}
       >
         {quickActions && copy && (
-          <WishActions
+          <CardActions
             ref={quick}
-            {...{ nav, locale, controller, copy, favorite, recheck }}
+            {...{ nav, locale, controller, copy, favorite, recheck, origin }}
           />
         )}
         <StatusBar style={theme === "dark" ? "light" : "dark"} />

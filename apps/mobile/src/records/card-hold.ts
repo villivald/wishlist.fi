@@ -1,22 +1,40 @@
 import type { Reader } from "./artwork";
 import { cardPhotos } from "./card-photos";
-import type { Destination } from "./load";
+import { screenKey, type Destination } from "./load";
+import type { Navigation } from "./navigation";
 
-type WishTarget = Extract<Destination, { kind: "wish" }>;
+type CardTarget = Extract<Destination, { kind: "wish" | "list" | "person" }>;
 export type HoldPhase = "start" | "release" | "open";
-export type WishHold = { target: WishTarget; open: boolean };
-export type HoldHandler = (phase: HoldPhase, target: WishTarget) => void;
+export type CardHold = { target: CardTarget; open: boolean };
+export type HoldHandler = (phase: HoldPhase, target: CardTarget) => void;
 
-// Start the header thumbnail as soon as the wish is authorized. The sheet
+export function cardPress(
+  nav: Pick<Navigation, "open">,
+  hold: HoldHandler | undefined,
+  target: CardTarget,
+) {
+  return {
+    onPress: () => nav.open(target),
+    quickActions: hold ? (phase: HoldPhase) => hold(phase, target) : undefined,
+  };
+}
+
+// Start the header thumbnail as soon as the card is authorized. The sheet
 // can use that request without waiting for the image to show its actions.
-export function wishMenuReader(reader: Reader): Reader {
+export function cardMenuReader(reader: Reader): Reader {
   const photos = cardPhotos(reader);
   return {
     artwork: reader.artwork,
     preview: photos.preview,
     async records(target, signal, locale) {
-      const data = await reader.records(target, signal, locale);
-      if (data.kind === "wish") photos.prepare(data, signal);
+      const data = await reader.records(
+        target.kind === "list"
+          ? { kind: "listMenu", listId: target.listId, from: target.from }
+          : target,
+        signal,
+        locale,
+      );
+      photos.prepare(data, signal);
       return data;
     },
   };
@@ -24,8 +42,8 @@ export function wishMenuReader(reader: Reader): Reader {
 
 // Use the last part of a deliberate hold for one read. A tap, scroll or
 // cancelled swipe must never present the menu or leave a pending read behind.
-export function wishHold(change: (hold?: WishHold) => void) {
-  let pending: WishTarget | undefined;
+export function cardHold(change: (hold?: CardHold) => void) {
+  let pending: CardTarget | undefined;
   let reading = false;
   let timer: ReturnType<typeof setTimeout>;
   function reset() {
@@ -34,11 +52,7 @@ export function wishHold(change: (hold?: WishHold) => void) {
     reading = false;
   }
   const press: HoldHandler = (phase, target) => {
-    const same =
-      pending?.wishId === target.wishId &&
-      pending.listId === target.listId &&
-      pending.from === target.from &&
-      pending.previewLocale === target.previewLocale;
+    const same = pending && screenKey(pending) === screenKey(target);
     if (phase === "release") {
       if (!same) return;
       if (reading) change();

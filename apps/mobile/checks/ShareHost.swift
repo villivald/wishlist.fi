@@ -23,7 +23,7 @@ struct TestShareSheet: UIViewControllerRepresentable {
         canvas.fill(CGRect(x: 0, y: 0, width: 360, height: 240))
       }
     } else {
-      item = URL(string: "https://shop.invalid/blue-cup?size=m")!
+      item = URL(string: "https://www.shop.invalid/blue-cup?size=m")!
     }
     return UIActivityViewController(activityItems: [item], applicationActivities: nil)
   }

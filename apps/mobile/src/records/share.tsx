@@ -51,6 +51,61 @@ export function promptForLink(
   );
 }
 
+export function ShareLinkRow({
+  locale,
+  url,
+  kind,
+  disabled,
+  divider,
+  testID,
+}: {
+  locale: Locale;
+  url: string;
+  kind: "wish" | "list" | "person";
+  disabled?: boolean;
+  divider?: boolean;
+  testID?: string;
+}) {
+  const { t } = useControls();
+  const fi = locale === "fi";
+  const [expanded, expand] = useState(false);
+  const title =
+    kind === "person"
+      ? fi
+        ? "Jaa julkiset listat"
+        : "Share public lists"
+      : kind === "list"
+        ? fi
+          ? "Jaa lista"
+          : "Share list"
+        : t("Share wish");
+  return (
+    <>
+      <ActionRow
+        icon="square.and.arrow.up"
+        label={title}
+        disabled={disabled}
+        divider={divider}
+        testID={testID}
+        spokenLabel={kind === "wish" ? title : undefined}
+        detail={
+          kind === "person" ? undefined : t("The link doesn’t change access.")
+        }
+        onPress={async () => {
+          try {
+            // Pass the complete address as text so Copy also works in plain-text fields.
+            await Share.share({ message: url });
+            expand(false);
+          } catch {
+            expand(true);
+          }
+        }}
+      />
+      {expanded && <LinkActions locale={locale} url={url} copyOnly />}
+    </>
+  );
+}
+
 export function ShareRecord({
   origin,
   locale,
@@ -66,38 +121,14 @@ export function ShareRecord({
   locale: Locale;
   target: RecordTarget;
 }) {
-  const { c, t } = useControls();
+  const { c } = useControls();
   const fi = locale === "fi";
   const [expanded, expand] = useState(standalone);
   const url = recordLink(origin, locale, target);
   const phone = phoneTestWebsite(origin);
-  const title =
-    target.kind === "list"
-      ? fi
-        ? "Jaa lista"
-        : "Share list"
-      : t("Share wish");
   if (target.kind === "wish")
-    return (
-      <>
-        <ActionRow
-          icon="square.and.arrow.up"
-          label={title}
-          spokenLabel={title}
-          detail={t("The link doesn’t change access.")}
-          onPress={async () => {
-            try {
-              // Pass the complete address as text so Copy also works in plain-text fields.
-              await Share.share({ message: url });
-              expand(false);
-            } catch {
-              expand(true);
-            }
-          }}
-        />
-        {expanded && <LinkActions locale={locale} url={url} copyOnly />}
-      </>
-    );
+    return <ShareLinkRow kind="wish" locale={locale} url={url} />;
+  const title = fi ? "Jaa lista" : "Share list";
   const trigger = (
     <Button
       label={title}

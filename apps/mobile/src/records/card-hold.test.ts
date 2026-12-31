@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Reader } from "./artwork";
 import type { Artwork } from "./load";
-import { wishHold, wishMenuReader, type WishHold } from "./wish-hold";
+import { cardHold, cardMenuReader, type CardHold } from "./card-hold";
 
 const target = { kind: "wish", listId: "list", wishId: "first" } as const;
 
@@ -15,7 +15,7 @@ afterEach(() => {
 
 it("ignores short taps and scrolls without starting a read", () => {
   const change = vi.fn();
-  const { press } = wishHold(change);
+  const { press } = cardHold(change);
   press("start", target);
   vi.advanceTimersByTime(140);
   press("release", { ...target });
@@ -24,8 +24,8 @@ it("ignores short taps and scrolls without starting a read", () => {
 });
 
 it("prepares in the background and reuses the same read on long press", () => {
-  const change = vi.fn<(hold?: WishHold) => void>();
-  const { press } = wishHold(change);
+  const change = vi.fn<(hold?: CardHold) => void>();
+  const { press } = cardHold(change);
   press("start", target);
   vi.advanceTimersByTime(300);
   expect(change).toHaveBeenCalledExactlyOnceWith({ target, open: false });
@@ -39,7 +39,7 @@ it("prepares in the background and reuses the same read on long press", () => {
 
 it("cancels a read on release and cleans up if the card disappears", () => {
   const change = vi.fn();
-  const { press, reset } = wishHold(change);
+  const { press, reset } = cardHold(change);
   press("start", target);
   vi.advanceTimersByTime(300);
   press("release", target);
@@ -56,7 +56,7 @@ it("cancels a read on release and cleans up if the card disappears", () => {
 
 it("ignores a late release from a different list and never reuses its permissions", () => {
   const change = vi.fn();
-  const { press } = wishHold(change);
+  const { press } = cardHold(change);
   const other = { ...target, listId: "other" };
   press("start", target);
   vi.advanceTimersByTime(300);
@@ -70,7 +70,7 @@ it("ignores a late release from a different list and never reuses its permission
 
 it("opens directly for a VoiceOver action with no preparatory touch", () => {
   const change = vi.fn();
-  const { press } = wishHold(change);
+  const { press } = cardHold(change);
   press("open", target);
   vi.runAllTimers();
   expect(change).toHaveBeenCalledExactlyOnceWith({ target, open: true });
@@ -101,7 +101,7 @@ it("prepares one thumbnail from the fresh result and drops it on cancellation", 
     },
   });
   const artwork = vi.fn<Reader["artwork"]>().mockResolvedValue("thumbnail");
-  const reader = wishMenuReader({ records, artwork });
+  const reader = cardMenuReader({ records, artwork });
   const task = new AbortController();
   const request = reader.records(target, task.signal, "fi");
   expect(artwork).not.toHaveBeenCalled();
@@ -118,4 +118,19 @@ it("prepares one thumbnail from the fresh result and drops it on cancellation", 
   expect(reader.preview?.({ ...image }, 200)).toBeUndefined();
   task.abort();
   expect(reader.preview?.(image, 200)).toBeUndefined();
+});
+
+it("keeps a person press active if an older list press ends", () => {
+  const change = vi.fn();
+  const { press } = cardHold(change);
+  const person = { kind: "person", username: "reader", page: 1 } as const;
+  const list = { kind: "list", listId: "reader", page: 1 } as const;
+  press("start", list);
+  vi.advanceTimersByTime(180);
+  press("start", person);
+  press("release", list);
+  vi.advanceTimersByTime(180);
+  expect(change).toHaveBeenLastCalledWith({ target: person, open: false });
+  press("open", { ...person });
+  expect(change).toHaveBeenLastCalledWith({ target: person, open: true });
 });

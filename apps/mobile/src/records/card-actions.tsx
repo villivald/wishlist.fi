@@ -1,3 +1,6 @@
+import { cardMenu } from "./card-menu";
+import { screenKey } from "./load";
+import { ShareLinkRow } from "./share";
 import {
   useEffect,
   useImperativeHandle,
@@ -11,17 +14,18 @@ import { Button, Label, useControls } from "../prototype/ui";
 import { Picture, type Reader } from "./artwork";
 import { FavoriteButton, type SendFavorite } from "./favorite";
 import {
-  wishHold,
-  wishMenuReader,
+  cardHold,
+  cardMenuReader,
   type HoldHandler,
-  type WishHold,
-} from "./wish-hold";
+  type CardHold,
+} from "./card-hold";
 import type { Navigation } from "./navigation";
 import { ActionSheet } from "./action-sheet";
 import { ActionRow } from "./rows";
 import { useRecords } from "./use-records";
 
 type Props = {
+  origin: string;
   nav: Navigation;
   locale: Locale;
   controller: Reader;
@@ -32,17 +36,17 @@ type Props = {
 
 // Keep press updates local to the sheet. The grid and its photos can stay
 // mounted without rendering again as the long press is recognized.
-export function WishActions({
+export function CardActions({
   ref,
   ...props
 }: Props & { ref: Ref<HoldHandler> }) {
-  const [hold, change] = useState<WishHold>();
-  const gesture = useMemo(() => wishHold(change), []);
+  const [hold, change] = useState<CardHold>();
+  const gesture = useMemo(() => cardHold(change), []);
   useImperativeHandle(ref, () => gesture.press, [gesture]);
   useEffect(() => gesture.reset, [gesture]);
   return hold ? (
-    <WishMenu
-      key={hold.target.wishId}
+    <CardMenu
+      key={screenKey(hold.target)}
       {...props}
       {...hold}
       close={() => change(undefined)}
@@ -50,8 +54,9 @@ export function WishActions({
   ) : null;
 }
 
-function WishMenu({
+function CardMenu({
   target,
+  origin,
   open,
   nav,
   locale,
@@ -60,11 +65,11 @@ function WishMenu({
   favorite,
   recheck,
   close,
-}: Props & WishHold & { close: () => void }) {
+}: Props & CardHold & { close: () => void }) {
   const { t } = useControls();
   const fi = locale === "fi";
   const [busy, setBusy] = useState(false);
-  const reader = useMemo(() => wishMenuReader(controller), [controller]);
+  const reader = useMemo(() => cardMenuReader(controller), [controller]);
   const { result, refresh } = useRecords(reader, target, locale);
   const [slow, showLoading] = useState(false);
   useEffect(() => {
@@ -76,15 +81,25 @@ function WishMenu({
   const detail =
     typeof result === "object" && result.kind === "wish" ? result : undefined;
   const wish = detail?.wish;
+  const menu =
+    typeof result === "object" ? cardMenu(result, origin, locale) : undefined;
+  const canReserve = wish?.reservation.state === "available";
+  const canCopy = wish && !detail?.wishOnly;
+  const canFavorite = !!favorite && !!menu?.favorite;
   return (
     <ActionSheet
       leading={
-        wish?.image && (
-          <Picture size="report" source={wish.image} controller={reader} />
+        menu?.image && (
+          <Picture
+            size={target.kind === "person" ? "avatar" : "report"}
+            avatarSize={40}
+            source={menu.image}
+            controller={reader}
+          />
         )
       }
-      subtitle={wish?.wishlist.title}
-      title={wish?.title ?? (fi ? "Pikatoiminnot" : "Quick actions")}
+      subtitle={menu?.subtitle}
+      title={menu?.title ?? (fi ? "Pikatoiminnot" : "Quick actions")}
       gestures
       busy={busy}
       close={close}
@@ -95,10 +110,12 @@ function WishMenu({
             {fi ? "Ladataan…" : "Loading…"}
           </Label>
         </View>
-      ) : !wish ? (
+      ) : !menu ? (
         <>
           <Label kind="note">
-            {fi ? "Toivetta ei voitu avata." : "Couldn’t open this wish."}
+            {fi
+              ? "Pikatoimintoja ei voitu ladata."
+              : "Couldn’t load quick actions."}
           </Label>
           <Button
             label={t("Try again")}
@@ -110,35 +127,37 @@ function WishMenu({
         </>
       ) : (
         <>
-          {detail?.wishOnly &&
-            (!favorite || wish.favorite === undefined) &&
-            wish.reservation.state !== "available" && (
-              <Label kind="note">
-                {fi
-                  ? "Ei pikatoimintoja tälle toiveelle."
-                  : "No quick actions available for this wish."}
-              </Label>
-            )}
-          {favorite && wish.favorite !== undefined && (
+          {!canFavorite && !menu.share && !canReserve && !canCopy && (
+            <Label kind="note">
+              {fi
+                ? "Ei pikatoimintoja saatavilla."
+                : "No quick actions available."}
+            </Label>
+          )}
+          {favorite && menu.favorite && (
             <FavoriteButton
               menu={setBusy}
               send={favorite}
-              record={wish}
-              input={{
-                kind: "wish",
-                targetId: wish.id,
-                listId: wish.wishlist.id,
-                saved: wish.favorite,
-              }}
+              record={menu.record}
+              input={menu.favorite}
               recheck={() => {
                 close();
                 recheck();
               }}
             />
           )}
-          {wish.reservation.state === "available" && (
+          {menu.share && (
+            <ShareLinkRow
+              {...menu.share}
+              locale={locale}
+              disabled={busy}
+              divider={canFavorite}
+              testID={`quick-share-${menu.share.kind}`}
+            />
+          )}
+          {canReserve && (
             <ActionRow
-              divider
+              divider={canFavorite}
               icon="bookmark"
               disabled={busy}
               testID="quick-reserve"
@@ -154,9 +173,9 @@ function WishMenu({
               }}
             />
           )}
-          {!detail?.wishOnly && (
+          {canCopy && (
             <ActionRow
-              divider
+              divider={canFavorite || canReserve}
               disabled={busy}
               icon="doc.on.doc"
               testID="quick-copy"

@@ -16,7 +16,7 @@ import {
 import { Picture, type Reader } from "./artwork";
 import type { Content, CollectionTarget } from "./load";
 import type { Navigation } from "./navigation";
-import type { HoldPhase } from "./wish-hold";
+import { cardPress, type HoldHandler } from "./card-hold";
 
 type Result = Extract<Content, { kind: "collection" }>["collection"];
 type Wish = Extract<Result, { view: "wishes" }>["items"][number];
@@ -161,7 +161,7 @@ export function Collection({
   controller: Reader;
   nav: Navigation;
   price: (item: Wish) => string;
-  quickActions?: (listId: string, wishId: string, phase: HoldPhase) => void;
+  quickActions?: HoldHandler;
 }) {
   const { t } = useControls();
   const fi = t.locale === "fi";
@@ -198,13 +198,11 @@ export function Collection({
                   />
                 )
               }
-              onPress={() =>
-                nav.open({
-                  kind: "person",
-                  username: person.username,
-                  page: 1,
-                })
-              }
+              {...cardPress(nav, quickActions, {
+                kind: "person",
+                username: person.username,
+                page: 1,
+              })}
             />
           ))}
         </Grid>
@@ -212,12 +210,14 @@ export function Collection({
       {data.view === "lists" && (
         <>
           <DiscoveryPicks
+            quickActions={quickActions}
             compact
             items={data.items.filter((item) => item.featured)}
             controller={controller}
             nav={nav}
           />
           <ListGallery
+            quickActions={quickActions}
             items={data.items.filter((item) => !item.featured)}
             controller={controller}
             nav={nav}
@@ -232,11 +232,6 @@ export function Collection({
               tile
               key={wish.id}
               id={wish.id}
-              quickActions={
-                quickActions
-                  ? (phase) => quickActions(wish.listId, wish.id, phase)
-                  : undefined
-              }
               name={wish.title}
               byline={
                 wish.ownerUsername ? `@${wish.ownerUsername}` : "Wishlist"
@@ -249,14 +244,12 @@ export function Collection({
                     ? t("Reserved")
                     : undefined
               }
-              onPress={() =>
-                nav.open({
-                  kind: "wish",
-                  listId: wish.listId,
-                  wishId: wish.id,
-                  from: target.kind === "browse" ? "browse" : undefined,
-                })
-              }
+              {...cardPress(nav, quickActions, {
+                kind: "wish",
+                listId: wish.listId,
+                wishId: wish.id,
+                from: target.kind === "browse" ? "browse" : undefined,
+              })}
               media={
                 wish.image && (
                   <Picture

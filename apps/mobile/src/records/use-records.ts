@@ -67,15 +67,15 @@ export function useRecords(
       try {
         const data = await (request ??
           controller.records(target, task.signal, locale));
-        if (
-          changed &&
-          tabRead &&
-          collection &&
-          (last.kind === "browse" || last.kind === "favorites") &&
-          last.view !== target.view
-        )
-          tabRead.preparePhotos(data, task.signal);
         if (task.signal.aborted) return;
+        if (
+          (!request && data.kind === "lists") ||
+          (changed &&
+            collection &&
+            (last.kind === "browse" || last.kind === "favorites") &&
+            last.view !== target.view)
+        )
+          tabRead?.preparePhotos(data, task.signal);
         clearTimeout(timer);
         setResult(data);
         timer = setTimeout(load, 30000);

@@ -4,7 +4,7 @@ import {
   wishTones,
 } from "@/components/cards/wish-tones";
 import { ListCounts } from "./records/list-counts";
-import type { HoldPhase } from "./records/wish-hold";
+import type { HoldPhase } from "./records/card-hold";
 import { wishTotals, type Counts } from "./records/list-summary";
 import { Image } from "expo-image";
 import {
@@ -15,7 +15,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import {
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+  type PressableProps,
+} from "react-native";
 import {
   art,
   Avatar,
@@ -53,6 +59,27 @@ export function PremiumBadge() {
       </Text>
     </View>
   );
+}
+
+export function holdProps(
+  quickActions: ((phase: HoldPhase) => void) | undefined,
+  fi: boolean,
+): PressableProps {
+  if (!quickActions) return {};
+  return {
+    onPressIn: () => quickActions("start"),
+    onPressOut: () => quickActions("release"),
+    onLongPress: () => quickActions("open"),
+    accessibilityHint: fi
+      ? "Avaa pikatoiminnot painamalla pitkään"
+      : "Hold for quick actions",
+    accessibilityActions: [
+      { name: "actions", label: fi ? "Pikatoiminnot" : "Quick actions" },
+    ],
+    onAccessibilityAction: (event) => {
+      if (event.nativeEvent.actionName === "actions") quickActions("open");
+    },
+  };
 }
 
 export function Card({
@@ -125,25 +152,7 @@ export function Card({
         .filter(Boolean)
         .join(", ")}
       {...trigger}
-      onPressIn={quickActions && (() => quickActions("start"))}
-      onPressOut={quickActions && (() => quickActions("release"))}
-      onLongPress={quickActions && (() => quickActions("open"))}
-      accessibilityHint={
-        quickActions
-          ? tr(
-              "Hold for quick actions",
-              "Avaa pikatoiminnot painamalla pitkään",
-            )
-          : undefined
-      }
-      accessibilityActions={
-        quickActions
-          ? [{ name: "actions", label: tr("Quick actions", "Pikatoiminnot") }]
-          : undefined
-      }
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "actions") quickActions?.("open");
-      }}
+      {...holdProps(quickActions, t.locale === "fi")}
       style={({ pressed }) => [
         styles.panel,
         !wide && styles.split,

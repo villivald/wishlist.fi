@@ -1,3 +1,4 @@
+import { displayHost } from "../display-host";
 import {
   createContext,
   useContext,
@@ -316,7 +317,7 @@ function GuestContent({
           {result.externalUrl && (
             <Button
               icon="arrow.up.right.square"
-              label={`${tr("View product", "Katso tuote")} · ${new URL(result.externalUrl).host}`}
+              label={`${tr("View product", "Katso tuote")} · ${displayHost(new URL(result.externalUrl).host)}`}
               onPress={() =>
                 void Linking.openURL(result.externalUrl!).catch(() =>
                   fail(true),

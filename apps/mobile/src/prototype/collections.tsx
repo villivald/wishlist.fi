@@ -1,3 +1,4 @@
+import { displayHost } from "../display-host";
 import { covers } from "./themes";
 import { Image } from "expo-image";
 import { useState } from "react";
@@ -404,7 +405,7 @@ export function Collections() {
       {link && (
         <Button
           icon="link"
-          label={`${tr("View product", "Katso tuote")} · ${link.host}`}
+          label={`${tr("View product", "Katso tuote")} · ${displayHost(link.host)}`}
           onPress={() => {
             if (link.sample) return go("shop");
             void Linking.openURL(link.href).catch(() =>

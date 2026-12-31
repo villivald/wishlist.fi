@@ -394,3 +394,86 @@ it("starts category photos without holding the data and cancels them on departur
     vi.useRealTimers();
   }
 });
+
+it("starts a cover per list before smaller collage tiles and skips hidden memberships", () => {
+  const rows = Array.from({ length: 4 }, (_, i) => ({
+    id: String(i),
+    title: "Weekend",
+    ownerUsername: "reader",
+    isOwner: true,
+    canManage: true,
+    image: null,
+    theme: "classic" as const,
+    access: "PUBLIC" as const,
+    availableWishCount: 3,
+    reservationsEnabled: true,
+    previewImages: [0, 1, 2].map((n) => ({ ...photo, id: `${i}-${n}` })),
+  }));
+  const artwork = vi.fn<Reader["artwork"]>().mockResolvedValue("photo");
+  const read = tabRead({ records: vi.fn(), artwork }, "fi");
+  const task = new AbortController();
+  read.preparePhotos(
+    {
+      ...data,
+      collection: { ...data.collection, items: [{ hidden: true }, ...rows] },
+    },
+    task.signal,
+  );
+  expect(artwork.mock.calls.map(([source, size]) => [source.id, size])).toEqual(
+    [
+      ["0-0", 200],
+      ["1-0", 200],
+      ["2-0", 200],
+      ["3-0", 200],
+      ["0-1", 200],
+      ["1-1", 200],
+    ],
+  );
+  const cover = rows[0].previewImages[0];
+  expect(read.reader.preview?.(cover, 200)).toBeDefined();
+  expect(read.reader.preview?.({ ...cover }, 200)).toBeUndefined();
+  task.abort();
+  expect(read.reader.preview?.(cover, 200)).toBeUndefined();
+});
+
+it("uses the smaller variants only for the side tiles of three-photo grid covers", () => {
+  const artwork = vi.fn<Reader["artwork"]>().mockResolvedValue("photo");
+  const read = tabRead({ records: vi.fn(), artwork }, "en");
+  const cards = [3, 2].map((count) => ({
+    id: String(count),
+    title: "Weekend",
+    ownerUsername: "reader",
+    featured: false,
+    image: null,
+    theme: "classic" as const,
+    access: "PUBLIC" as const,
+    availableWishCount: 3,
+    reservationsEnabled: true,
+    previewImages: Array.from({ length: count }, (_, i) => ({
+      ...photo,
+      id: `${count}-${i}`,
+    })),
+  }));
+  read.preparePhotos(
+    {
+      kind: "collection",
+      collection: {
+        page: 1,
+        view: "lists",
+        hasNextPage: false,
+        counts: null,
+        items: cards,
+      },
+    },
+    new AbortController().signal,
+  );
+  expect(artwork.mock.calls.map(([source, size]) => [source.id, size])).toEqual(
+    [
+      ["3-0", 400],
+      ["2-0", 400],
+      ["3-1", 200],
+      ["2-1", 400],
+      ["3-2", 200],
+    ],
+  );
+});

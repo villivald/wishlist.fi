@@ -87,7 +87,7 @@ export function Picks({ compact = false }: { compact?: boolean }) {
             }}
           />
         ),
-        open: () => go("publicList", selectItem(s, "lists", pick.id)),
+        onPress: () => go("publicList", selectItem(s, "lists", pick.id)),
       }))}
     />
   );

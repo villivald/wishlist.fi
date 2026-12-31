@@ -50,6 +50,7 @@ export type Destination =
   | ({ kind: "wish"; listId: string; wishId: string } & DiscoverySource);
 export type ReadTarget =
   | Destination
+  | ({ kind: "listMenu"; listId: string } & DiscoverySource)
   | { kind: "picks" }
   | { kind: "preview"; mode: "count" | "owners"; target: CollectionTarget };
 
@@ -169,6 +170,17 @@ export async function loadRecords(
       ...(access === "hidden-list" && { hiddenList: true }),
     } as const;
   }
+  if (kind === "listMenu") {
+    // Checking a card's actions needs the list permissions, never a page of wishes.
+    const id = wishlistIdSchema.parse(target.listId);
+    const list = await read(
+      get,
+      `lists/${id}${detailQuery(target.from)}`,
+      listDetails,
+    );
+    if (list.id !== id) throw new Error("Unexpected list");
+    return { kind, list } as const;
+  }
   const page = pageQuery.parse(String(target.page));
   if (kind === "person") {
     const username = usernameSchema.parse(target.username);
@@ -181,7 +193,7 @@ export async function loadRecords(
       throw new Error("Unexpected profile");
     return { kind: "person", profile } as const;
   }
-  if (target.kind === "browse" || target.kind === "favorites") {
+  if (kind === "browse" || kind === "favorites") {
     const collection = await read(
       get,
       collectionPath(target, locale),

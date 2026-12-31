@@ -21,6 +21,15 @@ export function website(apiOrigin: string) {
 export function guestLink(origin: string, locale: Locale, token: string) {
   return `${website(origin)}/${locale}/guest#${token}`;
 }
+// The website exposes a person's public lists through the owner filter.
+export function publicListsLink(
+  origin: string,
+  locale: Locale,
+  username: string,
+) {
+  const query = new URLSearchParams({ view: "lists", owner: username });
+  return `${website(origin)}/${locale}/browse?${query}`;
+}
 export function recordLink(
   origin: string,
   locale: Locale,

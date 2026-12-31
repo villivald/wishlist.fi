@@ -176,7 +176,9 @@ export async function simulatorCheck(
         mode === "favorites" ||
         mode === "wish-management"
           ? 540000
-          : 200000,
+          : mode === "owner-daily"
+            ? 300000
+            : 200000,
       maxBuffer: 16000000,
     };
     await promisify(execFile)(

@@ -1946,8 +1946,7 @@ extension Sessions {
   func testOwnerDaily() throws { try ownerRoundTrip(daily: true) }
 
   #if CHECK_SHARING
-  private func shareIdea(photo: Bool) {
-    let host = XCUIApplication()
+  private func openShareItem(_ host: XCUIApplication, photo: Bool) {
     host.launchArguments = photo ? ["photo"] : []
     host.launch()
     let open = host.buttons["Share test item"]
@@ -1964,6 +1963,11 @@ extension Sessions {
     let cell = host.cells["Owner Rehearsal"].firstMatch
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.75))
     (cell.exists ? cell : extensionItem).tap()
+  }
+
+  private func shareIdea(photo: Bool) {
+    let host = XCUIApplication()
+    openShareItem(host, photo: photo)
     let save = host.buttons["Save draft"]
     wait(save)
     let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -1974,9 +1978,26 @@ extension Sessions {
     let done = host.buttons["Done"].firstMatch
     wait(done)
     done.tap()
+    if !photo {
+      // A second share must leave the original link intact for the editor.
+      host.terminate()
+      openShareItem(host, photo: true)
+      wait(host.staticTexts["You already have a draft"])
+      wait(host.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Open Owner Rehearsal'")).firstMatch)
+      XCTAssertFalse(save.exists)
+      let close = host.buttons["Close"].firstMatch
+      wait(close)
+      let guidance = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      guidance.name = "Draft already waiting"
+      guidance.lifetime = .keepAlways
+      add(guidance)
+      if !close.isHittable { host.swipeUp() }
+      close.tap()
+    }
     app.activate()
     wait(app.staticTexts["Finish your wish"])
     wait(app.staticTexts["Choose a list"])
+    if !photo { wait(app.staticTexts["shop.invalid"]) }
     let destination = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading nook,'")).firstMatch
     wait(destination)
     let create = app.buttons["Create a new list"]
@@ -2001,7 +2022,7 @@ extension Sessions {
       wait(app.staticTexts["Selected photo"])
       capture("Review imported photo")
     } else {
-      let link = app.textFields.matching(NSPredicate(format: "value == 'https://shop.invalid/blue-cup?size=m'")).firstMatch
+      let link = app.textFields.matching(NSPredicate(format: "value == 'https://www.shop.invalid/blue-cup?size=m'")).firstMatch
       wait(link)
       capture("Review imported URL")
     }
@@ -2029,6 +2050,29 @@ extension Sessions {
     host.terminate()
   }
   #endif
+
+  private func checkCardShortcuts(_ kind: String, saved: Bool) {
+    let favorite = app.buttons["favorite-" + kind].firstMatch
+    let share = app.buttons["quick-share-" + kind].firstMatch
+    for action in [favorite, share, app.buttons["sheet-close"].firstMatch] {
+      wait(action)
+      XCTAssertTrue(action.isHittable)
+      XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+      XCTAssertGreaterThanOrEqual(action.frame.width, 44)
+    }
+    XCTAssertEqual(favorite.label, saved ? "Remove from favorites" : "Add to favorites")
+    XCTAssertTrue(share.label.hasPrefix(kind == "person" ? "Share public lists" : "Share list"))
+    if !saved {
+      capture(kind == "person" ? "Person shortcuts" : "List shortcuts")
+      share.tap()
+      let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+      wait(copy)
+      copy.tap()
+      XCTAssertTrue(copy.waitForNonExistence(timeout: 8))
+    }
+    favorite.tap()
+    XCTAssertTrue(share.waitForNonExistence(timeout: 10))
+  }
 
   private func ownerRoundTrip(daily: Bool) throws {
     continueAfterFailure = false
@@ -2133,8 +2177,16 @@ extension Sessions {
     app.launch()
     let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reading nook'")).firstMatch
     wait(row)
+    if daily {
+      row.press(forDuration: 0.8)
+      checkCardShortcuts("list", saved: false)
+    }
     row.tap()
     wait(app.buttons["add-wish"])
+    if daily {
+      wait(app.buttons["favorite-list"])
+      XCTAssertEqual(app.buttons["favorite-list"].firstMatch.label, "Remove from favorites")
+    }
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Green desk lamp'")).firstMatch
     wait(card)
     if daily {
@@ -2171,6 +2223,35 @@ extension Sessions {
       shareIdea(photo: false)
       shareIdea(photo: true)
       #endif
+      selectTab("Browse")
+      tap("People")
+      let username = "e2e-pilot" + String(URL(string: "CHECK_URL")!.lastPathComponent.prefix(6))
+      let search = app.textFields["collection-search"]
+      wait(search)
+      search.tap()
+      enter(username, into: search)
+      let person = app.buttons["record-person-" + username]
+      wait(person)
+      person.press(forDuration: 0.8)
+      checkCardShortcuts("person", saved: false)
+      person.tap()
+      wait(app.buttons["Share public lists"])
+      wait(app.buttons["favorite-person"])
+      XCTAssertEqual(app.buttons["favorite-person"].firstMatch.label, "Remove from favorites")
+      selectTab("Favorites")
+      wait(row)
+      tap("People")
+      wait(person)
+      person.press(forDuration: 0.8)
+      checkCardShortcuts("person", saved: true)
+      wait(app.staticTexts["Nothing saved here yet."])
+      XCTAssertFalse(person.exists)
+      tap("Lists")
+      wait(row)
+      row.press(forDuration: 0.8)
+      checkCardShortcuts("list", saved: true)
+      wait(app.staticTexts["Nothing saved here yet."])
+      XCTAssertFalse(row.exists)
     }
     signOut()
   }
